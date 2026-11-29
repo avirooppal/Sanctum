@@ -41,12 +41,34 @@ namespace Sanctum {
             _idleTimer = new System.Windows.Forms.Timer { Interval = 30000 };
             _idleTimer.Tick += (s, e) => CheckIdleDestroy();
             _idleTimer.Start();
+            // E8: Immediately destroy feed WebView2 pane when Offline mode is switched on
+            EgressHttpFactory.OfflineModeChanged += OnOfflineModeChanged;
+        }
+
+        private void OnOfflineModeChanged(bool offline) {
+            if (!offline) return;
+            try {
+                if (_hostForm != null && !_hostForm.IsDisposed && _hostForm.IsHandleCreated) {
+                    _hostForm.BeginInvoke((Action)(() => {
+                        _isOpen = false;
+                        DestroyControl();
+                    }));
+                } else {
+                    _isOpen = false;
+                    DestroyControl();
+                }
+            } catch { }
         }
 
         public bool IsControlVisible => _webView != null && _webView.Visible;
         public Rectangle CurrentSlotBounds => _slotBounds;
 
         public async Task OpenAsync(string startUrl = null) {
+            if (EgressHttpFactory.IsOfflineMode) {
+                _isOpen = false;
+                DestroyControl();
+                return;
+            }
             if (!_service.IsEffectiveEnabled) {
                 HideAndSuspendAsync();
                 return;
@@ -177,9 +199,18 @@ namespace Sanctum {
         }
 
         private async Task InitializeCoreAsync() {
+            if (EgressHttpFactory.IsOfflineMode) {
+                DestroyControl();
+                return;
+            }
             try {
                 Directory.CreateDirectory(_service.FeedProfileDir);
-                var envOpts = new CoreWebView2EnvironmentOptions();
+                // E8: Restrict WebRTC IP leaks in the isolated feed environment
+                var envOpts = new CoreWebView2EnvironmentOptions("--enforce-webrtc-ip-permission-check --force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+                envOpts.AllowSingleSignOnUsingOSPrimaryAccount = false;
+                try { envOpts.AreBrowserExtensionsEnabled = false; } catch { }
+                // E4: true = disable automatic WebView2 crash dump uploads to Microsoft
+                try { envOpts.IsCustomCrashReportingEnabled = true; } catch { }
                 _environment = await CoreWebView2Environment.CreateAsync(null, _service.FeedProfileDir, envOpts);
 
                 var initialBounds = (_slotBounds.Width > 20 && _slotBounds.Height > 20)

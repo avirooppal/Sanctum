@@ -50,6 +50,11 @@ namespace Sanctum.Harness {
         private static bool _allowRemoteMcp = false;       // Off by default
         private static bool _allowFeedPane = false;        // Off by default
 
+        /// <summary>
+        /// E8: Notifies listeners (e.g. FeedPaneController) immediately when Offline mode toggles.
+        /// </summary>
+        public static event Action<bool> OfflineModeChanged;
+
         private static readonly string[] ModelDownloadHosts = new[] {
             "ollama.com",
             "registry.ollama.ai",
@@ -141,7 +146,9 @@ namespace Sanctum.Harness {
                 }
                 _offlineMode = offline;
                 SavePolicyLocked();
-                return (200, GetPolicySnapshotLocked());
+                var snap = GetPolicySnapshotLocked();
+                try { OfflineModeChanged?.Invoke(offline); } catch { }
+                return (200, snap);
             }
         }
 
@@ -272,10 +279,48 @@ namespace Sanctum.Harness {
             CheckAllowed(url, feature, sessionId, bytesSent);
             var uri = new Uri(url);
             var req = (HttpWebRequest)WebRequest.Create(uri);
+            // E5: Never follow redirects implicitly; every hop must be re-authorized via CheckAllowed
+            req.AllowAutoRedirect = false;
             if (IsLoopbackUri(uri)) {
                 req.Proxy = null;
             }
             return req;
+        }
+
+        /// <summary>
+        /// E5: Executes a GET/HEAD request and follows HTTP 301/302/303/307/308 redirects
+        /// only after re-authorizing every hop through CheckAllowed.
+        /// </summary>
+        public static HttpWebResponse GetResponseWithCheckedRedirects(
+            string url,
+            EgressFeature feature,
+            Action<HttpWebRequest> configure = null,
+            string sessionId = "",
+            long bytesSent = 0,
+            int maxHops = 5) {
+            string currentUrl = url;
+            for (int hop = 0; hop <= Math.Max(0, maxHops); hop++) {
+                var req = CreateRequest(currentUrl, feature, sessionId, hop == 0 ? bytesSent : 0);
+                configure?.Invoke(req);
+                req.AllowAutoRedirect = false; // Enforce even if caller tried to override
+                var resp = (HttpWebResponse)req.GetResponse();
+                int code = (int)resp.StatusCode;
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    string location = resp.Headers["Location"];
+                    resp.Dispose();
+                    if (string.IsNullOrWhiteSpace(location)) {
+                        throw new InvalidOperationException("Redirect response missing Location header.");
+                    }
+                    if (!Uri.TryCreate(new Uri(currentUrl), location, out var nextUri)) {
+                        throw new EgressBlockedException("Blocked malformed redirect target.", "", feature);
+                    }
+                    currentUrl = nextUri.AbsoluteUri;
+                    // Next loop iteration will re-run CheckAllowed(currentUrl, feature) before connecting
+                    continue;
+                }
+                return resp;
+            }
+            throw new InvalidOperationException($"Too many redirects (>{maxHops}) for {url}");
         }
 
         public static void RecordBytesReceived(string url, EgressFeature feature, long bytesSent, long bytesReceived, string sessionId = "") {

@@ -24,10 +24,17 @@ export const JanUpdateToast: React.FC = () => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch("/api/updates/check");
+        // E7: Automatic launch update check is strictly opt-in (default OFF)
+        const settingsRes = await fetch("/api/settings");
+        if (!settingsRes.ok || cancelled) return;
+        const settingsData = await settingsRes.json();
+        const autoEnabled = Boolean(settingsData?.settings?.["general.autoUpdateCheck"] === true);
+        if (!autoEnabled || cancelled) return;
+
+        const res = await fetch("/api/updates/check?auto=1");
         if (!res.ok || cancelled) return;
         const data = await res.json();
-        if (!cancelled && data?.updateAvailable && data?.checkSource !== "offline") {
+        if (!cancelled && data?.updateAvailable && data?.checkSource !== "offline" && data?.checkSource !== "disabled_by_default") {
           setUpdate({
             latestVersion: String(data.latestVersion || ""),
             releaseNotes: String(data.releaseNotes || "New Sanctum desktop build available."),

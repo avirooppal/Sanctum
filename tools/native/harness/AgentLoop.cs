@@ -99,6 +99,8 @@ namespace Sanctum.Harness {
         private readonly Dictionary<string, HarnessToolDescriptor> _tools = new Dictionary<string, HarnessToolDescriptor>(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeRuns = new ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, string> _activeRunIds = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // S5: Persistent taint tracking across compaction, forks, and subagents
+        private readonly ConcurrentDictionary<string, string> _taintedSessions = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _subLock = new object();
         private readonly List<SseSubscriber> _subscribers = new List<SseSubscriber>();
         private readonly object _idemLock = new object();
@@ -110,6 +112,8 @@ namespace Sanctum.Harness {
             _dataRoot = dataRoot;
             EgressHttpFactory.Initialize(dataRoot);
             DataAtRestCrypto.Initialize(dataRoot);
+            PermissionEngine.RegisterProtectedDataRoot(dataRoot);
+            try { PermissionEngine.RegisterProtectedDirectory(AppDomain.CurrentDomain.BaseDirectory); } catch { }
             _provider = provider;
             _audit = new HarnessAuditLog(dataRoot);
             _permissions = new PermissionEngine(dataRoot, _audit);
@@ -695,6 +699,42 @@ namespace Sanctum.Harness {
             return (201, task);
         }
 
+        public bool IsSessionTainted(string sessionId, out string source) {
+            source = null;
+            if (string.IsNullOrWhiteSpace(sessionId)) return false;
+            if (_taintedSessions.TryGetValue(sessionId, out source)) return true;
+            // Rehydrate taint from durable session log (survives restarts and compaction)
+            try {
+                var evts = _store.ReadEvents(sessionId, 0);
+                foreach (var e in evts) {
+                    if (string.Equals(e.Type, "session_tainted", StringComparison.OrdinalIgnoreCase)) {
+                        source = e.Payload?["source"]?.Value<string>() ?? "untrusted_content";
+                        _taintedSessions[sessionId] = source;
+                        return true;
+                    }
+                    if (string.Equals(e.Type, "tool_finished", StringComparison.OrdinalIgnoreCase)) {
+                        string inline = e.Payload?["output"]?["inline"]?.Value<string>() ?? "";
+                        if (inline.IndexOf("<untrusted_", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            source = e.Payload?["tool"]?.Value<string>() ?? "tool_output";
+                            _taintedSessions[sessionId] = source;
+                            return true;
+                        }
+                    }
+                }
+            } catch { }
+            return false;
+        }
+
+        public void MarkSessionTainted(string sessionId, string source, string runId = null) {
+            if (string.IsNullOrWhiteSpace(sessionId)) return;
+            string cleanSource = string.IsNullOrWhiteSpace(source) ? "untrusted_content" : source;
+            if (_taintedSessions.TryAdd(sessionId, cleanSource)) {
+                AppendAndBroadcast(sessionId, "session_tainted", new JObject {
+                    ["source"] = cleanSource
+                }, runId, durableFlush: true);
+            }
+        }
+
         public SessionSummary ForkSession(string parentSessionId, long forkAfterSeq, string title = null) {
             var parent = _store.BuildSummary(parentSessionId);
             if (parent == null) throw new KeyNotFoundException("Parent session not found.");
@@ -711,6 +751,10 @@ namespace Sanctum.Harness {
                 ["parentSessionId"] = parentSessionId,
                 ["forkAfterSeq"] = clamped
             }, durableFlush: true);
+            // S5: Propagate taint across session forks
+            if (IsSessionTainted(parentSessionId, out string parentTaint)) {
+                MarkSessionTainted(childId, "fork:" + parentTaint);
+            }
             return _store.BuildSummary(childId);
         }
 
@@ -1136,6 +1180,45 @@ namespace Sanctum.Harness {
                         }
                         var decision = _permissions.Evaluate(sessionId, curMode, curAutonomy, tool, call.Arguments, curUnattended);
 
+                        // S5: Persistent taint enforcement — after untrusted input enters the session (even across compaction/forks),
+                        // require explicit approval (or deny if unattended) for network, MCP, shell, and memory_save tools.
+                        bool sessionTainted = IsSessionTainted(sessionId, out string taintSource);
+                        if (!sessionTainted) {
+                            bool histUntrusted = history.Any(m => {
+                                string c = m["content"]?.Value<string>() ?? "";
+                                return c.IndexOf("<untrusted_", StringComparison.OrdinalIgnoreCase) >= 0;
+                            });
+                            if (histUntrusted) {
+                                MarkSessionTainted(sessionId, "history_untrusted", runId);
+                                sessionTainted = true;
+                                taintSource = "history_untrusted";
+                            }
+                        }
+
+                        if (sessionTainted && tool != null && decision.Kind == PermissionDecisionKind.Allow) {
+                            string tn = tool.Name ?? "";
+                            bool taintSensitive =
+                                tn.StartsWith("mcp:", StringComparison.OrdinalIgnoreCase) ||
+                                tn.StartsWith("web_", StringComparison.OrdinalIgnoreCase) ||
+                                tn.StartsWith("browser_", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(tn, "run_command", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(tn, "memory_save", StringComparison.OrdinalIgnoreCase);
+                            if (taintSensitive) {
+                                decision = curUnattended
+                                    ? new PermissionDecision {
+                                        Kind = PermissionDecisionKind.Deny,
+                                        RiskClass = "high",
+                                        Reason = $"Tainted session ({taintSource}): '{tn}' denied in unattended mode (S5)."
+                                    }
+                                    : new PermissionDecision {
+                                        Kind = PermissionDecisionKind.Ask,
+                                        RiskClass = string.Equals(tn, "memory_save", StringComparison.OrdinalIgnoreCase) ? "low" : "high",
+                                        Reason = $"Tainted session ({taintSource}): '{tn}' requires explicit approval after untrusted input (S5).",
+                                        HostCardText = $"[Tainted run: {taintSource}] Execute '{tn}'"
+                                    };
+                            }
+                        }
+
                         // Phase 2.3: Memory poisoning guard — record provenance and NEVER allow silent memory_save after untrusted content
                         if (tool != null && string.Equals(tool.Name, "memory_save", StringComparison.OrdinalIgnoreCase)) {
                             bool sawUntrusted = history.Any(m => {
@@ -1262,6 +1345,10 @@ namespace Sanctum.Harness {
                             ["ok"] = ok,
                             ["output"] = stored
                         }, runId, durableFlush: true);
+
+                        if (rawOut.IndexOf("<untrusted_", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            MarkSessionTainted(sessionId, call.Name, runId);
+                        }
 
                         if (ok && (tool.Safety == "write" || tool.Safety == "destructive") && tool.Category == "files") {
                             string changedPath = call.Arguments?["path"]?.Value<string>() ?? call.Arguments?["to"]?.Value<string>() ?? "";

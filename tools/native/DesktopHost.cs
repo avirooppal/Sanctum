@@ -533,6 +533,7 @@ namespace Sanctum {
         private string _webRoot;
         private bool _enableDevTools = false;
         private CoreWebView2Environment _wvEnv;
+        private int _wvRecoveryAttempts = 0;
         private CoreWebView2Controller _wvController;
         private CoreWebView2 _wvCore;
         private Microsoft.Web.WebView2.WinForms.WebView2 _webView;
@@ -653,6 +654,9 @@ namespace Sanctum {
                 SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_USER_DIRS);
                 SetDllDirectory(AppDomain.CurrentDomain.BaseDirectory);
             } catch { }
+
+            // E9: Exclude Sanctum from Windows Error Reporting crash dump uploads
+            Sanctum.Harness.WerProtection.ExcludeCurrentProcessFromWer();
 
             // 2. Explicit AppUserModelID so Taskbar, Alt+Tab, and Notifications identify as Sanctum
             try {
@@ -1329,7 +1333,8 @@ namespace Sanctum {
                 envOptions.AllowSingleSignOnUsingOSPrimaryAccount = false;
                 try { envOptions.AreBrowserExtensionsEnabled = false; } catch { }
                 try { envOptions.EnableTrackingPrevention = false; } catch { }
-                try { envOptions.IsCustomCrashReportingEnabled = false; } catch { }
+                // E4: true = app handles crash dumps itself, disabling automatic upload to Microsoft
+                try { envOptions.IsCustomCrashReportingEnabled = true; } catch { }
 
                 _wvEnv = await CoreWebView2Environment.CreateAsync(null, userDataFolder, envOptions);
                 _webView = new Microsoft.Web.WebView2.WinForms.WebView2();
@@ -1364,6 +1369,36 @@ namespace Sanctum {
                 // Block popup / new window creation
                 _wvCore.NewWindowRequested += (sender, args) => {
                     args.Handled = true;
+                };
+
+                // R4: Bounded WebView2 ProcessFailed recovery (avoids restart loop)
+                _wvCore.ProcessFailed += (sender, args) => {
+                    LogEvent("error", "webview2", "ProcessFailed: " + args.ProcessFailedKind + " (" + args.Reason + ")");
+                    if (_wvRecoveryAttempts >= 3) {
+                        LogEvent("error", "webview2", "Max WebView2 recovery attempts reached; refusing restart loop.");
+                        return;
+                    }
+                    _wvRecoveryAttempts++;
+                    try {
+                        if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                            args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) {
+                            this.BeginInvoke((Action)(() => {
+                                try { _wvCore?.Reload(); } catch { }
+                            }));
+                        } else if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) {
+                            this.BeginInvoke((Action)(() => {
+                                try {
+                                    if (_webView != null) {
+                                        this.Controls.Remove(_webView);
+                                        _webView.Dispose();
+                                        _webView = null;
+                                        _wvCore = null;
+                                    }
+                                    _ = InitializeEmbeddedWebViewAsync();
+                                } catch { }
+                            }));
+                        }
+                    } catch { }
                 };
 
                 bool hasBundledWeb = !string.IsNullOrEmpty(_webRoot) && File.Exists(Path.Combine(_webRoot, "index.html"));
@@ -1824,7 +1859,13 @@ namespace Sanctum {
                 if (string.IsNullOrEmpty(raw)) raw = e.WebMessageAsJson;
                 if (string.IsNullOrEmpty(raw)) return;
 
-                if (e.Source != "https://sanctum.app/index.html" && !e.Source.StartsWith("https://sanctum.app/")) return;
+                // S8: Strict URI host/scheme validation on e.Source (blocks foreign frames and prefix spoofing)
+                if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var srcUri) ||
+                    !string.Equals(srcUri.Scheme, "https", StringComparison.OrdinalIgnoreCase) ||
+                    (!string.Equals(srcUri.Host, "sanctum.app", StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(srcUri.Host, "sanctum.invalid", StringComparison.OrdinalIgnoreCase))) {
+                    return;
+                }
                 if (raw.Contains("\"client_error\"")) {
                     LogEvent("error", "client", raw);
                     return;
@@ -3113,6 +3154,11 @@ private void HandleTerminal(HttpListenerRequest req, HttpListenerResponse res) {
                 using (var reader = new StreamReader(response.GetResponseStream())) {
                     var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
                     data["online"] = true;
+                    bool trayRunning = IsOllamaTrayAppRunning();
+                    data["ollamaTrayRunning"] = trayRunning;
+                    if (trayRunning) {
+                        data["ollamaTrayNotice"] = "Ollama tray app is running and may auto-download updates. Disable auto-download in Ollama settings or let Sanctum manage ollama serve directly.";
+                    }
                     WriteJson(res, 200, data);
                 }
             } catch (Exception ex) {
@@ -3122,11 +3168,69 @@ private void HandleTerminal(HttpListenerRequest req, HttpListenerResponse res) {
 
         private void HandleDownloadOrPull(HttpListenerRequest req, HttpListenerResponse res) {
             if (Sanctum.Harness.EgressHttpFactory.IsOfflineMode) {
-                WriteJson(res, 403, new { error = "Offline mode is active. Model downloads are disabled." });
+                WriteJson(res, 403, new { error = "Offline mode is active. Model downloads are disabled (E3)." });
                 return;
             }
-            Sanctum.Harness.EgressHttpFactory.CheckAllowed("https://registry.ollama.ai/v2/", Sanctum.Harness.EgressFeature.ModelDownload);
-            ProxyRequest(req, res, EngineBase + "/api/pull");
+            // Buffer pull body so we can inspect model name (reject :cloud tags) and ledger delegated egress
+            byte[] bodyBytes = new byte[0];
+            string modelName = "";
+            if (req.HasEntityBody) {
+                using (var ms = new MemoryStream()) {
+                    req.InputStream.CopyTo(ms);
+                    bodyBytes = ms.ToArray();
+                }
+                try {
+                    var parsed = Newtonsoft.Json.Linq.JObject.Parse(Encoding.UTF8.GetString(bodyBytes));
+                    modelName = (string)parsed["name"] ?? (string)parsed["model"] ?? "";
+                } catch { }
+            }
+            if (Sanctum.Harness.OllamaModelProvider.HasRemoteModelTag(modelName)) {
+                WriteJson(res, 403, new { error = "Remote/cloud Ollama model pull blocked by local-only policy (E1/E3): " + modelName });
+                return;
+            }
+            // E3: Authorize and record delegated egress for Ollama registry pull
+            Sanctum.Harness.EgressHttpFactory.CheckAllowed("https://registry.ollama.ai/v2/" + Uri.EscapeDataString(modelName), Sanctum.Harness.EgressFeature.ModelDownload);
+            ProxyRequestWithBody(req, res, EngineBase + "/api/pull", bodyBytes);
+        }
+
+        private void ProxyRequestWithBody(HttpListenerRequest req, HttpListenerResponse res, string target, byte[] bodyBytes) {
+            HttpWebRequest upstream = null;
+            bool started = false;
+            try {
+                if (target.StartsWith(EngineBase + "/")) EnsureEngineStarted();
+                upstream = Sanctum.Harness.EgressHttpFactory.CreateRequest(target, Sanctum.Harness.EgressFeature.Loopback);
+                upstream.Method = req.HttpMethod;
+                upstream.Timeout = 600000;
+                upstream.ReadWriteTimeout = 600000;
+                if (bodyBytes != null && bodyBytes.Length > 0) {
+                    upstream.ContentType = req.ContentType ?? "application/json";
+                    upstream.ContentLength = bodyBytes.Length;
+                    using (var body = upstream.GetRequestStream()) body.Write(bodyBytes, 0, bodyBytes.Length);
+                }
+                HttpWebResponse response;
+                try { response = (HttpWebResponse)upstream.GetResponse(); }
+                catch (WebException ex) {
+                    response = ex.Response as HttpWebResponse;
+                    if (response == null) throw;
+                }
+                using (response) {
+                    res.StatusCode = (int)response.StatusCode;
+                    res.ContentType = response.ContentType;
+                    res.SendChunked = true;
+                    res.Headers["Cache-Control"] = "no-store";
+                    started = true;
+                    using (var input = response.GetResponseStream()) {
+                        byte[] buffer = new byte[4096];
+                        int count;
+                        while ((count = input.Read(buffer, 0, buffer.Length)) > 0) {
+                            res.OutputStream.Write(buffer, 0, count);
+                            res.OutputStream.Flush();
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                if (!started) WriteJson(res, 502, new { error = "Upstream pull proxy error: " + ex.Message });
+            }
         }
 
         // Stream real daemon output, including failures. Binary multipart uploads retain their boundary.

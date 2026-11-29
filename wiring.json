@@ -1,0 +1,4792 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29T06:43:04.179Z",
+  "summary": {
+    "csRoutesCount": 148,
+    "uiCallsCount": 67,
+    "settingsKeysCount": 40,
+    "webMessagesCount": 33,
+    "tsModulesCount": 161,
+    "orphanCsRoutesCount": 81,
+    "unmatchedUiCallsCount": 0,
+    "orphanSettingsKeysCount": 30,
+    "orphanWebMessagesCount": 28,
+    "orphanTsModulesCount": 10,
+    "w2CoreAiTotal": 29,
+    "w2CoreAiReachableFromUi": 14,
+    "w2SrcAppApiTotal": 41
+  },
+  "orphans": {
+    "csRoutes": [
+      "/api/audio/download",
+      "/api/browser/domain",
+      "/api/browser/pack",
+      "/api/chat",
+      "/api/engine/api",
+      "/api/fs/events",
+      "/api/fs/open-external",
+      "/api/fs/write",
+      "/api/ide/open",
+      "/api/logs/query",
+      "/api/mcp/call",
+      "/api/memory",
+      "/api/models",
+      "/api/ocr/download",
+      "/api/ollama/models",
+      "/api/ollama/pull",
+      "/api/profiles",
+      "/api/tools/execute",
+      "/v1/attention",
+      "/v1/audit",
+      "/v1/blobs",
+      "/v1/capabilities",
+      "/v1/chat/completions",
+      "/v1/downloads",
+      "/v1/evals/record",
+      "/v1/export",
+      "/v1/extensions/hooks/approve",
+      "/v1/feed/attention/clear",
+      "/v1/feed/attention/pause",
+      "/v1/feed/attention/settings",
+      "/v1/feed/attention/suspend",
+      "/v1/feed/attention/trigger",
+      "/v1/feed/disable",
+      "/v1/feed/policy/check",
+      "/v1/feed/presets/custom",
+      "/v1/feed/profile/clear",
+      "/v1/feed/settings",
+      "/v1/import",
+      "/v1/mcp/servers/:param",
+      "/v1/mcp/servers/:param/discover",
+      "/v1/mcp/servers/:param/restart",
+      "/v1/models",
+      "/v1/profiles",
+      "/v1/routes",
+      "/v1/schedules/:param",
+      "/v1/schedules/:param/run",
+      "/v1/security/encryption",
+      "/v1/sessions/:param/autonomy",
+      "/v1/sessions/:param/checkpoints",
+      "/v1/sessions/:param/fork",
+      "/v1/sessions/:param/mentions",
+      "/v1/sessions/:param/mode",
+      "/v1/sessions/:param/model",
+      "/v1/sessions/:param/plan",
+      "/v1/sessions/:param/rewind",
+      "/v1/sessions/:param/subagents",
+      "/v1/sessions/:param/tasks",
+      "/v1/sessions/:param/tier",
+      "/v1/sessions/:param/todos",
+      "/v1/sessions/:param/user-input-requested",
+      "/v1/sessions/:param/verify",
+      "/v1/sessions/:param/worktree",
+      "/v1/tasks",
+      "/v1/tasks/:param/kill",
+      "/v1/untrusted/wrap",
+      "/v1/workspace/trust",
+      "/v1/workspaces",
+      "/v1/workspaces/:param",
+      "/v1/workspaces/:param/archive",
+      "/v1/workspaces/:param/delete",
+      "/v1/workspaces/:param/relocate",
+      "/v1/workspaces/:param/rename",
+      "/v1/workspaces/:param/ui-state",
+      "/v1/workspaces/:param/vault/documents",
+      "/v1/workspaces/:param/vault/documents/:param",
+      "/v1/workspaces/:param/vault/search",
+      "/v1/workspaces/import",
+      "/v1/workspaces/resolve",
+      "/v1/workspaces/transfer",
+      "/v1/workspaces/validate-root",
+      "/v1/worktrees"
+    ],
+    "uiCalls": [],
+    "settingsKeys": [
+      {
+        "key": "agent.enableCheckpoints",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "agent.mode",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "agent.postEditHook",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "agent.requireHunkApproval",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "agent.runPostEditHook",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "appearance.wallpaperBlur",
+        "orphanKind": "write-only"
+      },
+      {
+        "key": "appearance.wallpaperOpacity",
+        "orphanKind": "write-only"
+      },
+      {
+        "key": "assistants.defaultModel",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.maxTokens",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.sttApiKey",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.sttEndpoint",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.sttMode",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.sttModel",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.systemPrompt",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.temperature",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "assistants.topP",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "general.language",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "general.spellCheck",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "hardware.contextLength",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "hardware.cpuThreads",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "hardware.gpuLayers",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "mcp.json",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "memory.json",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "privacy.diagnosticOptIn",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "privacy.strictConsentPrompt",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "shortcuts.newChat",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "shortcuts.newProject",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "shortcuts.search",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "shortcuts.switchWorkspace",
+        "orphanKind": "read-only"
+      },
+      {
+        "key": "vault.json",
+        "orphanKind": "read-only"
+      }
+    ],
+    "webMessages": [
+      "DiffSummary",
+      "FileCard",
+      "TextField",
+      "a2ui_surface",
+      "approvalTokenIssued",
+      "approval_requested",
+      "approval_resolved",
+      "feedControl",
+      "feedEnableConfirm",
+      "folderSelected",
+      "message_delta",
+      "openExplorer",
+      "openLogs",
+      "plan_updated",
+      "ptyExit",
+      "ptyOutput",
+      "ptyStarted",
+      "ptyStop",
+      "requestApprovalToken",
+      "run_finished",
+      "selectFolder",
+      "selectToolWorkspace",
+      "speechStart",
+      "speechStop",
+      "stdio",
+      "toolWorkspaceChanged",
+      "user_input_requested",
+      "windowStateChanged"
+    ],
+    "tsModules": [
+      "core/ai/tools/tool_router.ts",
+      "core/domain/index.ts",
+      "core/infra/index.ts",
+      "src/components/a2ui/A2uiSurfaceRenderer.tsx",
+      "src/components/checkpoints/CheckpointDrawer.tsx",
+      "src/components/diff/DiffPreviewModal.tsx",
+      "src/components/hub/HardwareConfigModal.tsx",
+      "src/components/ui/card.tsx",
+      "src/components/viewer/BrowserAgentTab.tsx",
+      "src/types/mammoth.d.ts"
+    ]
+  },
+  "csRoutes": [
+    {
+      "route": "/api/audio/download",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 204
+        }
+      ]
+    },
+    {
+      "route": "/api/audio/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 200
+        }
+      ]
+    },
+    {
+      "route": "/api/audio/transcribe",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 212
+        }
+      ]
+    },
+    {
+      "route": "/api/audio/whisperx",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 208
+        }
+      ]
+    },
+    {
+      "route": "/api/audit/logs",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2334
+        }
+      ]
+    },
+    {
+      "route": "/api/browser",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 232
+        }
+      ]
+    },
+    {
+      "route": "/api/browser/action",
+      "locations": [
+        {
+          "file": "tools/native/DesktopBrowserEndpoints.cs",
+          "line": 466
+        }
+      ]
+    },
+    {
+      "route": "/api/browser/control",
+      "locations": [
+        {
+          "file": "tools/native/DesktopBrowserEndpoints.cs",
+          "line": 462
+        }
+      ]
+    },
+    {
+      "route": "/api/browser/domain",
+      "locations": [
+        {
+          "file": "tools/native/DesktopBrowserEndpoints.cs",
+          "line": 458
+        }
+      ]
+    },
+    {
+      "route": "/api/browser/pack",
+      "locations": [
+        {
+          "file": "tools/native/DesktopBrowserEndpoints.cs",
+          "line": 454
+        }
+      ]
+    },
+    {
+      "route": "/api/browser/status",
+      "locations": [
+        {
+          "file": "tools/native/DesktopBrowserEndpoints.cs",
+          "line": 450
+        }
+      ]
+    },
+    {
+      "route": "/api/capabilities/test",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 228
+        }
+      ]
+    },
+    {
+      "route": "/api/capability",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2270
+        }
+      ]
+    },
+    {
+      "route": "/api/chat",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2266
+        }
+      ]
+    },
+    {
+      "route": "/api/checkpoints",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 196
+        }
+      ]
+    },
+    {
+      "route": "/api/engine/api",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2259
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/events",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 164
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/export-zip",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 176
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/open-external",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 172
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/raw",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 156
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/read",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 152
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/reveal",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 168
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/tree",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 148
+        }
+      ]
+    },
+    {
+      "route": "/api/fs/write",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 160
+        }
+      ]
+    },
+    {
+      "route": "/api/health",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2144
+        }
+      ]
+    },
+    {
+      "route": "/api/ide/detect",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 188
+        }
+      ]
+    },
+    {
+      "route": "/api/ide/open",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 192
+        }
+      ]
+    },
+    {
+      "route": "/api/logs",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 334
+        },
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 343
+        }
+      ]
+    },
+    {
+      "route": "/api/logs/query",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 347
+        }
+      ]
+    },
+    {
+      "route": "/api/mcp",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2314
+        }
+      ]
+    },
+    {
+      "route": "/api/mcp/call",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2329
+        }
+      ]
+    },
+    {
+      "route": "/api/mcp/test",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2324
+        }
+      ]
+    },
+    {
+      "route": "/api/mcp/tools",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2319
+        }
+      ]
+    },
+    {
+      "route": "/api/memory",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2309
+        }
+      ]
+    },
+    {
+      "route": "/api/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2279
+        }
+      ]
+    },
+    {
+      "route": "/api/ocr",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 216
+        }
+      ]
+    },
+    {
+      "route": "/api/ocr/download",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 224
+        }
+      ]
+    },
+    {
+      "route": "/api/ocr/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 220
+        }
+      ]
+    },
+    {
+      "route": "/api/ollama/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2279
+        }
+      ]
+    },
+    {
+      "route": "/api/ollama/pull",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2284
+        }
+      ]
+    },
+    {
+      "route": "/api/profiles",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2294
+        }
+      ]
+    },
+    {
+      "route": "/api/reset",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2344
+        }
+      ]
+    },
+    {
+      "route": "/api/settings",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2304
+        }
+      ]
+    },
+    {
+      "route": "/api/setup",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 327
+        }
+      ]
+    },
+    {
+      "route": "/api/setup/cancel",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 329
+        }
+      ]
+    },
+    {
+      "route": "/api/setup/start",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 328
+        }
+      ]
+    },
+    {
+      "route": "/api/system",
+      "locations": [
+        {
+          "file": "tools/native/DesktopServices.cs",
+          "line": 333
+        }
+      ]
+    },
+    {
+      "route": "/api/terminal/execute",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2339
+        }
+      ]
+    },
+    {
+      "route": "/api/threads",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2299
+        }
+      ]
+    },
+    {
+      "route": "/api/tools/execute",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2255
+        }
+      ]
+    },
+    {
+      "route": "/api/updates/check",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 180
+        }
+      ]
+    },
+    {
+      "route": "/api/updates/install",
+      "locations": [
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 184
+        }
+      ]
+    },
+    {
+      "route": "/api/workspace",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2206
+        },
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2210
+        }
+      ]
+    },
+    {
+      "route": "/v1/agents",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 760
+        }
+      ]
+    },
+    {
+      "route": "/v1/approvals",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 450
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 960
+        }
+      ]
+    },
+    {
+      "route": "/v1/approvals/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1253
+        }
+      ]
+    },
+    {
+      "route": "/v1/attention",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 541
+        }
+      ]
+    },
+    {
+      "route": "/v1/audit",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 828
+        }
+      ]
+    },
+    {
+      "route": "/v1/blobs",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 995
+        }
+      ]
+    },
+    {
+      "route": "/v1/capabilities",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 938
+        }
+      ]
+    },
+    {
+      "route": "/v1/chat/completions",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2289
+        }
+      ]
+    },
+    {
+      "route": "/v1/downloads",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2284
+        }
+      ]
+    },
+    {
+      "route": "/v1/erase-all",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 866
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1250
+        }
+      ]
+    },
+    {
+      "route": "/v1/evals",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 950
+        }
+      ]
+    },
+    {
+      "route": "/v1/evals/record",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 953
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1263
+        }
+      ]
+    },
+    {
+      "route": "/v1/export",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 842
+        }
+      ]
+    },
+    {
+      "route": "/v1/extensions",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 789
+        }
+      ]
+    },
+    {
+      "route": "/v1/extensions/hooks/approve",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 793
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1243
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 583
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/clear",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 595
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1218
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/pause",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 589
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1216
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/resume",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 592
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1217
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/settings",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 586
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1215
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/suspend",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 599
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1219
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/trigger",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 604
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1220
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/disable",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 555
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1210
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/enable",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 549
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1209
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/policy/check",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 571
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1214
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/presets/custom",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 565
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1212
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/profile/clear",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 568
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1213
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/settings",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 558
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1211
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/status",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 546
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/wellbeing",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 617
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1222
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/wellbeing/tick",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 613
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1221
+        }
+      ]
+    },
+    {
+      "route": "/v1/hello",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 470
+        }
+      ]
+    },
+    {
+      "route": "/v1/import",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 855
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1249
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 769
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 772
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 776
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1239
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1240
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param/discover",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1241
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param/restart",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1242
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 732
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 741
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 750
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1236
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1237
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1238
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory/export",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 737
+        }
+      ]
+    },
+    {
+      "route": "/v1/migration/notices",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 489
+        }
+      ]
+    },
+    {
+      "route": "/v1/migration/notices/dismiss",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 492
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1200
+        }
+      ]
+    },
+    {
+      "route": "/v1/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2279
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/features",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 506
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1202
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/ledger",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 511
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/ledger/export",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 518
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/offline",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 502
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1201
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/policy",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 499
+        }
+      ]
+    },
+    {
+      "route": "/v1/profiles",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2294
+        }
+      ]
+    },
+    {
+      "route": "/v1/routes",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 485
+        }
+      ]
+    },
+    {
+      "route": "/v1/rules",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 819
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 823
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1247
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 799
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 804
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 808
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1244
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1245
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules/:param/run",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1246
+        }
+      ]
+    },
+    {
+      "route": "/v1/security/encryption",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 834
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 837
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1248
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 226
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 969
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 980
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1002
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1254
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/a2ui-action",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1262
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/autonomy",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1259
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/checkpoints",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1266
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/compact",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1265
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/fork",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1264
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/interrupt",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1257
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/mentions",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1274
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/messages",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1256
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/mode",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1258
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/model",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1260
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/plan",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1271
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/rewind",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1267
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/subagents",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1272
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/tasks",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1268
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/tier",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1261
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/todos",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1269
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/user-input-requested",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1223
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/verify",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1270
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/worktree",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1255
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1273
+        }
+      ]
+    },
+    {
+      "route": "/v1/tasks",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 923
+        }
+      ]
+    },
+    {
+      "route": "/v1/tasks/:param/kill",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1252
+        }
+      ]
+    },
+    {
+      "route": "/v1/tools",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 481
+        }
+      ]
+    },
+    {
+      "route": "/v1/untrusted/wrap",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 916
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1251
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspace/trust",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 526
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 530
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 535
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1203
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1204
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 620
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 655
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 664
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1224
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1225
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1226
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/archive",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1229
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/delete",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1230
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/relocate",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1228
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/rename",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1227
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/ui-state",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1231
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1232
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/documents",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1233
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/documents/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1235
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/search",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1234
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/import",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 633
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1207
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/resolve",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 640
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1208
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/transfer",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 630
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1206
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/validate-root",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 624
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1205
+        }
+      ]
+    },
+    {
+      "route": "/v1/worktrees",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 764
+        }
+      ]
+    }
+  ],
+  "uiCalls": [
+    {
+      "call": "/api/audio/models",
+      "locations": [
+        {
+          "file": "src/components/speech/SttModelSelector.tsx",
+          "line": 50
+        },
+        {
+          "file": "src/components/speech/SttModelSelector.tsx",
+          "line": 100
+        }
+      ]
+    },
+    {
+      "call": "/api/audio/transcribe",
+      "locations": [
+        {
+          "file": "src/components/screens/ChatScreen.tsx",
+          "line": 1000
+        }
+      ]
+    },
+    {
+      "call": "/api/audio/whisperx",
+      "locations": [
+        {
+          "file": "src/components/screens/ChatScreen.tsx",
+          "line": 927
+        }
+      ]
+    },
+    {
+      "call": "/api/audit/logs",
+      "locations": [
+        {
+          "file": "src/components/access/AccessScopeBadge.tsx",
+          "line": 141
+        },
+        {
+          "file": "src/components/access/AccessScopeBadge.tsx",
+          "line": 432
+        }
+      ]
+    },
+    {
+      "call": "/api/browser/action",
+      "locations": [
+        {
+          "file": "src/components/viewer/BrowserAgentTab.tsx",
+          "line": 141
+        },
+        {
+          "file": "src/components/viewer/BrowserAgentTab.tsx",
+          "line": 166
+        }
+      ]
+    },
+    {
+      "call": "/api/browser/control",
+      "locations": [
+        {
+          "file": "src/components/viewer/BrowserAgentTab.tsx",
+          "line": 194
+        }
+      ]
+    },
+    {
+      "call": "/api/browser/status",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 60
+        },
+        {
+          "file": "src/components/viewer/BrowserAgentTab.tsx",
+          "line": 65
+        }
+      ]
+    },
+    {
+      "call": "/api/capabilities/test",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 149
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 177
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 208
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 239
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 385
+        },
+        {
+          "file": "src/components/viewer/BrowserAgentTab.tsx",
+          "line": 90
+        }
+      ]
+    },
+    {
+      "call": "/api/capability",
+      "locations": [
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 297
+        }
+      ]
+    },
+    {
+      "call": "/api/checkpoints",
+      "locations": [
+        {
+          "file": "src/components/checkpoints/CheckpointDrawer.tsx",
+          "line": 45
+        },
+        {
+          "file": "src/components/checkpoints/CheckpointDrawer.tsx",
+          "line": 67
+        },
+        {
+          "file": "src/components/viewer/DiffReviewModal.tsx",
+          "line": 33
+        },
+        {
+          "file": "src/components/viewer/DiffReviewModal.tsx",
+          "line": 90
+        },
+        {
+          "file": "src/store/slices/chatSlice.ts",
+          "line": 880
+        }
+      ]
+    },
+    {
+      "call": "/api/fs/export-zip",
+      "locations": [
+        {
+          "file": "src/components/viewer/WorkspaceHeaderActions.tsx",
+          "line": 236
+        }
+      ]
+    },
+    {
+      "call": "/api/fs/raw",
+      "locations": [
+        {
+          "file": "src/components/viewer/FileContentRenderer.tsx",
+          "line": 211
+        },
+        {
+          "file": "src/components/viewer/FileContentRenderer.tsx",
+          "line": 218
+        }
+      ]
+    },
+    {
+      "call": "/api/fs/read",
+      "locations": [
+        {
+          "file": "src/components/chat/SplitChatPane.tsx",
+          "line": 330
+        },
+        {
+          "file": "src/components/screens/ChatScreen.tsx",
+          "line": 116
+        },
+        {
+          "file": "src/components/screens/ChatScreen.tsx",
+          "line": 1039
+        },
+        {
+          "file": "src/components/viewer/ArtifactViewerPanel.tsx",
+          "line": 155
+        }
+      ]
+    },
+    {
+      "call": "/api/fs/reveal",
+      "locations": [
+        {
+          "file": "src/components/viewer/ArtifactViewerPanel.tsx",
+          "line": 257
+        },
+        {
+          "file": "src/components/viewer/WorkspaceFileTree.tsx",
+          "line": 305
+        }
+      ]
+    },
+    {
+      "call": "/api/fs/tree",
+      "locations": [
+        {
+          "file": "src/components/chat/SplitChatPane.tsx",
+          "line": 239
+        },
+        {
+          "file": "src/components/screens/ChatScreen.tsx",
+          "line": 1085
+        },
+        {
+          "file": "src/components/viewer/WorkspaceFileTree.tsx",
+          "line": 268
+        },
+        {
+          "file": "src/components/viewer/WorkspaceHeaderActions.tsx",
+          "line": 183
+        }
+      ]
+    },
+    {
+      "call": "/api/health",
+      "locations": [
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 177
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 296
+        }
+      ]
+    },
+    {
+      "call": "/api/ide/detect",
+      "locations": [
+        {
+          "file": "src/components/viewer/WorkspaceHeaderActions.tsx",
+          "line": 87
+        }
+      ]
+    },
+    {
+      "call": "/api/logs",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsLogs.tsx",
+          "line": 59
+        },
+        {
+          "file": "src/components/jan/sections/SettingsLogs.tsx",
+          "line": 146
+        }
+      ]
+    },
+    {
+      "call": "/api/logs/diagnose",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsLogs.tsx",
+          "line": 117
+        }
+      ]
+    },
+    {
+      "call": "/api/mcp",
+      "locations": [
+        {
+          "file": "src/components/jan/McpQuickToggle.tsx",
+          "line": 27
+        },
+        {
+          "file": "src/components/jan/sections/SettingsMcp.tsx",
+          "line": 106
+        }
+      ]
+    },
+    {
+      "call": "/api/mcp/test",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMcp.tsx",
+          "line": 282
+        }
+      ]
+    },
+    {
+      "call": "/api/mcp/tools",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMcp.tsx",
+          "line": 316
+        }
+      ]
+    },
+    {
+      "call": "/api/ocr",
+      "locations": [
+        {
+          "file": "src/lib/attachments.ts",
+          "line": 18
+        },
+        {
+          "file": "src/lib/attachments.ts",
+          "line": 75
+        }
+      ]
+    },
+    {
+      "call": "/api/ocr/models",
+      "locations": [
+        {
+          "file": "src/components/ocr/OcrModelSelector.tsx",
+          "line": 73
+        }
+      ]
+    },
+    {
+      "call": "/api/reset",
+      "locations": [
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 388
+        }
+      ]
+    },
+    {
+      "call": "/api/settings",
+      "locations": [
+        {
+          "file": "src/components/access/AccessScopeBadge.tsx",
+          "line": 49
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 59
+        },
+        {
+          "file": "src/components/jan/JanUpdateToast.tsx",
+          "line": 28
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 72
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 61
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 16
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 186
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 285
+        }
+      ]
+    },
+    {
+      "call": "/api/setup",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMonitor.tsx",
+          "line": 45
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 270
+        }
+      ]
+    },
+    {
+      "call": "/api/setup/cancel",
+      "locations": [
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 1312
+        }
+      ]
+    },
+    {
+      "call": "/api/setup/start",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMonitor.tsx",
+          "line": 235
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 408
+        }
+      ]
+    },
+    {
+      "call": "/api/system",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMonitor.tsx",
+          "line": 37
+        },
+        {
+          "file": "src/store/slices/telemetrySlice.ts",
+          "line": 44
+        }
+      ]
+    },
+    {
+      "call": "/api/terminal/execute",
+      "locations": [
+        {
+          "file": "src/components/terminal/InteractiveTerminal.tsx",
+          "line": 118
+        }
+      ]
+    },
+    {
+      "call": "/api/threads",
+      "locations": [
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 399
+        },
+        {
+          "file": "src/store/slices/chatSlice.ts",
+          "line": 92
+        },
+        {
+          "file": "src/store/slices/chatSlice.ts",
+          "line": 1051
+        }
+      ]
+    },
+    {
+      "call": "/api/updates/check",
+      "locations": [
+        {
+          "file": "src/components/jan/JanUpdateToast.tsx",
+          "line": 34
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 73
+        }
+      ]
+    },
+    {
+      "call": "/api/updates/install",
+      "locations": [
+        {
+          "file": "src/components/jan/JanUpdateToast.tsx",
+          "line": 67
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 127
+        }
+      ]
+    },
+    {
+      "call": "/api/workspace",
+      "locations": [
+        {
+          "file": "src/components/chat/ComposerWorkspacePicker.tsx",
+          "line": 111
+        },
+        {
+          "file": "src/components/chat/WorkspaceTools.tsx",
+          "line": 148
+        },
+        {
+          "file": "src/components/chat/WorkspaceTools.tsx",
+          "line": 170
+        },
+        {
+          "file": "src/components/terminal/InteractiveTerminal.tsx",
+          "line": 64
+        },
+        {
+          "file": "src/components/viewer/ArtifactViewerPanel.tsx",
+          "line": 100
+        },
+        {
+          "file": "src/components/viewer/WorkspaceHeaderActions.tsx",
+          "line": 76
+        },
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 257
+        }
+      ]
+    },
+    {
+      "call": "/v1/agents",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 121
+        }
+      ]
+    },
+    {
+      "call": "/v1/approvals/:param",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 106
+        }
+      ]
+    },
+    {
+      "call": "/v1/erase-all",
+      "locations": [
+        {
+          "file": "src/store/useAppStore.ts",
+          "line": 114
+        }
+      ]
+    },
+    {
+      "call": "/v1/evals",
+      "locations": [
+        {
+          "file": "src/components/jan/JanModelHeaderPill.tsx",
+          "line": 38
+        }
+      ]
+    },
+    {
+      "call": "/v1/extensions",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 165
+        }
+      ]
+    },
+    {
+      "call": "/v1/feed/attention",
+      "locations": [
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 73
+        }
+      ]
+    },
+    {
+      "call": "/v1/feed/attention/resume",
+      "locations": [
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 339
+        },
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 354
+        }
+      ]
+    },
+    {
+      "call": "/v1/feed/enable",
+      "locations": [
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 197
+        }
+      ]
+    },
+    {
+      "call": "/v1/feed/status",
+      "locations": [
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 72
+        }
+      ]
+    },
+    {
+      "call": "/v1/feed/wellbeing/tick",
+      "locations": [
+        {
+          "file": "src/components/viewer/FeedPaneTab.tsx",
+          "line": 171
+        }
+      ]
+    },
+    {
+      "call": "/v1/hello",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "call": "/v1/mcp/servers",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 135
+        }
+      ]
+    },
+    {
+      "call": "/v1/memory",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 28
+        },
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 45
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 305
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 326
+        }
+      ]
+    },
+    {
+      "call": "/v1/memory/:param",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 61
+        },
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 76
+        },
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 85
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 317
+        }
+      ]
+    },
+    {
+      "call": "/v1/memory/export",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsMemory.tsx",
+          "line": 93
+        }
+      ]
+    },
+    {
+      "call": "/v1/migration/notices",
+      "locations": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 101
+        }
+      ]
+    },
+    {
+      "call": "/v1/migration/notices/dismiss",
+      "locations": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 112
+        }
+      ]
+    },
+    {
+      "call": "/v1/network/features",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+          "line": 120
+        }
+      ]
+    },
+    {
+      "call": "/v1/network/ledger",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+          "line": 48
+        }
+      ]
+    },
+    {
+      "call": "/v1/network/ledger/export",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+          "line": 138
+        }
+      ]
+    },
+    {
+      "call": "/v1/network/offline",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+          "line": 75
+        }
+      ]
+    },
+    {
+      "call": "/v1/network/policy",
+      "locations": [
+        {
+          "file": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+          "line": 47
+        }
+      ]
+    },
+    {
+      "call": "/v1/rules",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 128
+        }
+      ]
+    },
+    {
+      "call": "/v1/schedules",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 142
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 44
+        },
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 65
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 53
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param/a2ui-action",
+      "locations": [
+        {
+          "file": "src/components/a2ui/A2uiSurfaceRenderer.tsx",
+          "line": 129
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param/compact",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 155
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param/context",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 149
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param/interrupt",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 95
+        }
+      ]
+    },
+    {
+      "call": "/v1/sessions/:param/messages",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 79
+        }
+      ]
+    },
+    {
+      "call": "/v1/tools",
+      "locations": [
+        {
+          "file": "src/lib/harnessClient.ts",
+          "line": 114
+        }
+      ]
+    }
+  ],
+  "settingsKeys": [
+    {
+      "key": "agent.enableCheckpoints",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3399
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 46
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 46
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "agent.mode",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3399
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "agent.postEditHook",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3399
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 47
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 47
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "agent.requireHunkApproval",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3399
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "agent.runPostEditHook",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3399
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 48
+        },
+        {
+          "file": "src/app/api/tools/execute/route.ts",
+          "line": 48
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "appearance.accentColor",
+      "readers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 70
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 70
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 80
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 80
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 104
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.coloredUserBubble",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3384
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 87
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 87
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 111
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.customBrandName",
+      "readers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 75
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 75
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 85
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 85
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 109
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.customIcon",
+      "readers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 74
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 74
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 84
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 84
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 108
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.fontSize",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3384
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 69
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 69
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 79
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 79
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 103
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.showTokenSpeed",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3384
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 86
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 86
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 110
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.theme",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3384
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 68
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 68
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 78
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 78
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 102
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.wallpaper",
+      "readers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 71
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 71
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 81
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 81
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 105
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "appearance.wallpaperBlur",
+      "readers": [],
+      "writers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 73
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 73
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 83
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 83
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 107
+        }
+      ],
+      "orphanKind": "write-only"
+    },
+    {
+      "key": "appearance.wallpaperOpacity",
+      "readers": [],
+      "writers": [
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 72
+        },
+        {
+          "file": "src/components/jan/JanAppShell.tsx",
+          "line": 72
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 82
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 82
+        },
+        {
+          "file": "src/components/jan/sections/SettingsAppearance.tsx",
+          "line": 106
+        }
+      ],
+      "orphanKind": "write-only"
+    },
+    {
+      "key": "assistants.defaultModel",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3385
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.maxTokens",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3386
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.sttApiKey",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3386
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1804
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1804
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1805
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 76
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 76
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 103
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 359
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.sttEndpoint",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3386
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1752
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1752
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1753
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1800
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1800
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1801
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 36
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 79
+        },
+        {
+          "file": "src/app/api/audio/transcribe/route.ts",
+          "line": 17
+        },
+        {
+          "file": "src/app/api/audio/whisperx/route.ts",
+          "line": 9
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 75
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 75
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 102
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 358
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.sttMode",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3386
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1750
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1750
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1751
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1798
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1798
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1799
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 35
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 73
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 75
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 73
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 73
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 100
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 356
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.sttModel",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3386
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1754
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1754
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1755
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1802
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1802
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 1803
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 34
+        },
+        {
+          "file": "src/app/api/audio/models/route.ts",
+          "line": 72
+        },
+        {
+          "file": "src/app/api/audio/transcribe/route.ts",
+          "line": 18
+        },
+        {
+          "file": "src/app/api/audio/whisperx/route.ts",
+          "line": 10
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 74
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 74
+        },
+        {
+          "file": "src/components/jan/sections/SettingsCapabilities.tsx",
+          "line": 101
+        },
+        {
+          "file": "src/components/jan/SetupScreen.tsx",
+          "line": 357
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.systemPrompt",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3385
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.temperature",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3385
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "assistants.topP",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3385
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "general.autoUpdateCheck",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3383
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 2247
+        },
+        {
+          "file": "tools/native/DesktopWorkspaceEndpoints.cs",
+          "line": 2248
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 190
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 191
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 252
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/JanUpdateToast.tsx",
+          "line": 31
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "general.dataFolder",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3383
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 195
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 196
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 222
+        },
+        {
+          "file": "src/components/jan/SettingsGeneral.tsx",
+          "line": 268
+        }
+      ],
+      "orphanKind": null
+    },
+    {
+      "key": "general.language",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3383
+        },
+        {
+          "file": "src/app/api/settings/route.ts",
+          "line": 40
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "general.spellCheck",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3383
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "hardware.contextLength",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3396
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "hardware.cpuThreads",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3396
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "hardware.gpuLayers",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3396
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "mcp.json",
+      "readers": [
+        {
+          "file": "tools/native/harness/WorkspaceTrust.cs",
+          "line": 80
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "memory.json",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3621
+        },
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3720
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 878
+        },
+        {
+          "file": "tools/native/harness/MemoryService.cs",
+          "line": 24
+        },
+        {
+          "file": "tools/native/harness/MemoryService.cs",
+          "line": 37
+        },
+        {
+          "file": "tools/native/harness/WorkspaceManager.cs",
+          "line": 221
+        },
+        {
+          "file": "tools/native/harness/WorkspaceManager.cs",
+          "line": 273
+        },
+        {
+          "file": "src/app/api/memory/route.ts",
+          "line": 10
+        },
+        {
+          "file": "src/app/api/reset/route.ts",
+          "line": 26
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "privacy.diagnosticOptIn",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3400
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "privacy.strictConsentPrompt",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3400
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "shortcuts.newChat",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3395
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 20
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 20
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 35
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "shortcuts.newProject",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3395
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 21
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 21
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 36
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "shortcuts.search",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3395
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 22
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 22
+        },
+        {
+          "file": "src/components/jan/sections/SettingsShortcuts.tsx",
+          "line": 37
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "shortcuts.switchWorkspace",
+      "readers": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 3395
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    },
+    {
+      "key": "vault.json",
+      "readers": [
+        {
+          "file": "tools/native/harness/VaultService.cs",
+          "line": 27
+        }
+      ],
+      "writers": [],
+      "orphanKind": "read-only"
+    }
+  ],
+  "webMessages": [
+    {
+      "name": "DiffSummary",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "FileCard",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "TextField",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "a2ui_surface",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "approvalTokenIssued",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "approval_requested",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "approval_resolved",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "feedControl",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "feedEnableConfirm",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "folderSelected",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "message_delta",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "openExplorer",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "openLogs",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "plan_updated",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "ptyExit",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "ptyOutput",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "ptyStarted",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "ptyStop",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "requestApprovalToken",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "run_finished",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "selectFolder",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "selectToolWorkspace",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "speechError",
+      "sentByCs": true,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": false
+    },
+    {
+      "name": "speechInterim",
+      "sentByCs": true,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": false
+    },
+    {
+      "name": "speechResult",
+      "sentByCs": true,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": false
+    },
+    {
+      "name": "speechStart",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "speechStarted",
+      "sentByCs": true,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": false
+    },
+    {
+      "name": "speechStop",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": true,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "speechStopped",
+      "sentByCs": true,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": false
+    },
+    {
+      "name": "stdio",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "toolWorkspaceChanged",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    },
+    {
+      "name": "user_input_requested",
+      "sentByCs": false,
+      "handledByTs": false,
+      "sentByTs": false,
+      "handledByCs": true,
+      "orphan": true
+    },
+    {
+      "name": "windowStateChanged",
+      "sentByCs": false,
+      "handledByTs": true,
+      "sentByTs": false,
+      "handledByCs": false,
+      "orphan": true
+    }
+  ],
+  "tsEntryPoints": [
+    "src/app/landing/layout.tsx",
+    "src/app/landing/page.tsx",
+    "src/app/layout.tsx",
+    "src/app/page.tsx"
+  ],
+  "tsModules": [
+    {
+      "module": "core/ai/hardware/fit.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/index.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/inference/engine.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/inference/format.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/inference/ollama_client.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/inference/stream.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/mcp/client_manager.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/memory/memory_store.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/observability/counters.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/observability/debug_gate.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/ai/observability/debug_token.ts",
+      "classification": "api-only"
+    },
+    {
+      "module": "core/ai/observability/inspect.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/ai/observability/trace.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/prompts/assemble.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/ai/prompts/index.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/rag/ingest.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/rag/retrieval.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/rag/vectorStore.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/request_status.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/tools/agent_workflows.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/ai/tools/context_compactor.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/executor.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/parse_calls.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/permission_gate.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/permissions.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/scheduler.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/schema.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/ai/tools/tool_router.ts",
+      "classification": "unreachable"
+    },
+    {
+      "module": "core/ai/tools/types.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/domain/documents.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/domain/index.ts",
+      "classification": "unreachable"
+    },
+    {
+      "module": "core/domain/models.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "core/domain/settings_schema.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/domain/threads.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/infra/checkpoints/checkpoint_manager.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/infra/diff/diff_engine.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/hooks/post_edit_hook.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/index.ts",
+      "classification": "unreachable"
+    },
+    {
+      "module": "core/infra/logs/log_reader.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/security/audit_logger.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/infra/security/browser_policy.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/security/command_matcher.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/security/content_sanitizer.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "core/infra/security/path_resolver.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/security/terminal_runner.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "core/infra/storage/settings_store.ts",
+      "classification": "api-and-test-only"
+    },
+    {
+      "module": "src/app/api/audio/download/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/audio/models/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/audio/transcribe/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/audio/whisperx/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/audit/logs/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/browser/[slug]/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/capabilities/test/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/chat/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/checkpoints/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/debug/inspect/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/_shared.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/events/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/export-zip/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/open-external/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/raw/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/read/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/reveal/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/tree/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/fs/write/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ide/detect/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ide/open/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/logs/diagnose/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/logs/query/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/logs/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/mcp/call/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/mcp/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/mcp/test/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/mcp/tools/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/memory/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ocr/download/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ocr/models/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ocr/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ollama/models/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/ollama/pull/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/reset/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/settings/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/terminal/execute/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/tools/execute/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/updates/check/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/updates/install/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/api/workspace/route.ts",
+      "classification": "api-route"
+    },
+    {
+      "module": "src/app/landing/layout.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/app/landing/page.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/app/layout.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/app/page.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/a2ui/A2uiSurfaceRenderer.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/access/AccessScopeBadge.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/ComposerWorkspacePicker.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/MarkdownRenderer.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/RequestStatusLine.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/SplitChatPane.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/ToolApprovalModal.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/chat/WorkspaceTools.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/checkpoints/CheckpointDrawer.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/diff/DiffPreviewModal.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/hub/ConsentModal.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/hub/HardwareConfigModal.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/jan/AddProjectDialog.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/DesktopApp.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/DownloadPopover.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/HubView.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/JanAppShell.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/JanModelHeaderPill.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/JanUpdateToast.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/LeftSidebar.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/McpQuickToggle.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/SearchDialog.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/SettingsGeneral.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/SettingsMenu.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/SetupScreen.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/WindowControls.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsAppearance.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsCapabilities.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsLogs.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsMcp.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsMemory.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsMonitor.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsNetworkActivity.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/jan/sections/SettingsShortcuts.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/landing/SanctumHero.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ocr/OcrModelSelector.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/screens/ChatScreen.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/speech/SttModelSelector.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/terminal/InteractiveTerminal.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/badge.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/button.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/card.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/ui/dialog.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/input.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/popover.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/select.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/ui/switch.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/ArtifactViewerPanel.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/BrowserAgentTab.tsx",
+      "classification": "unreachable"
+    },
+    {
+      "module": "src/components/viewer/DiffReviewModal.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/FeedPaneTab.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/FileContentRenderer.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/WorkspaceFileTree.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/components/viewer/WorkspaceHeaderActions.tsx",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/a2ui/adapter.ts",
+      "classification": "test-only"
+    },
+    {
+      "module": "src/lib/appearance.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/attachments.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/harnessClient.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/hostBridge.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/utils.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/lib/vaultStorage.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/agentSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/chatSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/modelsSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/navigationSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/ragSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/telemetrySlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/slices/viewerSlice.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/store/useAppStore.ts",
+      "classification": "reachable"
+    },
+    {
+      "module": "src/types/mammoth.d.ts",
+      "classification": "unreachable"
+    }
+  ],
+  "w2LegacyAudit": {
+    "coreAi": [
+      {
+        "module": "core/ai/hardware/fit.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/index.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/inference/engine.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/inference/format.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/inference/ollama_client.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/inference/stream.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/mcp/client_manager.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/memory/memory_store.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/observability/counters.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/observability/debug_gate.ts",
+        "classification": "api-and-test-only"
+      },
+      {
+        "module": "core/ai/observability/debug_token.ts",
+        "classification": "api-only"
+      },
+      {
+        "module": "core/ai/observability/inspect.ts",
+        "classification": "api-and-test-only"
+      },
+      {
+        "module": "core/ai/observability/trace.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/prompts/assemble.ts",
+        "classification": "api-and-test-only"
+      },
+      {
+        "module": "core/ai/prompts/index.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/rag/ingest.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/rag/retrieval.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/rag/vectorStore.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/request_status.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/tools/agent_workflows.ts",
+        "classification": "reachable"
+      },
+      {
+        "module": "core/ai/tools/context_compactor.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/executor.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/parse_calls.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/permission_gate.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/permissions.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/scheduler.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/schema.ts",
+        "classification": "test-only"
+      },
+      {
+        "module": "core/ai/tools/tool_router.ts",
+        "classification": "unreachable"
+      },
+      {
+        "module": "core/ai/tools/types.ts",
+        "classification": "test-only"
+      }
+    ],
+    "srcAppApi": [
+      {
+        "module": "src/app/api/audio/download/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/audio/models/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/audio/transcribe/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/audio/whisperx/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/audit/logs/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/browser/[slug]/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/capabilities/test/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/chat/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/checkpoints/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/debug/inspect/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/_shared.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/events/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/export-zip/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/open-external/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/raw/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/read/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/reveal/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/tree/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/fs/write/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ide/detect/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ide/open/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/logs/diagnose/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/logs/query/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/logs/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/mcp/call/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/mcp/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/mcp/test/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/mcp/tools/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/memory/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ocr/download/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ocr/models/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ocr/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ollama/models/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/ollama/pull/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/reset/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/settings/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/terminal/execute/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/tools/execute/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/updates/check/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/updates/install/route.ts",
+        "classification": "api-route"
+      },
+      {
+        "module": "src/app/api/workspace/route.ts",
+        "classification": "api-route"
+      }
+    ]
+  }
+}

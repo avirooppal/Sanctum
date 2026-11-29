@@ -65,6 +65,19 @@ namespace Sanctum {
         private static bool EngineOnline() {
             try { return EngineJson("/api/version", null, 1500).ContainsKey("version"); } catch { return false; }
         }
+        /// <summary>
+        /// E3: Detects whether the standalone Ollama Windows tray app ("ollama app.exe") is running,
+        /// which auto-downloads updates outside Sanctum's EgressHttpFactory.
+        /// </summary>
+        private static bool IsOllamaTrayAppRunning() {
+            try {
+                foreach (var p in Process.GetProcessesByName("ollama app")) {
+                    try { p.Dispose(); } catch { }
+                    return true;
+                }
+            } catch { }
+            return false;
+        }
         private static string FindOllama() {
             var candidates = new List<string> {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ollama", "ollama.exe"),

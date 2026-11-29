@@ -1679,14 +1679,15 @@ namespace Sanctum {
 
                             string tmpPath = targetPath + ".part";
                             try {
-                                var fileReq = Sanctum.Harness.EgressHttpFactory.CreateRequest(fileUrl, Sanctum.Harness.EgressFeature.ModelDownload);
-                                fileReq.Method = "GET";
-                                fileReq.UserAgent = "Sanctum-STT-Downloader/2.0";
-                                fileReq.AllowAutoRedirect = true;
-                                fileReq.Timeout = 120000;
-                                fileReq.ReadWriteTimeout = 120000;
-
-                                using (var fileResp = (HttpWebResponse)fileReq.GetResponse())
+                                using (var fileResp = Sanctum.Harness.EgressHttpFactory.GetResponseWithCheckedRedirects(
+                                    fileUrl,
+                                    Sanctum.Harness.EgressFeature.ModelDownload,
+                                    fileReq => {
+                                        fileReq.Method = "GET";
+                                        fileReq.UserAgent = "Sanctum-STT-Downloader/2.0";
+                                        fileReq.Timeout = 120000;
+                                        fileReq.ReadWriteTimeout = 120000;
+                                    }))
                                 using (var netStream = fileResp.GetResponseStream())
                                 using (var outStream = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None)) {
                                     int read;
@@ -2239,6 +2240,24 @@ namespace Sanctum {
                 bool updateAvailable = false;
                 string checkSource = "github";
 
+                bool isAutoCheck = string.Equals(req.QueryString["auto"], "1", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(req.QueryString["auto"], "true", StringComparison.OrdinalIgnoreCase);
+                if (isAutoCheck && string.IsNullOrWhiteSpace(simulatedLatest)) {
+                    var savedSettings = ReadSavedSettingsSnapshot();
+                    bool autoOptIn = savedSettings.ContainsKey("general.autoUpdateCheck")
+                        && savedSettings["general.autoUpdateCheck"] is bool bOpt && bOpt;
+                    if (!autoOptIn) {
+                        WriteJson(res, 200, new {
+                            currentVersion = currentVersion,
+                            latestVersion = currentVersion,
+                            updateAvailable = false,
+                            checkSource = "disabled_by_default",
+                            releaseNotes = "Automatic update checks are disabled (opt-in only)."
+                        });
+                        return;
+                    }
+                }
+
                 if (!string.IsNullOrWhiteSpace(simulatedLatest)) {
                     latestVersion = simulatedLatest.Trim();
                     updateAvailable = !string.Equals(latestVersion, currentVersion, StringComparison.OrdinalIgnoreCase);
@@ -2393,19 +2412,21 @@ namespace Sanctum {
                     var egressFeature = allowLocalTestUrl
                         ? Sanctum.Harness.EgressFeature.Loopback
                         : Sanctum.Harness.EgressFeature.ManualUpdate;
-                    var dlReq = Sanctum.Harness.EgressHttpFactory.CreateRequest(downloadUrl, egressFeature);
-                    dlReq.Method = "GET";
-                    dlReq.UserAgent = "Sanctum-Updater/1.0";
-                    dlReq.AllowAutoRedirect = true;
-                    dlReq.Timeout = 120000;
-                    dlReq.ReadWriteTimeout = 120000;
 
                     long downloaded = 0;
                     long total = 0;
                     DateTime lastEmit = DateTime.MinValue;
                     byte[] buf = new byte[131072];
 
-                    using (var dlResp = (HttpWebResponse)dlReq.GetResponse())
+                    using (var dlResp = Sanctum.Harness.EgressHttpFactory.GetResponseWithCheckedRedirects(
+                        downloadUrl,
+                        egressFeature,
+                        dlReq => {
+                            dlReq.Method = "GET";
+                            dlReq.UserAgent = "Sanctum-Updater/1.0";
+                            dlReq.Timeout = 120000;
+                            dlReq.ReadWriteTimeout = 120000;
+                        }))
                     using (var netStream = dlResp.GetResponseStream())
                     using (var outStream = new FileStream(tempExe, FileMode.Create, FileAccess.Write, FileShare.None)) {
                         total = dlResp.ContentLength > 0 ? dlResp.ContentLength : 4600000L;
@@ -2905,13 +2926,14 @@ namespace Sanctum {
                         emit(new { status = "Downloading " + rel + " (" + (idx + 1) + "/" + totalFiles + ")", percent = basePct });
 
                         string url = "https://huggingface.co/" + repoId + "/resolve/main/" + Uri.EscapeUriString(rel);
-                        var dlReq = Sanctum.Harness.EgressHttpFactory.CreateRequest(url, Sanctum.Harness.EgressFeature.ModelDownload);
-                        dlReq.UserAgent = "Sanctum-OCR-Downloader/1.0";
-                        dlReq.AllowAutoRedirect = true;
-                        dlReq.Timeout = 180000;
-                        dlReq.ReadWriteTimeout = 180000;
-
-                        using (var dlRes = (HttpWebResponse)dlReq.GetResponse())
+                        using (var dlRes = Sanctum.Harness.EgressHttpFactory.GetResponseWithCheckedRedirects(
+                            url,
+                            Sanctum.Harness.EgressFeature.ModelDownload,
+                            dlReq => {
+                                dlReq.UserAgent = "Sanctum-OCR-Downloader/1.0";
+                                dlReq.Timeout = 180000;
+                                dlReq.ReadWriteTimeout = 180000;
+                            }))
                         using (var net = dlRes.GetResponseStream())
                         using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None)) {
                             long fileTotal = dlRes.ContentLength;

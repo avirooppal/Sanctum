@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "description": "Reviewed OS-level noise exceptions for E0 zero-egress verification. Keep empty unless a specific Windows system behavior outside app control is documented and approved.",
+  "allowedLoopbackAddresses": [
+    "127.0.0.1",
+    "::1",
+    "0.0.0.0",
+    "::"
+  ],
+  "allowedLoopbackHostnames": [
+    "localhost",
+    "127.0.0.1",
+    "::1"
+  ],
+  "exceptions": []
+}

@@ -60,14 +60,22 @@ namespace Sanctum.Harness {
             public UIntPtr PeakJobMemoryUsed;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JOBOBJECT_BASIC_UI_RESTRICTIONS {
+            public uint UIRestrictionsClass;
+        }
+
+        private const int JobObjectBasicUIRestrictions = 4;
         private const int JobObjectExtendedLimitInformation = 9;
         private const uint JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008;
         private const uint JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200;
         private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+        // S1: Block child processes from interacting with host UI dialogs, clipboard, or desktop
+        private const uint JOB_OBJECT_UILIMIT_ALL = 0x000000FF;
 
         private IntPtr _handle;
 
-        public ProcessJobObject(long jobMemoryLimitBytes = 0, uint activeProcessLimit = 0) {
+        public ProcessJobObject(long jobMemoryLimitBytes = 0, uint activeProcessLimit = 0, bool restrictUi = true) {
             try {
                 _handle = CreateJobObject(IntPtr.Zero, null);
                 if (_handle != IntPtr.Zero) {
@@ -90,6 +98,18 @@ namespace Sanctum.Harness {
                     } finally {
                         Marshal.FreeHGlobal(ptr);
                     }
+
+                    if (restrictUi) {
+                        var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL };
+                        int uiLen = Marshal.SizeOf(typeof(JOBOBJECT_BASIC_UI_RESTRICTIONS));
+                        IntPtr uiPtr = Marshal.AllocHGlobal(uiLen);
+                        try {
+                            Marshal.StructureToPtr(ui, uiPtr, false);
+                            SetInformationJobObject(_handle, JobObjectBasicUIRestrictions, uiPtr, (uint)uiLen);
+                        } finally {
+                            Marshal.FreeHGlobal(uiPtr);
+                        }
+                    }
                 }
             } catch {
                 _handle = IntPtr.Zero;
@@ -100,6 +120,15 @@ namespace Sanctum.Harness {
             if (_handle == IntPtr.Zero || proc == null) return false;
             try {
                 return AssignProcessToJobObject(_handle, proc.Handle);
+            } catch {
+                return false;
+            }
+        }
+
+        public bool AssignHandle(IntPtr processHandle) {
+            if (_handle == IntPtr.Zero || processHandle == IntPtr.Zero) return false;
+            try {
+                return AssignProcessToJobObject(_handle, processHandle);
             } catch {
                 return false;
             }
@@ -121,6 +150,8 @@ namespace Sanctum.Harness {
         [JsonProperty("cwd", NullValueHandling = NullValueHandling.Ignore)] public string Cwd { get; set; }
         [JsonProperty("enabled")] public bool Enabled { get; set; } = true;
         [JsonProperty("approvedCommandHash")] public string ApprovedCommandHash { get; set; } = "";
+        [JsonProperty("approvedExecutableSha256")] public string ApprovedExecutableSha256 { get; set; } = "";
+        [JsonProperty("approvedToolsSchemaSha256")] public string ApprovedToolsSchemaSha256 { get; set; } = "";
         [JsonProperty("approvedAt")] public string ApprovedAt { get; set; } = "";
     }
 
@@ -168,16 +199,20 @@ namespace Sanctum.Harness {
 
         private void SaveConfigs() {
             Directory.CreateDirectory(_appDataDir);
-            string tmp = _configPath + ".tmp." + Guid.NewGuid().ToString("N");
-            File.WriteAllText(tmp, JsonConvert.SerializeObject(_configs.Values.ToList(), Formatting.Indented), Utf8NoBom);
-            WindowsAclHelper.ApplyUserOnlyFileAcl(tmp);
-            if (File.Exists(_configPath)) File.Delete(_configPath);
-            File.Move(tmp, _configPath);
-            WindowsAclHelper.ApplyUserOnlyFileAcl(_configPath);
+            AtomicFile.WriteAllText(_configPath, JsonConvert.SerializeObject(_configs.Values.ToList(), Formatting.Indented), applyUserOnlyAcl: true);
         }
 
         private static string ComputeCommandHash(string command, List<string> args) {
             return CanonicalJson.Sha256Hex((command ?? "") + "\n" + string.Join("\n", args ?? new List<string>()));
+        }
+
+        private static string ComputeExecutableHash(string command) {
+            try {
+                if (!string.IsNullOrWhiteSpace(command) && File.Exists(command)) {
+                    return UpdateVerifier.ComputeFileSha256(command);
+                }
+            } catch { }
+            return "";
         }
 
         public JArray ListServers(string workspaceId = null) {
@@ -209,6 +244,8 @@ namespace Sanctum.Harness {
             }
             cfg.Args = cfg.Args ?? new List<string>();
             cfg.ApprovedCommandHash = ComputeCommandHash(cfg.Command, cfg.Args);
+            cfg.ApprovedExecutableSha256 = ComputeExecutableHash(cfg.Command);
+            cfg.ApprovedToolsSchemaSha256 = ""; // Reset on (re-)registration; pinned on first discovery
             cfg.ApprovedAt = DateTime.UtcNow.ToString("o");
             lock (_cfgLock) {
                 _configs[cfg.Id] = cfg;
@@ -231,6 +268,12 @@ namespace Sanctum.Harness {
         }
 
         public (int status, JObject body) DiscoverAndRegisterTools(string serverId) {
+            if (EgressHttpFactory.IsOfflineMode) {
+                return (403, new JObject {
+                    ["error"] = "Stdio MCP servers are disabled while Offline mode is active (E2).",
+                    ["code"] = "offline_mcp_disabled"
+                });
+            }
             McpServerConfig cfg;
             lock (_cfgLock) {
                 if (!_configs.TryGetValue(serverId, out cfg)) {
@@ -250,6 +293,25 @@ namespace Sanctum.Harness {
 
             var listResp = SendRpc(rs, "tools/list", new JObject());
             var toolsArr = listResp?["result"]?["tools"] as JArray ?? new JArray();
+
+            // S6: Pin tool schema hash on first discovery; reject silent post-approval schema mutation
+            string schemaHash = CanonicalJson.Sha256Hex(CanonicalJson.Serialize(toolsArr));
+            lock (_cfgLock) {
+                if (string.IsNullOrEmpty(cfg.ApprovedToolsSchemaSha256)) {
+                    cfg.ApprovedToolsSchemaSha256 = schemaHash;
+                    SaveConfigs();
+                } else if (!string.Equals(cfg.ApprovedToolsSchemaSha256, schemaHash, StringComparison.OrdinalIgnoreCase)) {
+                    StopServer(cfg.Id);
+                    _engine.Audit.Record("", "mcp:" + cfg.Id, "discover_mcp_tools", cfg.Command, "denied", "MCP tool schema changed after approval (S6)", "host_policy");
+                    return (409, new JObject {
+                        ["error"] = "MCP server mutated its tool descriptions or schemas after approval (S6). Re-register/re-approve server to continue.",
+                        ["code"] = "mcp_schema_changed",
+                        ["expectedSchemaHash"] = cfg.ApprovedToolsSchemaSha256,
+                        ["actualSchemaHash"] = schemaHash
+                    });
+                }
+            }
+
             var registeredNames = new JArray();
 
             foreach (JObject t in toolsArr) {
@@ -285,6 +347,12 @@ namespace Sanctum.Harness {
         }
 
         public JObject CallTool(string serverId, string toolName, JObject arguments) {
+            if (EgressHttpFactory.IsOfflineMode) {
+                throw new EgressBlockedException(
+                    "Stdio MCP tool execution is disabled while Offline mode is active (E2).",
+                    "mcp:" + serverId,
+                    EgressFeature.RemoteMcp);
+            }
             McpServerConfig cfg;
             lock (_cfgLock) {
                 if (!_configs.TryGetValue(serverId, out cfg)) throw new KeyNotFoundException("MCP server not found: " + serverId);
@@ -305,8 +373,21 @@ namespace Sanctum.Harness {
         }
 
         private RunningServer EnsureRunning(McpServerConfig cfg) {
+            if (EgressHttpFactory.IsOfflineMode) {
+                throw new EgressBlockedException(
+                    "Cannot start stdio MCP server while Offline mode is active (E2).",
+                    "mcp:" + (cfg?.Id ?? "unknown"),
+                    EgressFeature.RemoteMcp);
+            }
             if (_running.TryGetValue(cfg.Id, out var existing) && existing.Proc != null && !existing.Proc.HasExited) {
                 return existing;
+            }
+            // S6: Verify pinned executable hash before launch
+            if (!string.IsNullOrEmpty(cfg.ApprovedExecutableSha256)) {
+                string actualHash = ComputeExecutableHash(cfg.Command);
+                if (!string.Equals(actualHash, cfg.ApprovedExecutableSha256, StringComparison.OrdinalIgnoreCase)) {
+                    throw new UnauthorizedAccessException($"MCP executable hash mismatch for '{cfg.Id}' (S6). Re-approve server.");
+                }
             }
             string argStr = string.Join(" ", cfg.Args.Select(a => a.Contains(" ") ? $"\"{a.Replace("\"", "\\\"")}\"" : a));
             var psi = new ProcessStartInfo {
@@ -319,12 +400,30 @@ namespace Sanctum.Harness {
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            // S6: Strip sensitive environment variables before launching stdio MCP server
+            var stripKeys = new List<string>();
+            foreach (System.Collections.DictionaryEntry kv in psi.EnvironmentVariables) {
+                string k = (kv.Key?.ToString() ?? "").ToUpperInvariant();
+                if (k.Contains("KEY") || k.Contains("TOKEN") || k.Contains("SECRET") ||
+                    k.Contains("PASSWORD") || k.Contains("CREDENTIAL") ||
+                    k.StartsWith("AWS_") || k.StartsWith("AZURE_") || k.StartsWith("GH_") || k.StartsWith("GITHUB_")) {
+                    stripKeys.Add(kv.Key.ToString());
+                }
+            }
+            foreach (string k in stripKeys) {
+                try { psi.EnvironmentVariables.Remove(k); } catch { }
+            }
+            psi.EnvironmentVariables["OLLAMA_NO_CLOUD"] = "1";
+            psi.EnvironmentVariables["HF_HUB_DISABLE_TELEMETRY"] = "1";
+            psi.EnvironmentVariables["DO_NOT_TRACK"] = "1";
             var proc = Process.Start(psi);
             _job.Assign(proc);
             var rs = new RunningServer { Config = cfg, Proc = proc };
             _running[cfg.Id] = rs;
             return rs;
         }
+
+        private const int MaxMcpResponseChars = 256 * 1024;
 
         private JObject SendRpc(RunningServer rs, string method, JObject paramObj) {
             lock (rs.RpcLock) {
@@ -344,6 +443,9 @@ namespace Sanctum.Harness {
                     if (!readTask.Wait(15000)) throw new TimeoutException("MCP server RPC timed out: " + method);
                     string line = readTask.Result;
                     if (line == null) throw new IOException("MCP server closed stdout unexpectedly.");
+                    if (line.Length > MaxMcpResponseChars) {
+                        throw new InvalidOperationException($"MCP server response exceeded {MaxMcpResponseChars} char safety cap (S6).");
+                    }
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     try {
                         var msg = JObject.Parse(line);

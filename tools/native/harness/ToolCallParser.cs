@@ -76,6 +76,9 @@ namespace Sanctum.Harness {
         private static readonly Regex TrailingComma = new Regex(@",\s*([}\]])", RegexOptions.Compiled);
         private static readonly Regex QwenTag = new Regex(@"<tool_call>([\s\S]*?)</tool_call>", RegexOptions.Compiled);
         private static readonly Regex LlamaBlock = new Regex(@"\[TOOL_CALLS\]\s*(\[[\s\S]*?\])", RegexOptions.Compiled);
+        // I5: Strip fenced code blocks and untrusted wrappers before fallback tool-call scanning
+        private static readonly Regex CodeFenceBlock = new Regex(@"```[\s\S]*?```", RegexOptions.Compiled);
+        private static readonly Regex UntrustedBlock = new Regex(@"<untrusted_content\b[^>]*>[\s\S]*?</untrusted_content>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static string NormalizeToolName(string rawName) {
             if (string.IsNullOrEmpty(rawName)) return "unknown_tool";
@@ -145,13 +148,16 @@ namespace Sanctum.Harness {
             return (new JObject(), null);
         }
 
-        public static List<ProviderToolCall> Parse(string content, JArray rawToolCalls, int turnId = 1) {
+        public static List<ProviderToolCall> Parse(string content, JArray rawToolCalls, int turnId = 1, HashSet<string> allowedTools = null) {
             var requests = new List<ProviderToolCall>();
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
 
-            void RegisterCall(string rawName, JToken rawArgs, string rawId) {
+            void RegisterCall(string rawName, JToken rawArgs, string rawId, bool isFallback) {
                 int index = requests.Count;
                 string name = NormalizeToolName(rawName);
+                if (isFallback && allowedTools != null && !allowedTools.Contains(name)) {
+                    return;
+                }
                 var (args, err) = ParseArguments(rawArgs);
                 if (!string.IsNullOrEmpty(err)) {
                     args["_parseError"] = err;
@@ -167,7 +173,7 @@ namespace Sanctum.Harness {
                 });
             }
 
-            // 1. Standard OpenAI / Ollama tool_calls array
+            // 1. Standard OpenAI / Ollama structured tool_calls array (always preferred)
             if (rawToolCalls != null && rawToolCalls.Count > 0) {
                 foreach (var item in rawToolCalls) {
                     if (!(item is JObject raw)) continue;
@@ -175,42 +181,48 @@ namespace Sanctum.Harness {
                     string fnName = fn?["name"]?.Value<string>() ?? raw["name"]?.Value<string>();
                     JToken fnArgs = fn != null && fn["arguments"] != null ? fn["arguments"] : raw["arguments"];
                     if (!string.IsNullOrEmpty(fnName)) {
-                        RegisterCall(fnName, fnArgs, raw["id"]?.Value<string>());
+                        RegisterCall(fnName, fnArgs, raw["id"]?.Value<string>(), isFallback: false);
                     }
                 }
             }
 
-            // 2. Qwen XML <tool_call>...</tool_call>
-            string text = content ?? "";
-            if (text.Contains("<tool_call>")) {
-                foreach (Match m in QwenTag.Matches(text)) {
-                    try {
-                        string repaired = RepairJsonString(m.Groups[1].Value);
-                        var parsed = CanonicalJson.ParseObject(repaired);
-                        string name = parsed["name"]?.Value<string>();
-                        if (!string.IsNullOrEmpty(name)) {
-                            RegisterCall(name, parsed["arguments"] ?? new JObject(), parsed["id"]?.Value<string>());
-                        }
-                    } catch { }
-                }
-            }
+            // I5: Only run text fallback when no structured tool calls were returned,
+            // and strip Markdown code fences + untrusted wrappers so quoted tool blocks never execute.
+            if (requests.Count == 0 && !string.IsNullOrEmpty(content)) {
+                string sanitized = UntrustedBlock.Replace(content, "");
+                sanitized = CodeFenceBlock.Replace(sanitized, "");
 
-            // 3. Llama 3.x [TOOL_CALLS] [...]
-            if (text.Contains("[TOOL_CALLS]")) {
-                var m = LlamaBlock.Match(text);
-                if (m.Success) {
-                    try {
-                        string repaired = RepairJsonString(m.Groups[1].Value);
-                        var arr = JArray.Parse(repaired);
-                        foreach (var el in arr) {
-                            if (el is JObject item) {
-                                string name = item["name"]?.Value<string>();
-                                if (!string.IsNullOrEmpty(name)) {
-                                    RegisterCall(name, item["arguments"] ?? new JObject(), item["id"]?.Value<string>());
+                // 2. Qwen XML <tool_call>...</tool_call>
+                if (sanitized.Contains("<tool_call>")) {
+                    foreach (Match m in QwenTag.Matches(sanitized)) {
+                        try {
+                            string repaired = RepairJsonString(m.Groups[1].Value);
+                            var parsed = CanonicalJson.ParseObject(repaired);
+                            string name = parsed["name"]?.Value<string>();
+                            if (!string.IsNullOrEmpty(name)) {
+                                RegisterCall(name, parsed["arguments"] ?? new JObject(), parsed["id"]?.Value<string>(), isFallback: true);
+                            }
+                        } catch { }
+                    }
+                }
+
+                // 3. Llama 3.x [TOOL_CALLS] [...]
+                if (sanitized.Contains("[TOOL_CALLS]")) {
+                    var m = LlamaBlock.Match(sanitized);
+                    if (m.Success) {
+                        try {
+                            string repaired = RepairJsonString(m.Groups[1].Value);
+                            var arr = JArray.Parse(repaired);
+                            foreach (var el in arr) {
+                                if (el is JObject item) {
+                                    string name = item["name"]?.Value<string>();
+                                    if (!string.IsNullOrEmpty(name)) {
+                                        RegisterCall(name, item["arguments"] ?? new JObject(), item["id"]?.Value<string>(), isFallback: true);
+                                    }
                                 }
                             }
-                        }
-                    } catch { }
+                        } catch { }
+                    }
                 }
             }
 

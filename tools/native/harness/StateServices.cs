@@ -34,16 +34,61 @@ namespace Sanctum.Harness {
     }
 
     /// <summary>
-    /// Host-side append-only Audit Logger (redacted, user-only ACL).
+    /// Host-side append-only Audit Logger (redacted, user-only ACL, S7 DPAPI-wrapped HMAC-SHA256 hash chain + stored head).
     /// </summary>
     public sealed class HarnessAuditLog {
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private const string GenesisHmac = "0000000000000000000000000000000000000000000000000000000000000000";
         private readonly string _auditPath;
+        private readonly string _hmacKeyPath;
+        private readonly string _headPath;
         private readonly object _lock = new object();
+        private byte[] _hmacKey;
+        private string _lastHmac = GenesisHmac;
 
         public HarnessAuditLog(string appDataDir) {
             Directory.CreateDirectory(appDataDir);
             _auditPath = Path.Combine(appDataDir, "audit.jsonl");
+            _hmacKeyPath = Path.Combine(appDataDir, "audit_hmac.key");
+            _headPath = Path.Combine(appDataDir, "audit_head.json");
+            EnsureKeyAndHeadLoaded();
+        }
+
+        private void EnsureKeyAndHeadLoaded() {
+            lock (_lock) {
+                try {
+                    if (File.Exists(_hmacKeyPath)) {
+                        string raw = File.ReadAllText(_hmacKeyPath, Utf8NoBom).Trim();
+                        string b64 = raw.StartsWith(DataAtRestCrypto.DpapiPrefix, StringComparison.Ordinal)
+                            ? DataAtRestCrypto.UnprotectDpapi(raw)
+                            : raw;
+                        _hmacKey = Convert.FromBase64String(b64);
+                    } else {
+                        _hmacKey = new byte[32];
+                        using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(_hmacKey);
+                        string wrapped = DataAtRestCrypto.ProtectDpapi(Convert.ToBase64String(_hmacKey));
+                        AtomicFile.WriteAllText(_hmacKeyPath, wrapped, applyUserOnlyAcl: true);
+                    }
+                } catch {
+                    _hmacKey = new byte[32];
+                }
+
+                try {
+                    if (File.Exists(_headPath)) {
+                        var headObj = CanonicalJson.ParseObject(File.ReadAllText(_headPath, Utf8NoBom));
+                        string h = headObj["headHmac"]?.Value<string>();
+                        if (!string.IsNullOrWhiteSpace(h) && h.Length == 64) _lastHmac = h;
+                    }
+                } catch { }
+            }
+        }
+
+        private static string ComputeHmacHex(byte[] key, string prevHmac, JObject entryWithoutHmac) {
+            string payload = prevHmac + "\n" + CanonicalJson.Serialize(entryWithoutHmac);
+            using (var hmac = new System.Security.Cryptography.HMACSHA256(key)) {
+                byte[] mac = hmac.ComputeHash(Utf8NoBom.GetBytes(payload));
+                return BitConverter.ToString(mac).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         public void Record(string sessionId, string tool, string action, string target, string decision, string reason, string channel = "harness") {
@@ -58,13 +103,71 @@ namespace Sanctum.Harness {
                     ["reason"] = SecretsRedactor.Redact(reason ?? ""),
                     ["channel"] = channel ?? "harness"
                 };
-                string line = CanonicalJson.Serialize(entry) + "\n";
                 lock (_lock) {
+                    string prev = _lastHmac;
+                    string mac = ComputeHmacHex(_hmacKey, prev, entry);
+                    entry["prevHmac"] = prev;
+                    entry["hmac"] = mac;
+                    string line = CanonicalJson.Serialize(entry) + "\n";
+
                     bool isNew = !File.Exists(_auditPath);
                     File.AppendAllText(_auditPath, line, Utf8NoBom);
                     if (isNew) WindowsAclHelper.ApplyUserOnlyFileAcl(_auditPath);
+
+                    _lastHmac = mac;
+                    AtomicFile.WriteAllText(_headPath, new JObject {
+                        ["headHmac"] = _lastHmac,
+                        ["updatedAt"] = DateTime.UtcNow.ToString("o")
+                    }.ToString(Formatting.None), applyUserOnlyAcl: true);
                 }
             } catch { }
+        }
+
+        /// <summary>
+        /// S7: Verifies the entire HMAC-SHA256 audit chain and stored head against tampering or truncation.
+        /// </summary>
+        public (bool ok, int verifiedCount, string code, string error) VerifyChain() {
+            lock (_lock) {
+                if (!File.Exists(_auditPath)) {
+                    if (File.Exists(_headPath)) {
+                        return (false, 0, "audit_truncated", "audit.jsonl is missing while audit_head.json exists (truncation detected).");
+                    }
+                    return (true, 0, "ok", "");
+                }
+                string[] lines = File.ReadAllLines(_auditPath, Utf8NoBom);
+                string expectedPrev = GenesisHmac;
+                int count = 0;
+                foreach (string rawLine in lines) {
+                    if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                    JObject obj;
+                    try { obj = CanonicalJson.ParseObject(rawLine); }
+                    catch (Exception ex) { return (false, count, "corrupt_json", $"Corrupt JSON at record {count}: {ex.Message}"); }
+
+                    string prev = obj["prevHmac"]?.Value<string>() ?? "";
+                    string mac = obj["hmac"]?.Value<string>() ?? "";
+                    if (!string.Equals(prev, expectedPrev, StringComparison.OrdinalIgnoreCase)) {
+                        return (false, count, "chain_broken", $"Audit chain broken at record {count}: expected prevHmac {expectedPrev}, got {prev}.");
+                    }
+                    var clone = (JObject)obj.DeepClone();
+                    clone.Remove("prevHmac");
+                    clone.Remove("hmac");
+                    string computed = ComputeHmacHex(_hmacKey, prev, clone);
+                    if (!string.Equals(mac, computed, StringComparison.OrdinalIgnoreCase)) {
+                        return (false, count, "hmac_mismatch", $"Audit HMAC tampered at record {count}.");
+                    }
+                    expectedPrev = mac;
+                    count++;
+                }
+
+                if (File.Exists(_headPath)) {
+                    var headObj = CanonicalJson.ParseObject(File.ReadAllText(_headPath, Utf8NoBom));
+                    string storedHead = headObj["headHmac"]?.Value<string>() ?? "";
+                    if (!string.Equals(storedHead, expectedPrev, StringComparison.OrdinalIgnoreCase)) {
+                        return (false, count, "head_mismatch", $"Audit log truncated or rewritten: stored head {storedHead} != computed tail {expectedPrev}.");
+                    }
+                }
+                return (true, count, "ok", "");
+            }
         }
 
         public JArray ReadRecent(int limit = 100) {
@@ -103,15 +206,28 @@ namespace Sanctum.Harness {
             return Path.Combine(_shadowGitRoot, hash);
         }
 
+        // S2: Hardened git flags disabling hooks, fsmonitor, external diff, credential helpers, and external filters
+        private const string HardenedGitFlags =
+            "-c core.hooksPath=NUL -c core.fsmonitor=false -c diff.external= -c core.pager= -c credential.helper= -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.clean= -c core.attributesFile=NUL";
+
+        private static void ApplyHardenedGitEnv(ProcessStartInfo psi) {
+            psi.EnvironmentVariables["GIT_CONFIG_NOSYSTEM"] = "1";
+            psi.EnvironmentVariables["GIT_CONFIG_GLOBAL"] = "NUL";
+            psi.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0";
+            psi.EnvironmentVariables["GIT_ASKPASS"] = "";
+            psi.EnvironmentVariables["SSH_ASKPASS"] = "";
+        }
+
         private static (int exitCode, string stdout, string stderr) RunShadowGit(string gitDir, string workTree, string args, int timeoutMs = 15000) {
             var psi = new ProcessStartInfo {
                 FileName = "git",
-                Arguments = $"--git-dir=\"{gitDir}\" --work-tree=\"{workTree}\" {args}",
+                Arguments = $"{HardenedGitFlags} --git-dir=\"{gitDir}\" --work-tree=\"{workTree}\" {args}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            ApplyHardenedGitEnv(psi);
             using (var p = Process.Start(psi)) {
                 string stdout = p.StandardOutput.ReadToEnd();
                 string stderr = p.StandardError.ReadToEnd();
@@ -131,12 +247,13 @@ namespace Sanctum.Harness {
                     WindowsAclHelper.ApplyUserOnlyDirectoryAcl(gitDir);
                     var initPsi = new ProcessStartInfo {
                         FileName = "git",
-                        Arguments = $"init --bare \"{gitDir}\"",
+                        Arguments = $"{HardenedGitFlags} init --bare \"{gitDir}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true
                     };
+                    ApplyHardenedGitEnv(initPsi);
                     using (var ip = Process.Start(initPsi)) {
                         ip.WaitForExit(10000);
                         if (ip.ExitCode != 0) return "";

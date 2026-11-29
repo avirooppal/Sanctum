@@ -285,6 +285,37 @@ namespace Sanctum.Harness {
                     const int maxOutChars = 65536;
                     const int maxErrChars = 32768;
 
+                    long memLimitMb = 1024;
+                    if (long.TryParse(Environment.GetEnvironmentVariable("SANCTUM_SHELL_MEMORY_MB"), out long parsedMb) && parsedMb >= 128) {
+                        memLimitMb = parsedMb;
+                    }
+                    uint maxProcs = 16;
+                    if (uint.TryParse(Environment.GetEnvironmentVariable("SANCTUM_SHELL_MAX_PROCS"), out uint parsedProcs) && parsedProcs >= 2) {
+                        maxProcs = parsedProcs;
+                    }
+
+                    // S4: Capability-less AppContainer sandbox (feature-flagged; never silently falls back to unsandboxed)
+                    string sandboxMode = (args["sandbox"]?.Value<string>() ?? Environment.GetEnvironmentVariable("SANCTUM_SANDBOX_MODE") ?? "").Trim().ToLowerInvariant();
+                    if (sandboxMode == "appcontainer") {
+                        var sbRes = SandboxLauncher.RunPowerShellCommand(
+                            ws,
+                            cwd,
+                            cmd,
+                            timeoutMs,
+                            ct,
+                            jobMemoryLimitBytes: memLimitMb * 1024L * 1024L,
+                            activeProcessLimit: maxProcs,
+                            maxOutChars: maxOutChars,
+                            maxErrChars: maxErrChars);
+                        return new JObject {
+                            ["exitCode"] = sbRes.ExitCode,
+                            ["timedOut"] = sbRes.TimedOut,
+                            ["stdout"] = sbRes.Stdout,
+                            ["stderr"] = sbRes.Stderr,
+                            ["sandbox"] = sbRes.SandboxKind
+                        }.ToString(Formatting.None);
+                    }
+
                     var psi = new ProcessStartInfo {
                         FileName = "powershell.exe",
                         Arguments = "-NoProfile -NonInteractive -Command \"" + cmd.Replace("\"", "\\\"") + "\"",
@@ -308,6 +339,14 @@ namespace Sanctum.Harness {
                         try { psi.EnvironmentVariables.Remove(k); } catch { }
                     }
                     psi.EnvironmentVariables["OLLAMA_NO_CLOUD"] = "1";
+                    // E2: Force sidecars/ML libraries offline and disable telemetry
+                    psi.EnvironmentVariables["HF_HUB_DISABLE_TELEMETRY"] = "1";
+                    psi.EnvironmentVariables["DO_NOT_TRACK"] = "1";
+                    psi.EnvironmentVariables["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True";
+                    if (EgressHttpFactory.IsOfflineMode) {
+                        psi.EnvironmentVariables["HF_HUB_OFFLINE"] = "1";
+                        psi.EnvironmentVariables["TRANSFORMERS_OFFLINE"] = "1";
+                    }
 
                     var outSb = new StringBuilder();
                     var errSb = new StringBuilder();

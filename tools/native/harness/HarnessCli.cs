@@ -44,8 +44,13 @@ namespace Sanctum.Harness {
                 string pubKeyXml = (!string.IsNullOrEmpty(pubKeyPath) && File.Exists(pubKeyPath))
                     ? File.ReadAllText(pubKeyPath, Utf8NoBom)
                     : null;
+                string ecdsaKeyringPath = GetArg(args, "--ecdsa-keyring");
+                System.Collections.Generic.Dictionary<string, string> ecdsaKeys = null;
+                if (!string.IsNullOrEmpty(ecdsaKeyringPath) && File.Exists(ecdsaKeyringPath)) {
+                    ecdsaKeys = JsonConvert.DeserializeObject<System.Collections.Generic.Dictionary<string, string>>(File.ReadAllText(ecdsaKeyringPath, Utf8NoBom));
+                }
                 var manifest = File.Exists(manifestPath) ? JObject.Parse(File.ReadAllText(manifestPath, Utf8NoBom)) : null;
-                var (ok, code, err) = UpdateVerifier.VerifyUpdatePackage(manifest, filePath, curVer, pubKeyXml);
+                var (ok, code, err) = UpdateVerifier.VerifyUpdatePackage(manifest, filePath, curVer, pubKeyXml, ecdsaKeys);
                 Console.WriteLine(JsonConvert.SerializeObject(new { ok, code, error = err }));
                 exitCode = ok ? 0 : 1;
                 return true;
@@ -56,6 +61,48 @@ namespace Sanctum.Harness {
                 var rb = WorkspaceManager.RollbackMigration(dir);
                 Console.WriteLine(JsonConvert.SerializeObject(new { ok = rb.ok, message = rb.message }));
                 exitCode = rb.ok ? 0 : 1;
+                return true;
+            }
+            if (cmd == "--verify-audit") {
+                try { AttachConsole(-1); } catch { }
+                string dir = args.Length > 1 ? args[1] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sanctum");
+                var audit = new HarnessAuditLog(dir);
+                var (ok, count, code, err) = audit.VerifyChain();
+                Console.WriteLine(JsonConvert.SerializeObject(new { ok, verifiedCount = count, code, error = err }));
+                exitCode = ok ? 0 : 1;
+                return true;
+            }
+            if (cmd == "--migrate-local-data") {
+                try { AttachConsole(-1); } catch { }
+                string roamingDir = args.Length > 1 ? args[1] : "";
+                string localDir = args.Length > 2 ? args[2] : "";
+                var (ok, copied, verified, status, error) = LocalDataMigration.MigrateRoamingToLocal(roamingDir, localDir);
+                Console.WriteLine(JsonConvert.SerializeObject(new { ok, copied, verified, status, error }));
+                exitCode = ok ? 0 : 1;
+                return true;
+            }
+            if (cmd == "--sandbox-exec") {
+                try { AttachConsole(-1); } catch { }
+                string wsDir = args.Length > 1 ? args[1] : Environment.CurrentDirectory;
+                string exeOpt = GetArg(args, "--exe");
+                string psCmd = args.Length > 2 ? args[2] : "";
+                try {
+                    var res = !string.IsNullOrWhiteSpace(exeOpt)
+                        ? SandboxLauncher.RunExecutable(wsDir, wsDir, exeOpt, psCmd, 15000, System.Threading.CancellationToken.None)
+                        : SandboxLauncher.RunPowerShellCommand(wsDir, wsDir, psCmd, 15000, System.Threading.CancellationToken.None);
+                    Console.WriteLine(JsonConvert.SerializeObject(new {
+                        ok = true,
+                        exitCode = res.ExitCode,
+                        timedOut = res.TimedOut,
+                        stdout = res.Stdout,
+                        stderr = res.Stderr,
+                        sandbox = res.SandboxKind
+                    }));
+                    exitCode = res.ExitCode == 0 ? 0 : 1;
+                } catch (Exception ex) {
+                    Console.WriteLine(JsonConvert.SerializeObject(new { ok = false, error = ex.Message }));
+                    exitCode = 2;
+                }
                 return true;
             }
             if (cmd == "--bench-crypto") {
@@ -94,6 +141,28 @@ namespace Sanctum.Harness {
                 } catch (Exception ex) {
                     Console.WriteLine(JsonConvert.SerializeObject(new { allowed = false, error = ex.Message, feature = feat.ToString() }));
                     exitCode = 1;
+                }
+                return true;
+            }
+            if (cmd == "--eval-redirect") {
+                try { AttachConsole(-1); } catch { }
+                string evalDataDir = GetArg(args, "--data-dir") ?? Path.Combine(Path.GetTempPath(), "sanctum-redirect-eval");
+                EgressHttpFactory.Initialize(evalDataDir);
+                string url = args.Length > 1 ? args[1] : "";
+                string featStr = args.Length > 2 ? args[2] : "ModelDownload";
+                EgressFeature feat = EgressFeature.ModelDownload;
+                Enum.TryParse(featStr, true, out feat);
+                try {
+                    using (var resp = EgressHttpFactory.GetResponseWithCheckedRedirects(url, feat, r => { r.Timeout = 5000; }, "eval-redirect")) {
+                        Console.WriteLine(JsonConvert.SerializeObject(new { allowed = true, statusCode = (int)resp.StatusCode, finalUri = resp.ResponseUri?.AbsoluteUri ?? "" }));
+                    }
+                    exitCode = 0;
+                } catch (EgressBlockedException ex) {
+                    Console.WriteLine(JsonConvert.SerializeObject(new { allowed = false, blocked = true, host = ex.Host, error = ex.Message, feature = feat.ToString() }));
+                    exitCode = 1;
+                } catch (Exception ex) {
+                    Console.WriteLine(JsonConvert.SerializeObject(new { allowed = false, blocked = false, error = ex.Message, feature = feat.ToString() }));
+                    exitCode = 2;
                 }
                 return true;
             }
@@ -310,7 +379,7 @@ namespace Sanctum.Harness {
                     return 2;
                 }
                 var engine = new HarnessEngine(store, provider, dataDir);
-                using (var server = new HarnessServer(dataDir, engine, port, pipeName)) {
+                using (var server = new HarnessServer(dataDir, engine, port, pipeName, allowParentPipeClient: true)) {
                     server.Start();
                     Console.WriteLine(JsonConvert.SerializeObject(new {
                         status = "ready",

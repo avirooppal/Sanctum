@@ -28,6 +28,8 @@ namespace Sanctum.Harness {
         public List<ProviderToolCall> ToolCalls { get; set; } = new List<ProviderToolCall>();
         public int PromptTokens { get; set; }
         public int CompletionTokens { get; set; }
+        public string DoneReason { get; set; } = "stop";
+        public bool Incomplete { get; set; }
     }
 
     public sealed class ProviderRequestOptions {

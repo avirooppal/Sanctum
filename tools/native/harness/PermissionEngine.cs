@@ -176,11 +176,46 @@ namespace Sanctum.Harness {
             return string.Equals(norm, "plan.md", StringComparison.OrdinalIgnoreCase);
         }
 
+        private static readonly object ProtectedPathsLock = new object();
+        private static readonly HashSet<string> ProtectedSanctumDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> ProtectedSanctumFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static void RegisterProtectedDirectory(string dirPath) {
+            if (string.IsNullOrWhiteSpace(dirPath)) return;
+            try {
+                string norm = Path.GetFullPath(dirPath.Trim()).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant();
+                if (!string.IsNullOrEmpty(norm)) {
+                    lock (ProtectedPathsLock) ProtectedSanctumDirs.Add(norm);
+                }
+            } catch { }
+        }
+
+        public static void RegisterProtectedDataRoot(string dataRoot) {
+            if (string.IsNullOrWhiteSpace(dataRoot)) return;
+            try {
+                string root = Path.GetFullPath(dataRoot.Trim()).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant();
+                lock (ProtectedPathsLock) {
+                    foreach (string f in new[] {
+                        "runtime.json", "rules.json", "audit.jsonl", "egress_policy.json",
+                        "egress_ledger.jsonl", "mcp_servers.json", "workspaces.json", "workspaces.json.bak",
+                        "settings.json", "approved_hooks.json", "trusted_workspaces.json", "data_crypto.json"
+                    }) {
+                        ProtectedSanctumFiles.Add(Path.Combine(root, f));
+                    }
+                    foreach (string d in new[] { "sessions", "shadow-git", "blobs", "workspaces", "feed-profile", "ebwebview2_data" }) {
+                        ProtectedSanctumDirs.Add(Path.Combine(root, d));
+                    }
+                }
+            } catch { }
+        }
+
         public static bool IsHardBlockedPath(string fullPath) {
             string norm = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant();
             string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).ToLowerInvariant();
             string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).ToLowerInvariant();
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).ToLowerInvariant();
+            string roamingSanctum = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sanctum").ToLowerInvariant();
+            string localSanctum = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sanctum").ToLowerInvariant();
 
             if (!string.IsNullOrEmpty(winDir) && (norm == winDir || norm.StartsWith(winDir + "\\"))) return true;
             if (!string.IsNullOrEmpty(progFiles) && (norm == progFiles || norm.StartsWith(progFiles + "\\"))) return true;
@@ -188,7 +223,16 @@ namespace Sanctum.Harness {
                 string blocked = Path.Combine(userProfile, secretDir).ToLowerInvariant();
                 if (norm == blocked || norm.StartsWith(blocked + "\\")) return true;
             }
-            if (norm.Contains("\\appdata\\roaming\\sanctum\\runtime.json")) return true;
+            // S1: Deny file tools access to Sanctum's data and install paths
+            if (!string.IsNullOrEmpty(roamingSanctum) && (norm == roamingSanctum || norm.StartsWith(roamingSanctum + "\\"))) return true;
+            if (!string.IsNullOrEmpty(localSanctum) && (norm == localSanctum || norm.StartsWith(localSanctum + "\\"))) return true;
+            if (norm.Contains("\\appdata\\roaming\\sanctum\\runtime.json") || norm.Contains("\\appdata\\local\\sanctum\\runtime.json")) return true;
+            lock (ProtectedPathsLock) {
+                if (ProtectedSanctumFiles.Contains(norm)) return true;
+                foreach (string dir in ProtectedSanctumDirs) {
+                    if (norm == dir || norm.StartsWith(dir + "\\")) return true;
+                }
+            }
             return false;
         }
 
@@ -324,6 +368,18 @@ namespace Sanctum.Harness {
                 if (ruleAction0 == "deny") {
                     return Finalize(new PermissionDecision { Kind = PermissionDecisionKind.Deny, RiskClass = "high", Reason = ruleReason0 });
                 }
+            }
+
+            // E2 (interim): In Offline mode, every shell command can access network until AppContainer sandbox (S4) lands;
+            // require trusted approval labeled "can access network" even if an allow rule or safe-list matches.
+            if (string.Equals(tool.Name, "run_command", StringComparison.OrdinalIgnoreCase) && EgressHttpFactory.IsOfflineMode) {
+                string cmdOffline = args?["command"]?.Value<string>() ?? "";
+                return Finalize(new PermissionDecision {
+                    Kind = PermissionDecisionKind.Ask,
+                    RiskClass = "high",
+                    Reason = "Offline mode active: shell command can access network and requires trusted approval (E2).",
+                    HostCardText = $"[Offline Mode — can access network] Execute shell command: {cmdOffline}"
+                });
             }
 
             // Custom persistent rules (created via trusted channel only)

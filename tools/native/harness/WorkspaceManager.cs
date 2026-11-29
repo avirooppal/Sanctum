@@ -179,33 +179,13 @@ namespace Sanctum.Harness {
                 ["workspaces"] = new JArray(_workspaces.Select(w => JObject.FromObject(w)))
             };
             string json = root.ToString(Formatting.Indented);
-            string tmp = _registryPath + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 8);
-            File.WriteAllText(tmp, json, Utf8NoBom);
-            WindowsAclHelper.ApplyUserOnlyFileAcl(tmp);
-            if (File.Exists(_registryPath)) {
-                try { File.Copy(_registryPath, _registryBackupPath, true); } catch { }
-                WindowsAclHelper.ApplyUserOnlyFileAcl(_registryBackupPath);
-                try {
-                    File.Replace(tmp, _registryPath, _registryBackupPath, true);
-                } catch {
-                    File.Copy(tmp, _registryPath, true);
-                    try { File.Delete(tmp); } catch { }
-                }
-            } else {
-                File.Move(tmp, _registryPath);
-            }
-            WindowsAclHelper.ApplyUserOnlyFileAcl(_registryPath);
+            AtomicFile.WriteAllText(_registryPath, json, backupPath: _registryBackupPath, applyUserOnlyAcl: true);
         }
 
         private void SaveManifestLocked(WorkspaceRecord rec) {
             string dir = GetWorkspaceDataDir(rec.Id);
             string mf = Path.Combine(dir, "manifest.json");
-            string tmp = mf + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 6);
-            File.WriteAllText(tmp, JObject.FromObject(rec).ToString(Formatting.Indented), Utf8NoBom);
-            WindowsAclHelper.ApplyUserOnlyFileAcl(tmp);
-            File.Copy(tmp, mf, true);
-            try { File.Delete(tmp); } catch { }
-            WindowsAclHelper.ApplyUserOnlyFileAcl(mf);
+            AtomicFile.WriteAllText(mf, JObject.FromObject(rec).ToString(Formatting.Indented), applyUserOnlyAcl: true);
         }
 
         private WorkspaceRecord CreateDefaultScratchLocked() {
@@ -730,12 +710,7 @@ namespace Sanctum.Harness {
                 safeState["workspaceId"] = rec.Id;
                 safeState["updatedAt"] = DateTime.UtcNow.ToString("o");
                 string uiFile = Path.Combine(GetWorkspaceDataDir(rec.Id), "ui_state.json");
-                string tmp = uiFile + ".tmp." + Guid.NewGuid().ToString("N").Substring(0, 6);
-                File.WriteAllText(tmp, safeState.ToString(Formatting.Indented), Utf8NoBom);
-                WindowsAclHelper.ApplyUserOnlyFileAcl(tmp);
-                File.Copy(tmp, uiFile, true);
-                try { File.Delete(tmp); } catch { }
-                WindowsAclHelper.ApplyUserOnlyFileAcl(uiFile);
+                AtomicFile.WriteAllText(uiFile, safeState.ToString(Formatting.Indented), applyUserOnlyAcl: true);
                 return (200, safeState);
             }
         }

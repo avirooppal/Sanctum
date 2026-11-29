@@ -85,15 +85,19 @@ namespace Sanctum.Harness {
         }
 
         private static (int code, string stdout, string stderr) RunGit(string cwd, string args) {
+            // S2: Disable system/global git config, hooks, fsmonitor, and external filters/diff tools
             var psi = new ProcessStartInfo {
                 FileName = "git",
-                Arguments = args,
+                Arguments = $"-c core.hooksPath=NUL -c core.fsmonitor=false -c diff.external= -c core.pager= -c credential.helper= -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.clean= {args}",
                 WorkingDirectory = cwd,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            psi.EnvironmentVariables["GIT_CONFIG_NOSYSTEM"] = "1";
+            psi.EnvironmentVariables["GIT_CONFIG_GLOBAL"] = "NUL";
+            psi.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0";
             using (var p = Process.Start(psi)) {
                 string o = p.StandardOutput.ReadToEnd();
                 string e = p.StandardError.ReadToEnd();

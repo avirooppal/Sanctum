@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -25,11 +26,58 @@ namespace Sanctum.Harness {
         private readonly HttpListener _httpListener;
         private readonly CancellationTokenSource _shutdownCts = new CancellationTokenSource();
         private readonly string _runtimeFile;
+        private readonly bool _allowParentPipeClient;
+        private readonly int _currentPid;
+        private readonly int _parentPid;
+        private readonly string _currentExePath;
         private volatile bool _disposed;
 
-        public HarnessServer(string appDataDir, HarnessEngine engine, int preferredPort = 0, string customPipeName = null) {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle Pipe, out uint ClientProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageNameW(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct PROCESSENTRY32W {
+            public uint dwSize;
+            public uint cntUsage;
+            public uint th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID;
+            public uint cntThreads;
+            public uint th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szExeFile;
+        }
+
+        private const uint TH32CS_SNAPPROCESS = 0x00000002;
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+        public HarnessServer(string appDataDir, HarnessEngine engine, int preferredPort = 0, string customPipeName = null, bool allowParentPipeClient = false) {
             _appDataDir = appDataDir;
             _engine = engine;
+            _allowParentPipeClient = allowParentPipeClient;
+            _currentPid = Process.GetCurrentProcess().Id;
+            _parentPid = GetParentProcessId(_currentPid);
+            _currentExePath = GetProcessImagePath((uint)_currentPid);
             _token = GenerateToken();
             _httpPort = preferredPort > 0 ? preferredPort : AllocateFreeLoopbackPort();
             string sidSuffix = GetUserSidSuffix();
@@ -132,14 +180,14 @@ namespace Sanctum.Harness {
         private bool IsAllowedOrigin(string originHeader) {
             if (string.IsNullOrWhiteSpace(originHeader)) return true; // non-browser local API clients
             string o = originHeader.Trim().ToLowerInvariant();
-            return o == "https://sanctum.app" || o == $"http://127.0.0.1:{_httpPort}" || o == $"http://localhost:{_httpPort}";
+            return o == "https://sanctum.app" || o == "https://sanctum.invalid" || o == $"http://127.0.0.1:{_httpPort}" || o == $"http://localhost:{_httpPort}";
         }
 
         private void HandleHttpContext(HttpListenerContext ctx) {
             var req = ctx.Request;
             var res = ctx.Response;
             try {
-                // DNS rebinding & cross-origin defense
+                // S8: DNS rebinding & cross-origin defense (no CORS reflection for external origins)
                 if (!IsAllowedHost(req.Headers["Host"])) {
                     WriteHttpJson(res, 403, new JObject { ["error"] = "Forbidden Host header (DNS rebinding guard)." });
                     return;
@@ -149,12 +197,6 @@ namespace Sanctum.Harness {
                     return;
                 }
 
-                string origin = req.Headers["Origin"];
-                if (!string.IsNullOrEmpty(origin)) {
-                    res.Headers["Access-Control-Allow-Origin"] = origin;
-                    res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
-                    res.Headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
-                }
                 if (req.HttpMethod == "OPTIONS") {
                     res.StatusCode = 204;
                     res.Close();
@@ -173,6 +215,18 @@ namespace Sanctum.Harness {
 
                 string path = req.Url.AbsolutePath.TrimEnd('/');
                 string method = req.HttpMethod.ToUpperInvariant();
+
+                // S8: Require application/json Content-Type on mutating requests with a body (blocks CSRF form/text-plain posts)
+                if ((method == "POST" || method == "PUT" || method == "PATCH") && req.HasEntityBody) {
+                    string ct = (req.ContentType ?? "").Trim().ToLowerInvariant();
+                    if (!ct.StartsWith("application/json", StringComparison.Ordinal)) {
+                        WriteHttpJson(res, 415, new JObject {
+                            ["error"] = "Unsupported Media Type: application/json Content-Type required (S8).",
+                            ["code"] = "json_content_type_required"
+                        });
+                        return;
+                    }
+                }
 
                 // SSE endpoint: GET /v1/sessions/:id/events?after=<seq>
                 if (method == "GET" && path.StartsWith("/v1/sessions/") && path.EndsWith("/events")) {
@@ -312,11 +366,82 @@ namespace Sanctum.Harness {
             }
         }
 
+        private static Dictionary<int, int> SnapshotParentPids() {
+            var map = new Dictionary<int, int>();
+            IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return map;
+            try {
+                var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W)) };
+                if (Process32FirstW(snap, ref entry)) {
+                    do {
+                        map[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID;
+                    } while (Process32NextW(snap, ref entry));
+                }
+            } finally {
+                CloseHandle(snap);
+            }
+            return map;
+        }
+
+        private static int GetParentProcessId(int pid) {
+            var map = SnapshotParentPids();
+            return map.TryGetValue(pid, out int ppid) ? ppid : 0;
+        }
+
+        private static string GetProcessImagePath(uint pid) {
+            if (pid == 0) return "";
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return "";
+            try {
+                var sb = new StringBuilder(1024);
+                uint size = (uint)sb.Capacity;
+                if (QueryFullProcessImageNameW(h, 0, sb, ref size) && size > 0) {
+                    return sb.ToString(0, (int)size);
+                }
+                return "";
+            } finally {
+                CloseHandle(h);
+            }
+        }
+
+        private bool IsTrustedPipeClient(NamedPipeServerStream pipe, out uint clientPid) {
+            clientPid = 0;
+            try {
+                if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out clientPid) || clientPid == 0) {
+                    return false;
+                }
+                int cpid = (int)clientPid;
+                // S1: Never trust any child or descendant of the Sanctum host (shell commands, MCP servers, sidecars)
+                var parentMap = SnapshotParentPids();
+                int walk = cpid;
+                for (int depth = 0; depth < 32 && walk > 0; depth++) {
+                    if (!parentMap.TryGetValue(walk, out int ppid) || ppid == 0 || ppid == walk) break;
+                    if (ppid == _currentPid) return false;
+                    walk = ppid;
+                }
+                // Allow exact same executable image (Sanctum CLI client) or self
+                string clientExe = GetProcessImagePath(clientPid);
+                if (!string.IsNullOrEmpty(_currentExePath) &&
+                    !string.IsNullOrEmpty(clientExe) &&
+                    string.Equals(clientExe, _currentExePath, StringComparison.OrdinalIgnoreCase)) {
+                    return true;
+                }
+                // In --harness daemon mode, allow the direct parent harness test runner
+                if (_allowParentPipeClient && _parentPid > 0 && cpid == _parentPid) {
+                    return true;
+                }
+                return false;
+            } catch {
+                return false;
+            }
+        }
+
         private void HandlePipeClient(NamedPipeServerStream pipe) {
             using (pipe)
             using (var reader = new StreamReader(pipe, Utf8NoBom, false, 4096, true))
             using (var writer = new StreamWriter(pipe, Utf8NoBom, 4096, true) { AutoFlush = true }) {
                 try {
+                    bool isTrustedPipe = IsTrustedPipeClient(pipe, out uint clientPid);
                     string line;
                     while ((line = reader.ReadLine()) != null) {
                         if (string.IsNullOrWhiteSpace(line)) continue;
@@ -328,7 +453,18 @@ namespace Sanctum.Harness {
                         string method = (req["method"]?.Value<string>() ?? "GET").ToUpperInvariant();
                         string path = (req["path"]?.Value<string>() ?? "/v1/hello").TrimEnd('/');
                         var body = req["body"] as JObject ?? new JObject();
-                        var (status, respJson) = DispatchProtocolCommand(method, path, body, viaTrustedChannel: true);
+                        if (!isTrustedPipe && method == "POST" && path.StartsWith("/v1/approvals/")) {
+                            writer.WriteLine(JsonConvert.SerializeObject(new {
+                                status = 403,
+                                body = new {
+                                    error = "Untrusted pipe client process cannot resolve approvals (S1).",
+                                    code = "trusted_channel_required",
+                                    clientPid = clientPid
+                                }
+                            }, Formatting.None));
+                            continue;
+                        }
+                        var (status, respJson) = DispatchProtocolCommand(method, path, body, viaTrustedChannel: isTrustedPipe);
                         writer.WriteLine(JsonConvert.SerializeObject(new { status, body = respJson }, Formatting.None));
                     }
                 } catch { }
