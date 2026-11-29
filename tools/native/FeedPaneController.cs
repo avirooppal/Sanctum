@@ -20,6 +20,7 @@ namespace Sanctum {
         private readonly Form _hostForm;
         private readonly FeedHostService _service;
         private readonly Action<Keys> _onForwardShortcut;
+        private readonly Action<string, string> _log;
         private readonly System.Windows.Forms.Timer _idleTimer;
 
         private WebView2 _webView;
@@ -28,13 +29,15 @@ namespace Sanctum {
         private bool _airspaceOccluded;
         private bool _pausedByAttention;
         private bool _isOpen;
-        private bool _initializing;
+        private Task _initTask;
+        private string _navigatedUrl = "";
         private DateTime _closedSinceUtc = DateTime.MinValue;
 
-        public FeedPaneController(Form hostForm, FeedHostService service, Action<Keys> onForwardShortcut = null) {
+        public FeedPaneController(Form hostForm, FeedHostService service, Action<Keys> onForwardShortcut = null, Action<string, string> log = null) {
             _hostForm = hostForm;
             _service = service;
             _onForwardShortcut = onForwardShortcut;
+            _log = log;
             _idleTimer = new System.Windows.Forms.Timer { Interval = 30000 };
             _idleTimer.Tick += (s, e) => CheckIdleDestroy();
             _idleTimer.Start();
@@ -49,15 +52,32 @@ namespace Sanctum {
                 return;
             }
             _isOpen = true;
+            _pausedByAttention = false;
             _closedSinceUtc = DateTime.MinValue;
             await EnsureInitializedAsync();
-            if (_webView?.CoreWebView2 == null) return;
+            if (!_isOpen || _webView == null || _webView.IsDisposed || _webView.CoreWebView2 == null) return;
+
+            try {
+                _webView.CoreWebView2.Resume();
+                _webView.CoreWebView2.IsMuted = false;
+            } catch { }
 
             UpdateControlVisibility();
             if (!string.IsNullOrWhiteSpace(startUrl)) {
-                var check = _service.EvaluateRequest(startUrl);
-                if (check.Allowed) {
-                    _webView.CoreWebView2.Navigate(startUrl);
+                string currentSource = "";
+                try { currentSource = _webView.CoreWebView2.Source ?? ""; } catch { }
+                bool needsNav = string.IsNullOrEmpty(_navigatedUrl) ||
+                                string.IsNullOrEmpty(currentSource) ||
+                                currentSource.Equals("about:blank", StringComparison.OrdinalIgnoreCase) ||
+                                !string.Equals(_navigatedUrl, startUrl, StringComparison.OrdinalIgnoreCase);
+                if (needsNav) {
+                    var check = _service.EvaluateRequest(startUrl);
+                    if (check.Allowed) {
+                        _navigatedUrl = startUrl;
+                        _webView.CoreWebView2.Navigate(startUrl);
+                    } else {
+                        _log?.Invoke("warn", "Feed navigation blocked for " + startUrl + ": " + check.Reason);
+                    }
                 }
             }
         }
@@ -145,20 +165,36 @@ namespace Sanctum {
             }
         }
 
-        private async Task EnsureInitializedAsync() {
-            if (_webView != null && !_webView.IsDisposed && _webView.CoreWebView2 != null) return;
-            if (_initializing) return;
-            _initializing = true;
+        private Task EnsureInitializedAsync() {
+            if (_webView != null && !_webView.IsDisposed && _webView.CoreWebView2 != null) {
+                return Task.CompletedTask;
+            }
+            if (_initTask != null && !_initTask.IsCompleted) {
+                return _initTask;
+            }
+            _initTask = InitializeCoreAsync();
+            return _initTask;
+        }
+
+        private async Task InitializeCoreAsync() {
             try {
                 Directory.CreateDirectory(_service.FeedProfileDir);
                 var envOpts = new CoreWebView2EnvironmentOptions();
                 _environment = await CoreWebView2Environment.CreateAsync(null, _service.FeedProfileDir, envOpts);
 
+                var initialBounds = (_slotBounds.Width > 20 && _slotBounds.Height > 20)
+                    ? _slotBounds
+                    : new Rectangle(0, 0, 360, 600);
+
+                // WinForms WebView2 requires a created visible HWND for EnsureCoreWebView2Async to attach cleanly
                 _webView = new WebView2 {
-                    Visible = false,
-                    Bounds = _slotBounds.IsEmpty ? new Rectangle(0, 0, 360, 600) : _slotBounds
+                    Visible = true,
+                    DefaultBackgroundColor = Color.FromArgb(15, 15, 18),
+                    Bounds = initialBounds
                 };
                 _hostForm.Controls.Add(_webView);
+                _webView.BringToFront();
+                _webView.CreateControl();
 
                 if (_service.InPrivateMode) {
                     var ctrlOpts = _environment.CreateCoreWebView2ControllerOptions();
@@ -170,11 +206,11 @@ namespace Sanctum {
 
                 ConfigureHardenedCoreWebView(_webView.CoreWebView2);
                 WireControllerEvents();
-            } catch {
+                UpdateControlVisibility();
+            } catch (Exception ex) {
                 // Feed failure must NEVER crash or block the main Sanctum window
+                _log?.Invoke("error", "Feed WebView2 init failed: " + ex.Message);
                 DestroyControl();
-            } finally {
-                _initializing = false;
             }
         }
 
@@ -186,7 +222,7 @@ namespace Sanctum {
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
-            core.Settings.IsReputationCheckingRequired = false;
+            try { core.Settings.IsReputationCheckingRequired = false; } catch { }
 
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
 
@@ -271,6 +307,7 @@ namespace Sanctum {
         }
 
         public void DestroyControl() {
+            _navigatedUrl = "";
             if (_webView != null) {
                 try {
                     _hostForm.Controls.Remove(_webView);

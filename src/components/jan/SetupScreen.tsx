@@ -21,6 +21,7 @@ import {
   IconGauge,
   IconArrowLeft,
   IconArrowRight,
+  IconDeviceMobile,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { useAppStore } from "@/store/useAppStore";
@@ -91,6 +92,14 @@ const SANCTUM_WALKTHROUGH_FEATURES = [
     description:
       "Auto-tunes context length and tool budgets for your hardware, plus a built-in 40-task local tool-reliability benchmark.",
     icon: IconGauge,
+  },
+  {
+    id: "doomscrolling-feed",
+    title: "Doomscrolling Side Feed (Isolated)",
+    description:
+      "Scroll Instagram in a strictly isolated native WebView2 pane (Ctrl+Shift+F or /doomscroll) while your agent works — auto-pauses when Sanctum needs your approval, with zero AI visibility.",
+    icon: IconDeviceMobile,
+    featured: true,
   },
 ] as const;
 
@@ -640,16 +649,30 @@ export const SetupScreen = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {SANCTUM_WALKTHROUGH_FEATURES.map((feature) => {
                   const Icon = feature.icon;
+                  const isFeatured = "featured" in feature && feature.featured;
                   return (
                     <div
                       key={feature.id}
-                      className="p-3.5 rounded-2xl border border-white/[0.07] bg-background/45 space-y-1.5"
+                      data-testid={isFeatured ? "setup-doomscrolling-feature" : undefined}
+                      className={cn(
+                        "p-3.5 rounded-2xl border space-y-1.5 transition-colors",
+                        isFeatured
+                          ? "sm:col-span-2 border-primary/30 bg-primary/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                          : "border-white/[0.07] bg-background/45"
+                      )}
                     >
-                      <div className="flex items-center gap-2">
-                        <Icon size={15} className="text-primary shrink-0" />
-                        <span className="text-xs font-semibold text-foreground">
-                          {feature.title}
-                        </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Icon size={15} className="text-primary shrink-0" />
+                          <span className="text-xs font-semibold text-foreground">
+                            {feature.title}
+                          </span>
+                        </div>
+                        {isFeatured && (
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 shrink-0">
+                            Ctrl+Shift+F
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-muted-foreground leading-relaxed">
                         {feature.description}

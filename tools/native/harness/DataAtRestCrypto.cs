@@ -91,7 +91,21 @@ namespace Sanctum.Harness {
         public static void WriteTextFile(string filePath, string content) {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath));
             string toWrite = IsDpapiEnabled ? ProtectDpapi(content) : (content ?? "");
-            File.WriteAllText(filePath, toWrite, Utf8NoBom);
+            Exception lastEx = null;
+            for (int attempt = 0; attempt < 5; attempt++) {
+                try {
+                    File.WriteAllText(filePath, toWrite, Utf8NoBom);
+                    lastEx = null;
+                    break;
+                } catch (IOException ioEx) {
+                    lastEx = ioEx;
+                    System.Threading.Thread.Sleep(40 * (attempt + 1));
+                } catch (UnauthorizedAccessException uaEx) {
+                    lastEx = uaEx;
+                    System.Threading.Thread.Sleep(40 * (attempt + 1));
+                }
+            }
+            if (lastEx != null) throw lastEx;
             WindowsAclHelper.ApplyUserOnlyFileAcl(filePath);
         }
 

@@ -1776,19 +1776,11 @@ namespace Sanctum {
                         EnsureEmbeddedHarnessStarted();
                         var serializer = new JavaScriptSerializer();
                         var msg = serializer.Deserialize<Dictionary<string, object>>(raw);
+                        bool consentAccepted = msg != null && msg.ContainsKey("consentAccepted") && Convert.ToBoolean(msg["consentAccepted"]);
                         bool inPriv = msg != null && msg.ContainsKey("inPrivateMode") && Convert.ToBoolean(msg["inPrivateMode"]);
                         string presetId = msg != null && msg.ContainsKey("presetId") ? Convert.ToString(msg["presetId"]) : null;
                         this.BeginInvoke((Action)(() => {
-                            var dr = MessageBox.Show(
-                                "Enable Sanctum's Isolated Side Feed?\n\n" +
-                                "• Allows outbound HTTPS only to the selected preset's domains (default: Instagram).\n" +
-                                "• External sites (e.g. Meta/Instagram) see your browsing activity as in any browser.\n" +
-                                "• Runs in an isolated profile (feed-profile) with zero access to Sanctum, Ollama, or local files.\n" +
-                                "• The AI agent cannot see, screenshot, or control this pane.",
-                                "Sanctum — Trusted Channel Confirmation",
-                                MessageBoxButtons.YesNo,
-                                MessageBoxIcon.Question);
-                            if (dr == DialogResult.Yes && _embeddedHarnessEngine != null) {
+                            if (consentAccepted && _embeddedHarnessEngine != null) {
                                 _embeddedHarnessEngine.Feed.EnableFeed(true, viaTrustedChannel: true, inPrivateMode: inPriv, presetId: presetId);
                                 try {
                                     _webView?.CoreWebView2?.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('sanctum:feed-status-changed'));");
@@ -1800,7 +1792,7 @@ namespace Sanctum {
                     try {
                         EnsureEmbeddedHarnessStarted();
                         if (_feedPane == null && _embeddedHarnessEngine != null) {
-                            _feedPane = new FeedPaneController(this, _embeddedHarnessEngine.Feed, null);
+                            _feedPane = new FeedPaneController(this, _embeddedHarnessEngine.Feed, null, (lvl, m) => LogEvent(lvl, "feed", m));
                             _embeddedHarnessEngine.FeedAttention.OnStateChanged += (newState, snap) => {
                                 try {
                                     this.BeginInvoke((Action)(() => {
@@ -1819,12 +1811,7 @@ namespace Sanctum {
                         string action = msg != null && msg.ContainsKey("action") ? (Convert.ToString(msg["action"]) ?? "") : "";
                         this.BeginInvoke((Action)(() => {
                             if (_feedPane == null) return;
-                            if (action == "open") {
-                                string url = msg.ContainsKey("url") ? Convert.ToString(msg["url"]) : null;
-                                _ = _feedPane.OpenAsync(url);
-                            } else if (action == "close") {
-                                _feedPane.ClosePane();
-                            } else if (action == "bounds") {
+                            if (msg.ContainsKey("x") && msg.ContainsKey("y") && msg.ContainsKey("width") && msg.ContainsKey("height")) {
                                 double cssX = Convert.ToDouble(msg["x"]);
                                 double cssY = Convert.ToDouble(msg["y"]);
                                 double cssW = Convert.ToDouble(msg["width"]);
@@ -1843,7 +1830,15 @@ namespace Sanctum {
                                     w = Math.Max(0, (int)Math.Round(cssW));
                                     h = Math.Max(0, (int)Math.Round(cssH));
                                 }
-                                _feedPane.SetSlotBounds(new Rectangle(x, y, Math.Max(0, w), Math.Max(0, h)));
+                                if (w > 20 && h > 20) {
+                                    _feedPane.SetSlotBounds(new Rectangle(x, y, w, h));
+                                }
+                            }
+                            if (action == "open") {
+                                string url = msg.ContainsKey("url") ? Convert.ToString(msg["url"]) : null;
+                                _ = _feedPane.OpenAsync(url);
+                            } else if (action == "close") {
+                                _feedPane.ClosePane();
                             } else if (action == "airspace") {
                                 bool occ = msg.ContainsKey("occluded") && Convert.ToBoolean(msg["occluded"]);
                                 _feedPane.SetAirspaceOccluded(occ);
@@ -3362,12 +3357,61 @@ private void HandleTerminal(HttpListenerRequest req, HttpListenerResponse res) {
         private static void WriteAtomicText(string targetPath, string content) {
             string dir = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            string tempFile = targetPath + ".tmp";
-            File.WriteAllText(tempFile, content, new UTF8Encoding(false));
-            if (File.Exists(targetPath)) {
-                File.Replace(tempFile, targetPath, targetPath + ".bak", true);
-            } else {
-                File.Move(tempFile, targetPath);
+            var utf8NoBom = new UTF8Encoding(false);
+            string tempFile = targetPath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            string bakFile = targetPath + ".bak";
+            try {
+                using (var fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var sw = new StreamWriter(fs, utf8NoBom)) {
+                    sw.Write(content ?? "");
+                    sw.Flush();
+                    fs.Flush(true);
+                }
+
+                Exception lastEx = null;
+                for (int attempt = 0; attempt < 6; attempt++) {
+                    try {
+                        if (File.Exists(targetPath)) {
+                            try {
+                                var attrs = File.GetAttributes(targetPath);
+                                if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(targetPath, attrs & ~FileAttributes.ReadOnly);
+                            } catch { }
+                            try {
+                                if (File.Exists(bakFile)) {
+                                    var bakAttrs = File.GetAttributes(bakFile);
+                                    if ((bakAttrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(bakFile, bakAttrs & ~FileAttributes.ReadOnly);
+                                }
+                            } catch { }
+                            File.Replace(tempFile, targetPath, bakFile, true);
+                        } else {
+                            File.Move(tempFile, targetPath);
+                        }
+                        return;
+                    } catch (IOException ioEx) {
+                        lastEx = ioEx;
+                    } catch (UnauthorizedAccessException uaEx) {
+                        lastEx = uaEx;
+                    }
+                    Thread.Sleep(40 * (attempt + 1));
+                }
+
+                // Fallback when Windows ReplaceFileW hits ERROR_UNABLE_TO_REMOVE_REPLACED
+                // (e.g. transient AV/indexer handle on target or .bak): overwrite target in-place.
+                for (int attempt = 0; attempt < 4; attempt++) {
+                    try {
+                        File.Copy(tempFile, targetPath, true);
+                        return;
+                    } catch (IOException ioEx) {
+                        lastEx = ioEx;
+                    } catch (UnauthorizedAccessException uaEx) {
+                        lastEx = uaEx;
+                    }
+                    Thread.Sleep(60 * (attempt + 1));
+                }
+
+                if (lastEx != null) throw lastEx;
+            } finally {
+                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
             }
         }
 

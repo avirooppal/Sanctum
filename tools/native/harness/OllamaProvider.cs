@@ -50,8 +50,8 @@ namespace Sanctum.Harness {
                 var req = EgressHttpFactory.CreateRequest(_endpoint + "/api/show", EgressFeature.Loopback);
                 req.Method = "POST";
                 req.ContentType = "application/json";
-                req.Timeout = 5000;
-                req.ReadWriteTimeout = 5000;
+                req.Timeout = 15000;
+                req.ReadWriteTimeout = 15000;
                 req.ContentLength = body.Length;
                 using (var rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
                 using (var resp = (HttpWebResponse)req.GetResponse())
@@ -144,6 +144,7 @@ namespace Sanctum.Harness {
                 ["model"] = model,
                 ["messages"] = ollamaMessages,
                 ["stream"] = true,
+                ["keep_alive"] = "15m",
                 ["options"] = new JObject {
                     ["num_ctx"] = effectiveNumCtx
                 }
@@ -162,8 +163,8 @@ namespace Sanctum.Harness {
             var req = EgressHttpFactory.CreateRequest(_endpoint + "/api/chat", EgressFeature.Loopback);
             req.Method = "POST";
             req.ContentType = "application/json";
-            req.Timeout = 60000;
-            req.ReadWriteTimeout = 60000;
+            req.Timeout = 600000;
+            req.ReadWriteTimeout = 600000;
             req.ContentLength = bodyBytes.Length;
 
             using (ct.Register(() => { try { req.Abort(); } catch { } })) {

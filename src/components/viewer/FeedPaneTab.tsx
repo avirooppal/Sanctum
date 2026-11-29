@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  IconAlertTriangle,
   IconWifiOff,
   IconBell,
+  IconShieldLock,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -90,16 +90,34 @@ export const FeedPaneTab: React.FC = () => {
     };
   }, [refresh]);
 
-  // Open/close native WebView2 feed control with slot lifecycle
+  // Close native WebView2 feed control only when the FeedPaneTab actually unmounts
   useEffect(() => {
-    if (status?.effectiveEnabled && attention?.state === "Active" && !airspaceOccluded) {
-      postFeedControl({ action: "open", url: status.activePreset?.startUrl || "" });
-    } else if (status?.enabled && attention && attention.state !== "Active") {
-      postFeedControl({ action: "pause" });
-    }
     return () => {
       postFeedControl({ action: "close" });
     };
+  }, []);
+
+  // Open/pause native WebView2 feed control with slot lifecycle
+  useEffect(() => {
+    if (status?.effectiveEnabled && attention?.state === "Active" && !airspaceOccluded) {
+      const rect = slotRef.current?.getBoundingClientRect();
+      postFeedControl({
+        action: "open",
+        url: status.activePreset?.startUrl || "https://www.instagram.com/",
+        ...(rect && rect.width > 20 && rect.height > 20
+          ? {
+              x: rect.left,
+              y: rect.top,
+              width: rect.width,
+              height: rect.height,
+              winWidth: window.innerWidth,
+              winHeight: window.innerHeight,
+            }
+          : {}),
+      });
+    } else if (status?.enabled && attention && attention.state !== "Active") {
+      postFeedControl({ action: "pause" });
+    }
   }, [status?.effectiveEnabled, status?.activePreset?.startUrl, attention?.state, airspaceOccluded, status?.enabled]);
 
   // Report DPI-scaled slot rectangle via ResizeObserver & window resize
@@ -119,14 +137,16 @@ export const FeedPaneTab: React.FC = () => {
       });
     };
     syncBounds();
+    const raf = requestAnimationFrame(syncBounds);
     const ro = new ResizeObserver(syncBounds);
     ro.observe(el);
     window.addEventListener("resize", syncBounds);
     return () => {
+      cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("resize", syncBounds);
     };
-  }, [status?.effectiveEnabled]);
+  }, [status?.enabled, status?.effectiveEnabled, attention?.state]);
 
   // Airspace handling: hide native feed HWND whenever any modal/dialog/popover opens
   useEffect(() => {
@@ -211,31 +231,78 @@ export const FeedPaneTab: React.FC = () => {
     );
   }
 
-  // 2. Compact top warning popup (off by default)
+  // 2. Fluid floating Sanctum warning prompt (off by default)
   if (!status?.enabled) {
     return (
-      <div className="flex-1 flex items-start justify-center pt-5 px-4" data-testid="feed-consent-screen">
-        <div className="w-full max-w-sm rounded-2xl border border-amber-500/25 bg-card/85 backdrop-blur-xl p-4 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.06)] space-y-3">
-          <div className="flex items-start gap-2.5">
-            <div className="size-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
-              <IconAlertTriangle size={15} />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <h3 className="text-xs font-semibold text-foreground">Open Instagram?</h3>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Runs in an isolated browser — the AI agent cannot see or control this pane. Instagram/Meta still tracks your browsing here.
-              </p>
+      <div
+        className="relative flex-1 flex flex-col items-center justify-center p-6 overflow-hidden"
+        data-testid="feed-consent-screen"
+      >
+        {/* Subtle ambient radial aura */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+        >
+          <div className="size-64 rounded-full bg-primary/15 blur-3xl animate-sanctum-halo" />
+        </div>
+
+        <div className="relative z-10 w-full max-w-xs flex flex-col items-center text-center animate-sanctum-fluid-in">
+          {/* Weightless floating Sanctum logo */}
+          <div className="relative mb-5 animate-sanctum-float">
+            <div
+              aria-hidden="true"
+              className="absolute -inset-2.5 rounded-3xl bg-primary/20 blur-xl animate-sanctum-halo"
+            />
+            <div className="relative size-16 rounded-2xl p-1 bg-card/80 border border-white/10 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl overflow-hidden">
+              <img
+                src="/logo.jpg"
+                alt="Sanctum"
+                className="size-full rounded-xl object-cover"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (target.src.endsWith("/logo.jpg")) {
+                    target.src = "/mascot.jpg";
+                  }
+                }}
+              />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-0.5">
-            <Button
-              size="sm"
-              className="h-7 px-3 rounded-xl text-xs"
-              onClick={() => void handleEnable()}
-            >
-              Continue
-            </Button>
+          {/* Fluid glass card */}
+          <div className="w-full rounded-2xl border border-white/10 bg-card/75 backdrop-blur-2xl p-5 shadow-[0_24px_48px_-16px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.08)] space-y-4">
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                You sure you want to do this?
+              </h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Instagram runs in an isolated browser — the AI agent cannot see or control this pane. Instagram/Meta still tracks your browsing here.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground/80">
+              <IconShieldLock size={13} className="text-primary shrink-0" />
+              <span>Isolated profile · Zero access to local files</span>
+            </div>
+
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 px-3.5 rounded-xl text-xs text-muted-foreground hover:text-foreground transition-all"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent("sanctum:toggle-feed-pane"))
+                }
+              >
+                Stay focused
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 px-4 rounded-xl text-xs font-medium shadow-[0_6px_20px_-4px_hsl(var(--primary)/0.55)] transition-transform active:scale-[0.98]"
+                onClick={() => void handleEnable()}
+              >
+                Yes, open Instagram
+              </Button>
+            </div>
           </div>
         </div>
       </div>

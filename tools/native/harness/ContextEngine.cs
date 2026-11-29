@@ -57,7 +57,8 @@ namespace Sanctum.Harness {
             int maxModel = modelMaxContext > 0 ? modelMaxContext : 8192;
             long ramGb = GetTotalPhysicalMemoryBytes() / (1024L * 1024 * 1024);
             int hwCap = ramGb < 8 ? 8192 : (ramGb < 16 ? 16384 : 32768);
-            int target = requestedNumCtx > 0 ? requestedNumCtx : Math.Min(maxModel, hwCap);
+            int defaultCap = ramGb < 8 ? 8192 : (ramGb < 16 ? 12288 : 16384);
+            int target = requestedNumCtx > 0 ? requestedNumCtx : Math.Min(maxModel, defaultCap);
             return Math.Max(2048, Math.Min(target, Math.Min(maxModel, hwCap)));
         }
 

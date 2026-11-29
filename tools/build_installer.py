@@ -36,6 +36,11 @@ def build_installer():
     dist_dir = ROOT
     os.makedirs(dist_dir, exist_ok=True)
 
+    # Sign Sanctum-Desktop.exe inside payload before packing if a signing cert is configured
+    payload_host_exe = os.path.join(ROOT, "deploy", "installer", "build_payload", "Sanctum-Desktop.exe")
+    if os.path.exists(payload_host_exe):
+        sign_binary_if_configured(payload_host_exe)
+
     # Sanctum.exe is the only end-user artifact: download, run, done.
     print("=== Step 2: Compiling single-file Sanctum.exe ===")
     exe_path = os.path.join(ROOT, "Sanctum.exe")
@@ -441,6 +446,26 @@ public class SanctumLauncher {
     with open(temp_cs, "w", encoding="utf-8") as f:
         f.write(cs_launcher)
 
+    launcher_manifest_xml = r"""<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="Sanctum.Launcher"/>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+</assembly>"""
+    temp_manifest = os.path.join(ROOT, "deploy", "installer", "temp_launcher.manifest")
+    with open(temp_manifest, "w", encoding="utf-8") as mf:
+        mf.write(launcher_manifest_xml)
+
     csc_path = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     icon_path = os.path.abspath("deploy/installer/app-icon.ico")
 
@@ -449,6 +474,7 @@ public class SanctumLauncher {
             csc_path,
             "/target:winexe",
             f"/out:{out_path}",
+            f"/win32manifest:{temp_manifest}",
             "/optimize+",
             "/platform:x64",
             "/reference:System.dll,System.Windows.Forms.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll",
@@ -467,8 +493,9 @@ Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies "System.
         print(f"Compiling direct Sanctum.exe with PowerShell to {out_path}...")
         res = subprocess.run(cmd, capture_output=True, text=True)
 
-    if os.path.exists(temp_cs):
-        os.remove(temp_cs)
+    for tmp in (temp_cs, temp_manifest):
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
     if res.returncode != 0:
         print(f"Launcher compilation error: {res.stderr}\n{res.stdout}")

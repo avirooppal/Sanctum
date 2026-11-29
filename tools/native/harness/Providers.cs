@@ -359,8 +359,8 @@ namespace Sanctum.Harness {
             var req = EgressHttpFactory.CreateRequest(_baseUrl + "/chat/completions", EgressFeature.Loopback);
             req.Method = "POST";
             req.ContentType = "application/json";
-            req.Timeout = 60000;
-            req.ReadWriteTimeout = 60000;
+            req.Timeout = 600000;
+            req.ReadWriteTimeout = 600000;
             req.ContentLength = bodyBytes.Length;
 
             using (ct.Register(() => { try { req.Abort(); } catch { } })) {
