@@ -1,24 +1,26 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-29T06:43:04.179Z",
+  "generatedAt": "2026-11-29T08:04:30.754Z",
   "summary": {
     "csRoutesCount": 148,
-    "uiCallsCount": 67,
+    "uiCallsCount": 65,
     "settingsKeysCount": 40,
     "webMessagesCount": 33,
-    "tsModulesCount": 161,
-    "orphanCsRoutesCount": 81,
+    "tsModulesCount": 155,
+    "orphanCsRoutesCount": 83,
     "unmatchedUiCallsCount": 0,
     "orphanSettingsKeysCount": 30,
     "orphanWebMessagesCount": 28,
-    "orphanTsModulesCount": 10,
-    "w2CoreAiTotal": 29,
+    "orphanTsModulesCount": 4,
+    "w2CoreAiTotal": 28,
     "w2CoreAiReachableFromUi": 14,
     "w2SrcAppApiTotal": 41
   },
   "orphans": {
     "csRoutes": [
       "/api/audio/download",
+      "/api/browser/action",
+      "/api/browser/control",
       "/api/browser/domain",
       "/api/browser/pack",
       "/api/chat",
@@ -254,15 +256,9 @@
       "windowStateChanged"
     ],
     "tsModules": [
-      "core/ai/tools/tool_router.ts",
       "core/domain/index.ts",
       "core/infra/index.ts",
       "src/components/a2ui/A2uiSurfaceRenderer.tsx",
-      "src/components/checkpoints/CheckpointDrawer.tsx",
-      "src/components/diff/DiffPreviewModal.tsx",
-      "src/components/hub/HardwareConfigModal.tsx",
-      "src/components/ui/card.tsx",
-      "src/components/viewer/BrowserAgentTab.tsx",
       "src/types/mammoth.d.ts"
     ]
   },
@@ -308,7 +304,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2334
+          "line": 2371
         }
       ]
     },
@@ -380,7 +376,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2270
+          "line": 2307
         }
       ]
     },
@@ -389,7 +385,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2266
+          "line": 2303
         }
       ]
     },
@@ -407,7 +403,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2259
+          "line": 2296
         }
       ]
     },
@@ -488,7 +484,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2144
+          "line": 2181
         }
       ]
     },
@@ -537,7 +533,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2314
+          "line": 2351
         }
       ]
     },
@@ -546,7 +542,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2329
+          "line": 2366
         }
       ]
     },
@@ -555,7 +551,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2324
+          "line": 2361
         }
       ]
     },
@@ -564,7 +560,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2319
+          "line": 2356
         }
       ]
     },
@@ -573,7 +569,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2309
+          "line": 2346
         }
       ]
     },
@@ -582,7 +578,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2279
+          "line": 2316
         }
       ]
     },
@@ -618,7 +614,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2279
+          "line": 2316
         }
       ]
     },
@@ -627,7 +623,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2284
+          "line": 2321
         }
       ]
     },
@@ -636,7 +632,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2294
+          "line": 2331
         }
       ]
     },
@@ -645,7 +641,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2344
+          "line": 2381
         }
       ]
     },
@@ -654,7 +650,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2304
+          "line": 2341
         }
       ]
     },
@@ -699,7 +695,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2339
+          "line": 2376
         }
       ]
     },
@@ -708,7 +704,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2299
+          "line": 2336
         }
       ]
     },
@@ -717,7 +713,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2255
+          "line": 2292
         }
       ]
     },
@@ -744,11 +740,11 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2206
+          "line": 2243
         },
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2210
+          "line": 2247
         }
       ]
     },
@@ -757,7 +753,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 760
+          "line": 766
         }
       ]
     },
@@ -766,11 +762,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 450
+          "line": 456
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 960
+          "line": 966
         }
       ]
     },
@@ -779,7 +775,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1253
+          "line": 1259
         }
       ]
     },
@@ -788,7 +784,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 541
+          "line": 547
         }
       ]
     },
@@ -797,7 +793,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 828
+          "line": 834
         }
       ]
     },
@@ -806,7 +802,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 995
+          "line": 1001
         }
       ]
     },
@@ -815,7 +811,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 938
+          "line": 944
         }
       ]
     },
@@ -824,7 +820,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2289
+          "line": 2326
         }
       ]
     },
@@ -833,7 +829,7 @@
       "locations": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 2284
+          "line": 2321
         }
       ]
     },
@@ -842,11 +838,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 866
+          "line": 872
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1250
+          "line": 1256
         }
       ]
     },
@@ -855,7 +851,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 950
+          "line": 956
         }
       ]
     },
@@ -864,11 +860,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 953
+          "line": 959
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1263
+          "line": 1269
         }
       ]
     },
@@ -877,7 +873,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 842
+          "line": 848
         }
       ]
     },
@@ -886,7 +882,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 789
+          "line": 795
         }
       ]
     },
@@ -895,229 +891,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 793
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1243
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 583
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/clear",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 595
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1218
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/pause",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 589
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1216
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/resume",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 592
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1217
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/settings",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 586
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1215
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/suspend",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 599
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1219
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/attention/trigger",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 604
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1220
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/disable",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 555
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1210
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/enable",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 549
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1209
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/policy/check",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 571
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1214
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/presets/custom",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 565
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1212
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/profile/clear",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 568
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1213
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/settings",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 558
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1211
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/status",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 546
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/wellbeing",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 617
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1222
-        }
-      ]
-    },
-    {
-      "route": "/v1/feed/wellbeing/tick",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 613
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1221
-        }
-      ]
-    },
-    {
-      "route": "/v1/hello",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 470
-        }
-      ]
-    },
-    {
-      "route": "/v1/import",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 855
+          "line": 799
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1126,550 +900,20 @@
       ]
     },
     {
-      "route": "/v1/mcp/servers",
+      "route": "/v1/feed/attention",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 769
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 772
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 776
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1239
+          "line": 589
         }
       ]
     },
     {
-      "route": "/v1/mcp/servers/:param",
+      "route": "/v1/feed/attention/clear",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1240
-        }
-      ]
-    },
-    {
-      "route": "/v1/mcp/servers/:param/discover",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1241
-        }
-      ]
-    },
-    {
-      "route": "/v1/mcp/servers/:param/restart",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1242
-        }
-      ]
-    },
-    {
-      "route": "/v1/memory",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 732
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 741
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 750
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1236
-        }
-      ]
-    },
-    {
-      "route": "/v1/memory/:param",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1237
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1238
-        }
-      ]
-    },
-    {
-      "route": "/v1/memory/export",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 737
-        }
-      ]
-    },
-    {
-      "route": "/v1/migration/notices",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 489
-        }
-      ]
-    },
-    {
-      "route": "/v1/migration/notices/dismiss",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 492
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1200
-        }
-      ]
-    },
-    {
-      "route": "/v1/models",
-      "locations": [
-        {
-          "file": "tools/native/DesktopHost.cs",
-          "line": 2279
-        }
-      ]
-    },
-    {
-      "route": "/v1/network/features",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 506
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1202
-        }
-      ]
-    },
-    {
-      "route": "/v1/network/ledger",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 511
-        }
-      ]
-    },
-    {
-      "route": "/v1/network/ledger/export",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 518
-        }
-      ]
-    },
-    {
-      "route": "/v1/network/offline",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 502
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1201
-        }
-      ]
-    },
-    {
-      "route": "/v1/network/policy",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 499
-        }
-      ]
-    },
-    {
-      "route": "/v1/profiles",
-      "locations": [
-        {
-          "file": "tools/native/DesktopHost.cs",
-          "line": 2294
-        }
-      ]
-    },
-    {
-      "route": "/v1/routes",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 485
-        }
-      ]
-    },
-    {
-      "route": "/v1/rules",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 819
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 823
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1247
-        }
-      ]
-    },
-    {
-      "route": "/v1/schedules",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 799
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 804
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 808
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1244
-        }
-      ]
-    },
-    {
-      "route": "/v1/schedules/:param",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1245
-        }
-      ]
-    },
-    {
-      "route": "/v1/schedules/:param/run",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1246
-        }
-      ]
-    },
-    {
-      "route": "/v1/security/encryption",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 834
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 837
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1248
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 226
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 969
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 980
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1002
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1254
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/a2ui-action",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1262
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/autonomy",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1259
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/checkpoints",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1266
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/compact",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1265
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/fork",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1264
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/interrupt",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1257
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/mentions",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1274
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/messages",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1256
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/mode",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1258
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/model",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1260
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/plan",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1271
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/rewind",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1267
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/subagents",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1272
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/tasks",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1268
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/tier",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1261
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/todos",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1269
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/user-input-requested",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1223
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/verify",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1270
-        }
-      ]
-    },
-    {
-      "route": "/v1/sessions/:param/worktree",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1255
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1273
-        }
-      ]
-    },
-    {
-      "route": "/v1/tasks",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 923
-        }
-      ]
-    },
-    {
-      "route": "/v1/tasks/:param/kill",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1252
-        }
-      ]
-    },
-    {
-      "route": "/v1/tools",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 481
-        }
-      ]
-    },
-    {
-      "route": "/v1/untrusted/wrap",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 916
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1251
-        }
-      ]
-    },
-    {
-      "route": "/v1/workspace/trust",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 526
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 530
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 535
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1203
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1204
-        }
-      ]
-    },
-    {
-      "route": "/v1/workspaces",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 620
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 655
-        },
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 664
+          "line": 601
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1678,11 +922,63 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param",
+      "route": "/v1/feed/attention/pause",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
+          "line": 595
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1222
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/resume",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 598
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1223
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/settings",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 592
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1221
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/suspend",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 605
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
           "line": 1225
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/attention/trigger",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 610
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1691,7 +987,577 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param/archive",
+      "route": "/v1/feed/disable",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 561
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1216
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/enable",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 555
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1215
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/policy/check",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 577
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1220
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/presets/custom",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 571
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1218
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/profile/clear",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 574
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1219
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/settings",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 564
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1217
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/status",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 552
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/wellbeing",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 623
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1228
+        }
+      ]
+    },
+    {
+      "route": "/v1/feed/wellbeing/tick",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 619
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1227
+        }
+      ]
+    },
+    {
+      "route": "/v1/hello",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 476
+        }
+      ]
+    },
+    {
+      "route": "/v1/import",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 861
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1255
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 775
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 778
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 782
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1245
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1246
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param/discover",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1247
+        }
+      ]
+    },
+    {
+      "route": "/v1/mcp/servers/:param/restart",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1248
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 738
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 747
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 756
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1242
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1243
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1244
+        }
+      ]
+    },
+    {
+      "route": "/v1/memory/export",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 743
+        }
+      ]
+    },
+    {
+      "route": "/v1/migration/notices",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 495
+        }
+      ]
+    },
+    {
+      "route": "/v1/migration/notices/dismiss",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 498
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1206
+        }
+      ]
+    },
+    {
+      "route": "/v1/models",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2316
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/features",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 512
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1208
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/ledger",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 517
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/ledger/export",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 524
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/offline",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 508
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1207
+        }
+      ]
+    },
+    {
+      "route": "/v1/network/policy",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 505
+        }
+      ]
+    },
+    {
+      "route": "/v1/profiles",
+      "locations": [
+        {
+          "file": "tools/native/DesktopHost.cs",
+          "line": 2331
+        }
+      ]
+    },
+    {
+      "route": "/v1/routes",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 491
+        }
+      ]
+    },
+    {
+      "route": "/v1/rules",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 825
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 829
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1253
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 805
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 810
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 814
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1250
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1251
+        }
+      ]
+    },
+    {
+      "route": "/v1/schedules/:param/run",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1252
+        }
+      ]
+    },
+    {
+      "route": "/v1/security/encryption",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 840
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 843
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1254
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 232
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 975
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 986
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1008
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1260
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/a2ui-action",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1268
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/autonomy",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1265
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/checkpoints",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1272
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/compact",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1271
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/fork",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1270
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/interrupt",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1263
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/mentions",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1280
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/messages",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1262
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/mode",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1264
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/model",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1266
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/plan",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1277
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/rewind",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1273
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/subagents",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1278
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/tasks",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1274
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/tier",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1267
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/todos",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1275
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/user-input-requested",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1700,8 +1566,107 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param/delete",
+      "route": "/v1/sessions/:param/verify",
       "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1276
+        }
+      ]
+    },
+    {
+      "route": "/v1/sessions/:param/worktree",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1261
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1279
+        }
+      ]
+    },
+    {
+      "route": "/v1/tasks",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 929
+        }
+      ]
+    },
+    {
+      "route": "/v1/tasks/:param/kill",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1258
+        }
+      ]
+    },
+    {
+      "route": "/v1/tools",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 487
+        }
+      ]
+    },
+    {
+      "route": "/v1/untrusted/wrap",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 922
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1257
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspace/trust",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 532
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 536
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 541
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1209
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1210
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 626
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 661
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 670
+        },
         {
           "file": "tools/native/harness/HarnessServer.cs",
           "line": 1230
@@ -1709,25 +1674,7 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param/relocate",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1228
-        }
-      ]
-    },
-    {
-      "route": "/v1/workspaces/:param/rename",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1227
-        }
-      ]
-    },
-    {
-      "route": "/v1/workspaces/:param/ui-state",
+      "route": "/v1/workspaces/:param",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1740,16 +1687,7 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param/vault/documents",
-      "locations": [
-        {
-          "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1233
-        }
-      ]
-    },
-    {
-      "route": "/v1/workspaces/:param/vault/documents/:param",
+      "route": "/v1/workspaces/:param/archive",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1758,7 +1696,16 @@
       ]
     },
     {
-      "route": "/v1/workspaces/:param/vault/search",
+      "route": "/v1/workspaces/:param/delete",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1236
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/relocate",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
@@ -1767,15 +1714,64 @@
       ]
     },
     {
+      "route": "/v1/workspaces/:param/rename",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1233
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/ui-state",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1237
+        },
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1238
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/documents",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1239
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/documents/:param",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1241
+        }
+      ]
+    },
+    {
+      "route": "/v1/workspaces/:param/vault/search",
+      "locations": [
+        {
+          "file": "tools/native/harness/HarnessServer.cs",
+          "line": 1240
+        }
+      ]
+    },
+    {
       "route": "/v1/workspaces/import",
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 633
+          "line": 639
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1207
+          "line": 1213
         }
       ]
     },
@@ -1784,11 +1780,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 640
+          "line": 646
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1208
+          "line": 1214
         }
       ]
     },
@@ -1797,11 +1793,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 630
+          "line": 636
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1206
+          "line": 1212
         }
       ]
     },
@@ -1810,11 +1806,11 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 624
+          "line": 630
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 1205
+          "line": 1211
         }
       ]
     },
@@ -1823,7 +1819,7 @@
       "locations": [
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 764
+          "line": 770
         }
       ]
     }
@@ -1874,37 +1870,11 @@
       ]
     },
     {
-      "call": "/api/browser/action",
-      "locations": [
-        {
-          "file": "src/components/viewer/BrowserAgentTab.tsx",
-          "line": 141
-        },
-        {
-          "file": "src/components/viewer/BrowserAgentTab.tsx",
-          "line": 166
-        }
-      ]
-    },
-    {
-      "call": "/api/browser/control",
-      "locations": [
-        {
-          "file": "src/components/viewer/BrowserAgentTab.tsx",
-          "line": 194
-        }
-      ]
-    },
-    {
       "call": "/api/browser/status",
       "locations": [
         {
           "file": "src/components/jan/sections/SettingsCapabilities.tsx",
           "line": 60
-        },
-        {
-          "file": "src/components/viewer/BrowserAgentTab.tsx",
-          "line": 65
         }
       ]
     },
@@ -1930,10 +1900,6 @@
         {
           "file": "src/components/jan/SetupScreen.tsx",
           "line": 385
-        },
-        {
-          "file": "src/components/viewer/BrowserAgentTab.tsx",
-          "line": 90
         }
       ]
     },
@@ -1949,14 +1915,6 @@
     {
       "call": "/api/checkpoints",
       "locations": [
-        {
-          "file": "src/components/checkpoints/CheckpointDrawer.tsx",
-          "line": 45
-        },
-        {
-          "file": "src/components/checkpoints/CheckpointDrawer.tsx",
-          "line": 67
-        },
         {
           "file": "src/components/viewer/DiffReviewModal.tsx",
           "line": 33
@@ -2651,7 +2609,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3399
+          "line": 3436
         },
         {
           "file": "src/app/api/tools/execute/route.ts",
@@ -2670,7 +2628,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3399
+          "line": 3436
         }
       ],
       "writers": [],
@@ -2681,7 +2639,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3399
+          "line": 3436
         },
         {
           "file": "src/app/api/tools/execute/route.ts",
@@ -2700,7 +2658,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3399
+          "line": 3436
         }
       ],
       "writers": [],
@@ -2711,7 +2669,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3399
+          "line": 3436
         },
         {
           "file": "src/app/api/tools/execute/route.ts",
@@ -2758,7 +2716,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3384
+          "line": 3421
         },
         {
           "file": "src/components/jan/sections/SettingsAppearance.tsx",
@@ -2838,7 +2796,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3384
+          "line": 3421
         },
         {
           "file": "src/components/jan/JanAppShell.tsx",
@@ -2870,7 +2828,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3384
+          "line": 3421
         },
         {
           "file": "src/components/jan/sections/SettingsAppearance.tsx",
@@ -2894,7 +2852,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3384
+          "line": 3421
         },
         {
           "file": "src/components/jan/JanAppShell.tsx",
@@ -3008,7 +2966,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3385
+          "line": 3422
         }
       ],
       "writers": [],
@@ -3019,7 +2977,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3386
+          "line": 3423
         }
       ],
       "writers": [],
@@ -3030,7 +2988,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3386
+          "line": 3423
         },
         {
           "file": "tools/native/DesktopWorkspaceEndpoints.cs",
@@ -3069,7 +3027,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3386
+          "line": 3423
         },
         {
           "file": "tools/native/DesktopWorkspaceEndpoints.cs",
@@ -3136,7 +3094,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3386
+          "line": 3423
         },
         {
           "file": "tools/native/DesktopWorkspaceEndpoints.cs",
@@ -3199,7 +3157,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3386
+          "line": 3423
         },
         {
           "file": "tools/native/DesktopWorkspaceEndpoints.cs",
@@ -3266,7 +3224,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3385
+          "line": 3422
         }
       ],
       "writers": [],
@@ -3277,7 +3235,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3385
+          "line": 3422
         }
       ],
       "writers": [],
@@ -3288,7 +3246,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3385
+          "line": 3422
         }
       ],
       "writers": [],
@@ -3299,7 +3257,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3383
+          "line": 3420
         },
         {
           "file": "tools/native/DesktopWorkspaceEndpoints.cs",
@@ -3335,7 +3293,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3383
+          "line": 3420
         },
         {
           "file": "src/components/jan/SettingsGeneral.tsx",
@@ -3363,7 +3321,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3383
+          "line": 3420
         },
         {
           "file": "src/app/api/settings/route.ts",
@@ -3378,7 +3336,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3383
+          "line": 3420
         }
       ],
       "writers": [],
@@ -3389,7 +3347,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3396
+          "line": 3433
         }
       ],
       "writers": [],
@@ -3400,7 +3358,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3396
+          "line": 3433
         }
       ],
       "writers": [],
@@ -3411,7 +3369,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3396
+          "line": 3433
         }
       ],
       "writers": [],
@@ -3433,15 +3391,15 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3621
+          "line": 3658
         },
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3720
+          "line": 3757
         },
         {
           "file": "tools/native/harness/HarnessServer.cs",
-          "line": 878
+          "line": 884
         },
         {
           "file": "tools/native/harness/MemoryService.cs",
@@ -3476,7 +3434,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3400
+          "line": 3437
         }
       ],
       "writers": [],
@@ -3487,7 +3445,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3400
+          "line": 3437
         }
       ],
       "writers": [],
@@ -3498,7 +3456,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3395
+          "line": 3432
         },
         {
           "file": "src/components/jan/sections/SettingsShortcuts.tsx",
@@ -3521,7 +3479,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3395
+          "line": 3432
         },
         {
           "file": "src/components/jan/sections/SettingsShortcuts.tsx",
@@ -3544,7 +3502,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3395
+          "line": 3432
         },
         {
           "file": "src/components/jan/sections/SettingsShortcuts.tsx",
@@ -3567,7 +3525,7 @@
       "readers": [
         {
           "file": "tools/native/DesktopHost.cs",
-          "line": 3395
+          "line": 3432
         }
       ],
       "writers": [],
@@ -3967,10 +3925,6 @@
       "classification": "test-only"
     },
     {
-      "module": "core/ai/tools/tool_router.ts",
-      "classification": "unreachable"
-    },
-    {
       "module": "core/ai/tools/types.ts",
       "classification": "test-only"
     },
@@ -4255,20 +4209,8 @@
       "classification": "reachable"
     },
     {
-      "module": "src/components/checkpoints/CheckpointDrawer.tsx",
-      "classification": "unreachable"
-    },
-    {
-      "module": "src/components/diff/DiffPreviewModal.tsx",
-      "classification": "unreachable"
-    },
-    {
       "module": "src/components/hub/ConsentModal.tsx",
       "classification": "reachable"
-    },
-    {
-      "module": "src/components/hub/HardwareConfigModal.tsx",
-      "classification": "unreachable"
     },
     {
       "module": "src/components/jan/AddProjectDialog.tsx",
@@ -4387,10 +4329,6 @@
       "classification": "reachable"
     },
     {
-      "module": "src/components/ui/card.tsx",
-      "classification": "unreachable"
-    },
-    {
       "module": "src/components/ui/dialog.tsx",
       "classification": "reachable"
     },
@@ -4413,10 +4351,6 @@
     {
       "module": "src/components/viewer/ArtifactViewerPanel.tsx",
       "classification": "reachable"
-    },
-    {
-      "module": "src/components/viewer/BrowserAgentTab.tsx",
-      "classification": "unreachable"
     },
     {
       "module": "src/components/viewer/DiffReviewModal.tsx",
@@ -4612,10 +4546,6 @@
       {
         "module": "core/ai/tools/schema.ts",
         "classification": "test-only"
-      },
-      {
-        "module": "core/ai/tools/tool_router.ts",
-        "classification": "unreachable"
       },
       {
         "module": "core/ai/tools/types.ts",

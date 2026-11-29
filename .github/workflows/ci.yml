@@ -28,6 +28,12 @@ jobs:
       - name: Check Layer Architecture
         run: npm run check-arch
 
+      - name: Check Wiring Inventory Gate (W1)
+        run: npm run check-wiring
+
+      - name: TypeScript Typecheck
+        run: npm run typecheck
+
       - name: Run Test Suite
         run: npm test
 

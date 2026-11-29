@@ -46,6 +46,8 @@ temp_skills/
 *.tsbuildinfo
 deploy/installer/build_payload/
 brag-output/
+brag-output-*/
+*.crdownload
 __pycache__/
 
 # dev-only engine oracle and pipeline caches (ADR 0105)
