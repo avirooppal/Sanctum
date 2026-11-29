@@ -478,7 +478,7 @@ export const SettingsGeneral: React.FC = () => {
                     className="h-7 rounded-lg text-xs gap-1.5"
                   >
                     <IconDownload size={13} />
-                    <span>{installingUpdate ? "Updating..." : "Download & Install"}</span>
+                    <span>{installingUpdate ? "Updating..." : updateCheckResult.canSelfInstall ? "Update & Restart" : "Download Update"}</span>
                   </Button>
                 </div>
               </div>

@@ -328,7 +328,44 @@ namespace Sanctum {
         }
 
         private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
         private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+        private const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+        private const uint DETACHED_PROCESS = 0x00000008;
+        private const uint CREATE_NEW_PROCESS_GROUP = 0x00000200;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool CreateProcessW(
+            string lpApplicationName,
+            StringBuilder lpCommandLine,
+            IntPtr lpProcessAttributes,
+            IntPtr lpThreadAttributes,
+            bool bInheritHandles,
+            uint dwCreationFlags,
+            IntPtr lpEnvironment,
+            string lpCurrentDirectory,
+            ref STARTUPINFO lpStartupInfo,
+            out PROCESS_INFORMATION lpProcessInformation);
+
+        private static int LaunchDetachedBreakaway(string exePath, string arguments, string workingDir) {
+            STARTUPINFO si = new STARTUPINFO();
+            si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+            PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
+            var cmdLine = new StringBuilder("\"" + exePath + "\"" + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments));
+            uint flags = CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS;
+            bool ok = CreateProcessW(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workingDir, ref si, out pi);
+            if (!ok) {
+                // Retry without CREATE_BREAKAWAY_FROM_JOB in case a parent job disallows breakaway
+                ok = CreateProcessW(null, cmdLine, IntPtr.Zero, IntPtr.Zero, false, CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS, IntPtr.Zero, workingDir, ref si, out pi);
+            }
+            if (!ok) {
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            }
+            int pid = pi.dwProcessId;
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            return pid;
+        }
 
         // Win32 ConPTY (PseudoConsole) APIs for genuine interactive terminal
         [StructLayout(LayoutKind.Sequential)]
@@ -590,7 +627,7 @@ namespace Sanctum {
                 _jobHandle = CreateJobObject(IntPtr.Zero, null);
                 if (_jobHandle != IntPtr.Zero) {
                     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
                     int length = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
                     IntPtr ptr = Marshal.AllocHGlobal(length);
                     try {
@@ -696,10 +733,25 @@ namespace Sanctum {
                 return 0;
             }
 
-            // Single Instance Mutex enforcement
+            // Single Instance Mutex enforcement (with brief wait when launched via --restarted after update)
+            bool isRestarted = args != null && Array.Exists(args, a => string.Equals(a, "--restarted", StringComparison.OrdinalIgnoreCase));
+            string mutexName = @"Local\SanctumDesktopSingleInstanceMutex" + (string.IsNullOrEmpty(customDataDir) ? "" : "-" + BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(customDataDir)))).Replace("-", ""));
             bool createdNew = false;
             try {
-                _singleInstanceMutex = new Mutex(true, @"Local\SanctumDesktopSingleInstanceMutex" + (string.IsNullOrEmpty(customDataDir) ? "" : "-" + BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(customDataDir)))).Replace("-", "")), out createdNew);
+                _singleInstanceMutex = new Mutex(true, mutexName, out createdNew);
+                if (!createdNew && isRestarted) {
+                    for (int waitIdx = 0; waitIdx < 24; waitIdx++) {
+                        try {
+                            if (_singleInstanceMutex.WaitOne(250)) {
+                                createdNew = true;
+                                break;
+                            }
+                        } catch (AbandonedMutexException) {
+                            createdNew = true;
+                            break;
+                        }
+                    }
+                }
             } catch {
                 createdNew = true;
             }
@@ -809,6 +861,14 @@ namespace Sanctum {
                 try { _singleInstanceMutex.ReleaseMutex(); } catch { }
             }
             return 0;
+        }
+
+        private static void ReleaseSingleInstanceMutexForRestart() {
+            var m = Interlocked.Exchange(ref _singleInstanceMutex, null);
+            if (m != null) {
+                try { m.ReleaseMutex(); } catch { }
+                try { m.Dispose(); } catch { }
+            }
         }
 
         private static void InitDirectories(string customDataDir) {

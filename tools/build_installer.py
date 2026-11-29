@@ -324,17 +324,37 @@ using System.Threading;
 public class SanctumLauncher {
     public static int Main(string[] args) {
         bool forceUpdate = false;
+        int waitPid = 0;
         var forwardArgs = new List<string>();
-        foreach (string a in args) {
+        for (int i = 0; i < args.Length; i++) {
+            string a = args[i];
             if (string.Equals(a, "--update", StringComparison.OrdinalIgnoreCase)) {
                 forceUpdate = true;
+            } else if (string.Equals(a, "--wait-pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) {
+                int.TryParse(args[++i], out waitPid);
             } else {
                 forwardArgs.Add(a);
             }
         }
 
+        if (waitPid > 0) {
+            try {
+                using (Process oldHost = Process.GetProcessById(waitPid)) {
+                    if (!oldHost.HasExited) {
+                        if (!oldHost.WaitForExit(8000)) {
+                            try { oldHost.Kill(); oldHost.WaitForExit(3000); } catch { }
+                        }
+                    }
+                }
+            } catch { }
+            Thread.Sleep(250);
+        }
+
         string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string appDir = Path.Combine(localApp, "Programs", "Sanctum");
+        string overrideDir = Environment.GetEnvironmentVariable("SANCTUM_INSTALL_DIR");
+        string appDir = !string.IsNullOrWhiteSpace(overrideDir)
+            ? overrideDir.Trim()
+            : Path.Combine(localApp, "Programs", "Sanctum");
         string exe = Path.Combine(appDir, "Sanctum-Desktop.exe");
         string wvLoader = Path.Combine(appDir, "WebView2Loader.dll");
         string stampFile = Path.Combine(appDir, "build_stamp.txt");
@@ -418,6 +438,10 @@ public class SanctumLauncher {
         }
 
         if (!File.Exists(exe)) return 1;
+
+        if (forceUpdate && !forwardArgs.Contains("--restarted")) {
+            forwardArgs.Add("--restarted");
+        }
 
         ProcessStartInfo psi = new ProcessStartInfo {
             FileName = exe,

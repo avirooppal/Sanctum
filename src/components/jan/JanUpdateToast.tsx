@@ -173,7 +173,7 @@ export const JanUpdateToast: React.FC = () => {
             onClick={() => void handleUpdateNow()}
             className="h-7 px-3 rounded-lg text-[11px] font-medium bg-primary hover:bg-primary/90 text-primary-foreground"
           >
-            {installing ? "Updating..." : "Update Now"}
+            {installing ? "Updating..." : update.canSelfInstall ? "Update & Restart" : "Download Update"}
           </Button>
         </div>
       </div>

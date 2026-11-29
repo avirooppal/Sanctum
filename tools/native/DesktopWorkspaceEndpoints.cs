@@ -2364,7 +2364,10 @@ namespace Sanctum {
                     ? Convert.ToString(payload["expectedSha256"]).Trim().ToLowerInvariant()
                     : "";
 
-                if (!downloadUrl.StartsWith("https://github.com/avirooppal/Sanctum/", StringComparison.OrdinalIgnoreCase) &&
+                bool allowLocalTestUrl = string.Equals(Environment.GetEnvironmentVariable("SANCTUM_TEST_ALLOW_LOCAL_UPDATE"), "1", StringComparison.Ordinal) &&
+                    downloadUrl.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase);
+                if (!allowLocalTestUrl &&
+                    !downloadUrl.StartsWith("https://github.com/avirooppal/Sanctum/", StringComparison.OrdinalIgnoreCase) &&
                     !downloadUrl.StartsWith("https://raw.githubusercontent.com/avirooppal/Sanctum/", StringComparison.OrdinalIgnoreCase)) {
                     WriteJson(res, 400, new { error = "Update URL must point to the official Sanctum GitHub repository." });
                     return;
@@ -2387,7 +2390,10 @@ namespace Sanctum {
                     ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
                     emit(new { status = "Downloading latest Sanctum.exe...", percent = 2 });
 
-                    var dlReq = Sanctum.Harness.EgressHttpFactory.CreateRequest(downloadUrl, Sanctum.Harness.EgressFeature.ManualUpdate);
+                    var egressFeature = allowLocalTestUrl
+                        ? Sanctum.Harness.EgressFeature.Loopback
+                        : Sanctum.Harness.EgressFeature.ManualUpdate;
+                    var dlReq = Sanctum.Harness.EgressHttpFactory.CreateRequest(downloadUrl, egressFeature);
                     dlReq.Method = "GET";
                     dlReq.UserAgent = "Sanctum-Updater/1.0";
                     dlReq.AllowAutoRedirect = true;
@@ -2461,28 +2467,37 @@ namespace Sanctum {
                     }
 
                     emit(new { status = "Closing Sanctum and installing update...", percent = 100, installing = true });
-                    res.Close();
+                    try { res.OutputStream.Flush(); } catch { }
+                    try { res.Close(); } catch { }
 
-                    // Spawn a detached helper that waits for this process + WebView2 to fully exit
-                    // and release file locks/mutex before launching the downloaded updater with --update.
-                    string updaterBat = Path.Combine(Path.GetTempPath(), "sanctum_apply_update_" + Guid.NewGuid().ToString("N") + ".cmd");
-                    string batContent =
-                        "@echo off\r\n" +
-                        "ping 127.0.0.1 -n 3 > nul\r\n" +
-                        "start \"\" \"" + tempExe + "\" --update\r\n" +
-                        "del \"%~f0\" > nul 2>&1\r\n";
-                    File.WriteAllText(updaterBat, batContent, Encoding.ASCII);
+                    // Release single-instance mutex before spawning updater so the relaunched Sanctum opens cleanly.
+                    ReleaseSingleInstanceMutexForRestart();
 
-                    Process.Start(new ProcessStartInfo {
-                        FileName = "cmd.exe",
-                        Arguments = "/c \"" + updaterBat + "\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WindowStyle = ProcessWindowStyle.Hidden
-                    });
+                    int currentPid = Process.GetCurrentProcess().Id;
+                    string extraArgs = "";
+                    string testForward = Environment.GetEnvironmentVariable("SANCTUM_UPDATE_FORWARD_ARGS");
+                    if (!string.IsNullOrWhiteSpace(testForward)) {
+                        extraArgs = " " + testForward.Trim();
+                    }
+
+                    // Launch the downloaded Sanctum.exe with CREATE_BREAKAWAY_FROM_JOB so it survives
+                    // DesktopHost's JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE when Environment.Exit(0) runs,
+                    // with WorkingDirectory = %TEMP% so %LOCALAPPDATA%\Programs\Sanctum is never locked.
+                    int updaterPid = LaunchDetachedBreakaway(
+                        tempExe,
+                        "--update --wait-pid " + currentPid + extraArgs,
+                        Path.GetTempPath());
+                    LogEvent("info", "update", "Launched detached updater PID=" + updaterPid + " exe=" + tempExe);
 
                     ThreadPool.QueueUserWorkItem((_) => {
-                        try { Thread.Sleep(250); } catch { }
+                        try { Thread.Sleep(200); } catch { }
+                        try { StopHttpServer(); } catch { }
+                        try {
+                            if (_mainTrayIcon != null) {
+                                _mainTrayIcon.Visible = false;
+                                _mainTrayIcon.Dispose();
+                            }
+                        } catch { }
                         try {
                             if (!IsDisposed && IsHandleCreated) {
                                 BeginInvoke((Action)(() => {
@@ -2491,7 +2506,7 @@ namespace Sanctum {
                                 }));
                             }
                         } catch { }
-                        try { Thread.Sleep(400); } catch { }
+                        try { Thread.Sleep(300); } catch { }
                         Environment.Exit(0);
                     });
                     return;
