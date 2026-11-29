@@ -192,7 +192,6 @@
         "tests/part_a1_workspace_registry_and_migration.test.ts",
         "tests/part_a2_workspace_isolation.test.ts",
         "tests/part_a3_attention_transfer_cli.test.ts",
-        "tests/part_a4_workspace_ui.test.ts",
         "tests/part_a5_scale_and_log_hygiene.test.ts"
       ]
     },

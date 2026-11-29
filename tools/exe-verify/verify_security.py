@@ -12,6 +12,7 @@ EXE_PATH = os.path.join(ROOT, "deploy", "installer", "build_payload", "Sanctum-D
 
 
 def test_loopback_bind():
+    os.makedirs(RESULTS_DIR, exist_ok=True)
     log_file = os.path.join(RESULTS_DIR, "sec_loopback.log")
     port = 1391
     proc = subprocess.Popen([EXE_PATH, "--headless", "--port", str(port)])

@@ -180,6 +180,22 @@ namespace Sanctum.Harness {
             if (pipelines.Count > 1) {
                 allReadOnlySafe = false;
             }
+            // Hard-block download-and-execute pipelines (e.g. curl ... | sh, irm ... | iex)
+            foreach (var pipe in pipelines) {
+                if (pipe.PipelineElements.Count >= 2) {
+                    bool sawDownloader = false;
+                    foreach (var pe in pipe.PipelineElements) {
+                        if (pe is CommandAst pc) {
+                            string rName = ResolveAlias(pc.GetCommandName() ?? "");
+                            if (rName == "invoke-webrequest" || rName == "invoke-restmethod" || rName == "curl" || rName == "wget") {
+                                sawDownloader = true;
+                            } else if (sawDownloader && (ShellWrapperCommands.Contains(rName) || HardDenyCommands.Contains(rName))) {
+                                return ("deny", $"Download-and-execute pipeline into '{rName}' is hard-blocked.");
+                            }
+                        }
+                    }
+                }
+            }
 
             foreach (var cmdAst in commands) {
                 // Call operator (& or .)
@@ -238,8 +254,8 @@ namespace Sanctum.Harness {
                     }
                     if (elem is CommandParameterAst cp) {
                         string pname = (cp.ParameterName ?? "").ToLowerInvariant();
-                        if (pname == "recurse" || pname == "r") hasRecurse = true;
-                        if (pname == "force" || pname == "fo") hasForce = true;
+                        if (pname == "recurse" || pname == "r" || pname == "rf" || pname == "fr") hasRecurse = true;
+                        if (pname == "force" || pname == "fo" || pname == "f" || pname == "rf" || pname == "fr") hasForce = true;
                         if (pname == "verb" && cp.Argument != null &&
                             string.Equals(cp.Argument.Extent?.Text?.Trim('"', '\''), "runas", StringComparison.OrdinalIgnoreCase)) {
                             hasRunAs = true;
