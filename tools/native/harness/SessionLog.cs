@@ -326,7 +326,8 @@ namespace Sanctum.Harness {
                     var summary = BuildSummary(id);
                     if (summary == null) continue;
                     if (!allWorkspaces && !string.IsNullOrWhiteSpace(workspaceId)) {
-                        if (!string.Equals(summary.WorkspaceId ?? "", workspaceId.Trim(), StringComparison.OrdinalIgnoreCase)) {
+                        if (!string.IsNullOrWhiteSpace(summary.WorkspaceId) &&
+                            !string.Equals(summary.WorkspaceId, workspaceId.Trim(), StringComparison.OrdinalIgnoreCase)) {
                             continue;
                         }
                     }
