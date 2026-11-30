@@ -58,6 +58,7 @@ function writeHarnessSessionJsonl(dataDir, sessionId, title, modelId, messages, 
   fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), lines.join("\n") + "\n", "utf8");
 }
 
+const HARNESS_VERSION = "v2";
 const ROOT = path.resolve(__dirname, "..", "..");
 const DEFAULT_EXE = path.join(ROOT, "deploy", "installer", "build_payload", "Sanctum-Desktop.exe");
 const WIN32_HELPER = path.join(__dirname, "win32_helper.ps1");
@@ -617,6 +618,8 @@ async function runJ2(page, cdp, proc, dataDir, outDir, runLabel, doTrace) {
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
+    const ta = document.querySelector("textarea");
+    if (ta) ta.focus();
   });
   if (doTrace) await startCdpTrace(cdp);
 
@@ -688,6 +691,8 @@ async function runJ3(page, cdp, proc, outDir, runLabel, doTrace) {
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
+    const ta = document.querySelector("textarea");
+    if (ta) ta.focus();
   });
   if (doTrace) await startCdpTrace(cdp);
 
@@ -749,6 +754,8 @@ async function runJ4(page, cdp, proc, outDir, runLabel, doTrace) {
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
+    const ta = document.querySelector("textarea");
+    if (ta) ta.focus();
   });
   if (doTrace) await startCdpTrace(cdp);
 
@@ -772,6 +779,11 @@ async function runJ4(page, cdp, proc, outDir, runLabel, doTrace) {
 
     await page.keyboard.press("Escape");
     await page.locator('[role="dialog"]').first().waitFor({ state: "hidden", timeout: 5000 });
+    await page.evaluate(() => {
+      if (document.activeElement === document.body || !document.activeElement) {
+        window.__perf.focusLosses++;
+      }
+    });
     await sleep(45);
 
     const pill = page.locator('button[title="Switch active model"]').first();
@@ -856,6 +868,8 @@ async function runJ5(page, cdp, dataDir, outDir, runLabel, doTrace, isLoopback) 
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
+    const ta = document.querySelector("textarea");
+    if (ta) ta.focus();
   });
   if (doTrace) await startCdpTrace(cdp);
 
@@ -892,8 +906,7 @@ async function runJ5(page, cdp, dataDir, outDir, runLabel, doTrace, isLoopback) 
     for (let fi = 1; fi <= 3; fi++) {
       const fileBtn = diffDialog.locator("aside button", { hasText: `module_${fi}.ts` }).first();
       await fileBtn.waitFor({ state: "visible", timeout: 5000 });
-      // Click right half of file button (x=180) because LeftSidebar z-40 overlaps left ~48px of DiffReviewModal on 1280px windows
-      await fileBtn.click({ position: { x: 180, y: 14 }, timeout: 5000 });
+      await fileBtn.click({ timeout: 5000 });
       await sleep(30);
     }
     const closeBtn = diffDialog.getByRole("button", { name: "Close diff review" });
@@ -1004,6 +1017,7 @@ async function main() {
       : [{ label: opts.tag, exe: opts.exePath }];
 
     const results = {
+      harnessVersion: HARNESS_VERSION,
       tag: opts.tag,
       timestamp: new Date().toISOString(),
       model: MODEL_ID,
