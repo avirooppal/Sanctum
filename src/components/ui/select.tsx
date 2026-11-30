@@ -108,9 +108,13 @@ export function SelectValue({ placeholder }: { placeholder?: string }) {
 export function SelectContent({
   className,
   children,
+  side = "bottom",
+  align = "left",
 }: {
   className?: string;
   children: React.ReactNode;
+  side?: "bottom" | "top";
+  align?: "left" | "right";
 }) {
   const ctx = React.useContext(SelectContext);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -136,7 +140,9 @@ export function SelectContent({
       onKeyDown={(e) => { if (e.key === "Escape") ctx?.setOpen(false); }}
       data-no-drag
       className={cn(
-        "absolute right-0 z-50 mt-1.5 max-h-60 min-w-full overflow-auto rounded-xl border border-white/[0.10] bg-popover/95 backdrop-blur-xl p-1 text-popover-foreground shadow-2xl animate-in fade-in-80",
+        "absolute z-[110] max-h-60 min-w-full overflow-auto rounded-xl border border-white/[0.10] bg-popover/95 backdrop-blur-xl p-1 text-popover-foreground shadow-2xl animate-in fade-in-80",
+        side === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5",
+        align === "right" ? "right-0" : "left-0",
         className
       )}
     >

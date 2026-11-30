@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Component, useState } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FileText, GitCompare, Copy, Check, AlertTriangle, Code2, Terminal, BookOpen } from "lucide-react";
 import {
   validateA2uiSurfaceClient,
@@ -182,20 +183,27 @@ const A2uiSurfaceBody: React.FC<{
       case "Select": {
         const opts = Array.isArray(p.options) ? p.options : [];
         return (
-          <label key={node.id} className="block space-y-1 text-xs">
+          <div key={node.id} className="block space-y-1 text-xs">
             <span className="text-muted-foreground">{String(p.label || "Select")}</span>
-            <select
+            <Select
               value={String(formValues[node.id] ?? p.value ?? "")}
-              onChange={(e) => setFormValues((prev) => ({ ...prev, [node.id]: e.target.value }))}
-              className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+              onValueChange={(v) => setFormValues((prev) => ({ ...prev, [node.id]: v }))}
             >
-              {opts.map((o: any, idx: number) => (
-                <option key={idx} value={String(o?.value ?? o)}>
-                  {String(o?.label ?? o)}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                aria-label={String(p.label || "Select")}
+                className="h-8 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+              >
+                <SelectValue placeholder="Select..." />
+              </SelectTrigger>
+              <SelectContent>
+                {opts.map((o: any, idx: number) => (
+                  <SelectItem key={idx} value={String(o?.value ?? o)}>
+                    {String(o?.label ?? o)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         );
       }
       case "Table": {

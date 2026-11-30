@@ -10,8 +10,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppStore } from "@/store/useAppStore";
-import { ChevronDown, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 interface AddProjectDialogProps {
   open: boolean;
@@ -64,19 +65,20 @@ export const AddProjectDialog: React.FC<AddProjectDialogProps> = ({
             <label className="text-xs font-medium text-foreground">
               Assistant
             </label>
-            <div className="relative">
-              <select
-                value={selectedAssistant}
-                onChange={(e) => setSelectedAssistant(e.target.value)}
-                className="w-full h-10 appearance-none rounded-xl border border-border bg-muted/40 px-3 text-sm text-foreground focus:outline-none focus:border-primary"
+            <Select value={selectedAssistant} onValueChange={setSelectedAssistant}>
+              <SelectTrigger
+                aria-label="Assistant"
+                className="h-10 rounded-xl border-border bg-muted/40 px-3 text-sm text-foreground focus:border-primary"
               >
-                <option value="default">Select an assistant (optional)</option>
-                <option value="general">General Assistant</option>
-                <option value="coding">Code Specialist</option>
-                <option value="research">Deep Researcher</option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-3 size-4 text-muted-foreground" />
-            </div>
+                <SelectValue placeholder="Select an assistant (optional)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">Select an assistant (optional)</SelectItem>
+                <SelectItem value="general">General Assistant</SelectItem>
+                <SelectItem value="coding">Code Specialist</SelectItem>
+                <SelectItem value="research">Deep Researcher</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <DialogFooter className="pt-4 flex items-center justify-end gap-2">

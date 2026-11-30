@@ -16,6 +16,7 @@ import { JAN_STYLE_DOWNLOAD_CATALOG, CuratedModel } from "@/lib/constants";
 import { ConsentModal } from "@/components/hub/ConsentModal";
 import { handleTitleBarMouseDown, handleTitleBarDoubleClick, handleTitleBarContextMenu } from "@/components/jan/WindowControls";
 import { cn } from "@/lib/utils";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 
 export const HubView: React.FC = () => {
@@ -127,14 +128,22 @@ export const HubView: React.FC = () => {
           </button>
 
           {/* Sort Selector */}
-          <select
+          <Select
             value={sortOption}
-            onChange={(e) => setSortOption(e.target.value as "newest" | "downloads")}
-            className="h-7 rounded-lg border border-border/70 bg-card px-2.5 text-xs text-foreground focus:outline-none"
+            onValueChange={(v) => setSortOption(v as "newest" | "downloads")}
+            className="w-auto min-w-[132px]"
           >
-            <option value="newest">Newest</option>
-            <option value="downloads">Most downloaded</option>
-          </select>
+            <SelectTrigger
+              aria-label="Sort models"
+              className="h-7 rounded-lg border border-border/70 bg-card px-2.5 text-xs text-foreground"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="right" className="min-w-[148px]">
+              <SelectItem value="newest">Newest</SelectItem>
+              <SelectItem value="downloads">Most downloaded</SelectItem>
+            </SelectContent>
+          </Select>
 
           {/* Downloaded Switch */}
           <div className="flex items-center gap-2">

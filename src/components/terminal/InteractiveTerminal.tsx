@@ -11,6 +11,7 @@ import {
   Minimize2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -450,16 +451,24 @@ export const InteractiveTerminal: React.FC<InteractiveTerminalProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <select
+          <Select
             value={shell}
-            onChange={(e) => handleShellChange(e.target.value as ShellKind)}
-            className="bg-card/60 border border-border/60 rounded px-1.5 py-0.5 text-[10px] text-foreground focus:outline-none"
-            title="Execution Shell"
+            onValueChange={(v) => handleShellChange(v as ShellKind)}
+            className="w-auto min-w-[96px]"
           >
-            <option value="powershell">PowerShell</option>
-            <option value="cmd">cmd.exe</option>
-            <option value="wsl">WSL (bash)</option>
-          </select>
+            <SelectTrigger
+              aria-label="Execution Shell"
+              title="Execution Shell"
+              className="h-6 bg-card/80 border border-border/60 rounded-lg px-2 py-0.5 text-[10px] text-foreground"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent side="top" align="right" className="min-w-[110px]">
+              <SelectItem value="powershell" className="text-[11px]">PowerShell</SelectItem>
+              <SelectItem value="cmd" className="text-[11px]">cmd.exe</SelectItem>
+              <SelectItem value="wsl" className="text-[11px]">WSL (bash)</SelectItem>
+            </SelectContent>
+          </Select>
 
           {isRunning && (
             <Button
