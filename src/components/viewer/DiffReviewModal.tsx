@@ -117,6 +117,18 @@ export const DiffReviewModal: React.FC = () => {
     }
   }, [activeDiffCheckpointId, loadCheckpointDiff]);
 
+  useEffect(() => {
+    if (!activeDiffCheckpointId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setActiveDiffCheckpointId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeDiffCheckpointId, setActiveDiffCheckpointId]);
+
   if (!activeDiffCheckpointId || !cp) return null;
 
   const activeFileDiff: FileDiffSummary | undefined = cp.fileDiffs?.[selectedFileIndex];
