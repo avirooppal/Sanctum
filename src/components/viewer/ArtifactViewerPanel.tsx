@@ -307,7 +307,7 @@ export const ArtifactViewerPanel: React.FC = () => {
   return (
     <section
       aria-label="Artifact and Workspace Viewer Panel"
-      style={{ width: `${viewerWidth}px` }}
+      style={{ width: `${viewerWidth}px`, maxWidth: "min(52vw, calc(100% - 340px))" }}
       className="relative flex flex-col shrink-0 h-full border-l border-border/80 bg-card/95 select-none z-20"
     >
       {/* Left Resize Splitter */}
