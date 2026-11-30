@@ -160,6 +160,10 @@ function seedIsolatedDataDir(dataDir) {
 }
 
 async function launchSanctum(exePath, dataDir) {
+  try {
+    execFileSync("taskkill", ["/IM", "Sanctum-Desktop.exe", "/T", "/F"], { stdio: "ignore" });
+  } catch {}
+  await sleep(300);
   seedIsolatedDataDir(dataDir);
   const env = {
     ...process.env,
