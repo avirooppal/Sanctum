@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   ArrowUp,
   ChevronRight,
@@ -77,8 +77,8 @@ const MessageRow: React.FC<{
   modelName?: string;
   onStop?: () => void;
   onRetry?: () => void;
-  onDelete?: () => void;
-  onBookmark?: () => void;
+  onDelete?: (messageId: string) => void;
+  onBookmark?: (messageId: string) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiffReview?: (checkpointId?: string) => void;
 }> = React.memo(({ msg, modelName, onStop, onRetry, onDelete, onBookmark, onOpenFile, onOpenDiffReview }) => {
@@ -155,7 +155,7 @@ const MessageRow: React.FC<{
           {onDelete && (
             <button
               type="button"
-              onClick={onDelete}
+              onClick={() => onDelete(msg.id)}
               className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-card/60 transition-colors"
               title="Delete message"
             >
@@ -442,7 +442,7 @@ const MessageRow: React.FC<{
               <button
                 type="button"
                 onClick={() => {
-                  onBookmark?.();
+                  onBookmark?.(msg.id);
                   toast.success(bookmarked ? "Removed bookmark" : "Response bookmarked");
                 }}
                 className={cn(
@@ -458,7 +458,7 @@ const MessageRow: React.FC<{
               {onDelete && (
                 <button
                   type="button"
-                  onClick={onDelete}
+                  onClick={() => onDelete(msg.id)}
                   className="p-1 rounded-md hover:bg-destructive/15 hover:text-destructive transition-colors"
                   title="Delete message"
                   aria-label="Delete message"
@@ -610,6 +610,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -618,26 +619,73 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
   const speechRecognitionRef = useRef<any>(null);
 
   const session = chatSessions.find((s) => s.id === activeSessionId) || chatSessions[0];
+  const sessionId = session?.id;
   const model = models.find((m) => m.id === (activeModelId || session?.modelId)) || models[0];
   const messages = session?.messages ?? [];
   const isStreaming = Boolean(activeTrackersBySession?.[activeSessionId]);
 
-  // Estimate context window usage %
-  const totalSessionChars = messages.reduce((acc, m) => acc + (m.content?.length || 0), 0) + prompt.length;
+  // Estimate context window usage % (memoize O(N) message scan so typing in composer is O(1))
+  const messagesChars = useMemo(
+    () => messages.reduce((acc, m) => acc + (m.content?.length || 0), 0),
+    [messages]
+  );
+  const totalSessionChars = messagesChars + prompt.length;
   const estTokens = Math.max(1, Math.round(totalSessionChars / 4));
   const maxContext = model?.config?.contextSize || 8192;
   const contextPercent = Math.min(100, Math.max(1, Math.round((estTokens / maxContext) * 100)));
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  const { hiddenCount, visibleMessages } = useMemo(() => {
+    const filtered = bookmarksOnly ? messages.filter((m) => m.bookmarked) : messages;
+    const hidden = Math.max(0, filtered.length - visibleLimit);
+    return {
+      hiddenCount: hidden,
+      visibleMessages: hidden > 0 ? filtered.slice(hidden) : filtered,
+    };
+  }, [messages, bookmarksOnly, visibleLimit]);
 
-  // Auto-grow composer (Jan-style generous comfortable height)
+  const handleDeleteMessage = useCallback(
+    (messageId: string) => {
+      if (sessionId) deleteChatMessage(sessionId, messageId);
+    },
+    [deleteChatMessage, sessionId]
+  );
+  const handleBookmarkMessage = useCallback(
+    (messageId: string) => {
+      if (sessionId) toggleMessageBookmark(sessionId, messageId);
+    },
+    [toggleMessageBookmark, sessionId]
+  );
+  const handleOpenFile = useCallback(
+    (p: string) => openFileTab(p),
+    [openFileTab]
+  );
+  const handleOpenDiffReview = useCallback(
+    (cpId?: string) => setActiveDiffCheckpointId(cpId || "latest"),
+    [setActiveDiffCheckpointId]
+  );
+
+  useEffect(() => {
+    const sc = scrollContainerRef.current;
+    if (sc) {
+      const distFromBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+      if (distFromBottom > 180) return;
+    }
+    endRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth" });
+  }, [messages, isStreaming]);
+
+  // Auto-grow composer without forced reflow on single-line keystrokes
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 56), 220)}px`;
+    if (!prompt.includes("\n") && prompt.length < 72) {
+      if (el.style.height !== "56px") el.style.height = "56px";
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      el.style.height = "auto";
+      el.style.height = `${Math.min(Math.max(el.scrollHeight, 56), 220)}px`;
+    });
+    return () => cancelAnimationFrame(raf);
   }, [prompt]);
 
   useEffect(() => {
@@ -1206,8 +1254,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
 
         {/* Messages + Centered-to-Bottom Composer Flow (Jan full-width max-w-3xl) */}
         <div
+          ref={scrollContainerRef}
           className={cn(
-            "transition-all duration-300",
+            "transition-opacity duration-150",
             isEmptyChat
               ? "flex-1 flex flex-col justify-end pb-3"
               : "flex-1 overflow-y-auto"
@@ -1245,40 +1294,35 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
                   </p>
                 </div>
               </div>
-            ) : (() => {
-              const filtered = messages.filter(m => !bookmarksOnly || m.bookmarked);
-              const hiddenCount = Math.max(0, filtered.length - visibleLimit);
-              const visibleMessages = hiddenCount > 0 ? filtered.slice(hiddenCount) : filtered;
-              return (
-                <>
-                  {hiddenCount > 0 && (
-                    <div className="flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => setVisibleLimit((v) => v + 80)}
-                        className="rounded-full border border-border/70 bg-muted/40 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        Show earlier messages ({hiddenCount} hidden)
-                      </button>
-                    </div>
-                  )}
-                  {visibleMessages.map((m) => (
-                    <div id={`msg-${m.id}`} key={m.id}>
-                      <MessageRow
-                        msg={m}
-                        modelName={m.modelId || model?.name}
-                        onStop={stopInference}
-                        onRetry={!isStreaming && m.id === messages.at(-1)?.id ? regenerateLastMessage : undefined}
-                        onDelete={!isStreaming && session ? () => deleteChatMessage(session.id, m.id) : undefined}
-                        onBookmark={session ? () => toggleMessageBookmark(session.id, m.id) : undefined}
-                        onOpenFile={(p) => openFileTab(p)}
-                        onOpenDiffReview={(cpId) => setActiveDiffCheckpointId(cpId || "latest")}
-                      />
-                    </div>
-                  ))}
-                </>
-              );
-            })()}
+            ) : (
+              <>
+                {hiddenCount > 0 && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((v) => v + 80)}
+                      className="rounded-full border border-border/70 bg-muted/40 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Show earlier messages ({hiddenCount} hidden)
+                    </button>
+                  </div>
+                )}
+                {visibleMessages.map((m) => (
+                  <div id={`msg-${m.id}`} key={m.id}>
+                    <MessageRow
+                      msg={m}
+                      modelName={m.modelId || model?.name}
+                      onStop={stopInference}
+                      onRetry={!isStreaming && m.id === messages.at(-1)?.id ? regenerateLastMessage : undefined}
+                      onDelete={!isStreaming && sessionId ? handleDeleteMessage : undefined}
+                      onBookmark={sessionId ? handleBookmarkMessage : undefined}
+                      onOpenFile={handleOpenFile}
+                      onOpenDiffReview={handleOpenDiffReview}
+                    />
+                  </div>
+                ))}
+              </>
+            )}
             {bookmarksOnly && !messages.some(m => m.bookmarked) && <p className="text-sm text-muted-foreground py-6">No bookmarked responses in this chat. Save a response using its bookmark button.</p>}
             <div ref={endRef} />
           </div>
@@ -1287,7 +1331,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
         {/* Composer (Jan-style wide max-w-3xl tactile card; centered when empty, bottom when active) */}
         <div
           className={cn(
-            "w-full px-4 sm:px-8 transition-all duration-300",
+            "w-full px-4 sm:px-8 transition-opacity duration-150",
             isEmptyChat ? "flex-1 flex flex-col items-center justify-start pt-3 pb-12" : "shrink-0 pt-2",
             !isEmptyChat && (isTerminalOpen ? "pb-3" : "pb-5")
           )}
