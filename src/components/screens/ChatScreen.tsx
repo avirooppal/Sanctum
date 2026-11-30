@@ -1156,7 +1156,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
         hasWallpaper ? "bg-transparent" : "bg-background"
       )}
     >
-      <section className="relative flex flex-col flex-1 min-w-0 min-h-0">
+      <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
+      <section className="relative flex flex-col flex-1 min-w-[260px] min-h-0 overflow-hidden">
         {/* Left-Edge Hover Reveal Zone (opens collapsed sidebar automatically on hover) */}
         {isExplorerCollapsed && (
           <div
@@ -1795,6 +1796,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({ onNavigate, onOpenMcpSet
           onClose={() => setSplitSessionId(null)}
         />
       )}
+      </div>
       <ArtifactViewerPanel />
       <DiffReviewModal />
       <ToolApprovalModal />

@@ -404,7 +404,7 @@ export const SplitChatPane: React.FC<SplitChatPaneProps> = ({
         setContextMenu({ x: e.clientX, y: e.clientY });
       }}
       className={cn(
-        "relative hidden md:flex flex-col min-w-[300px] max-w-[70%] h-full overflow-hidden shrink-0 border-l border-border/50",
+        "relative hidden md:flex flex-col min-w-[240px] max-w-[65%] h-full overflow-hidden shrink-0 border-l border-border/50",
         hasWallpaper ? "bg-transparent" : "bg-background"
       )}
     >
