@@ -243,6 +243,7 @@ namespace Sanctum {
         private const int WM_NCHITTEST = 0x0084;
         private const int WM_NCLBUTTONUP = 0x00A2;
         private const int WM_SYSCOMMAND = 0x0112;
+        private const int WM_DPICHANGED = 0x02E0;
 
         private const int WS_CAPTION = 0x00C00000;
         private const int WS_THICKFRAME = 0x00040000;
@@ -1215,6 +1216,16 @@ namespace Sanctum {
                     _suppressWinFormsRestoreDepth--;
                 }
                 return;
+            } else if (m.Msg == WM_DPICHANGED) {
+                base.WndProc(ref m);
+                if (_feedPane != null && _wvCore != null) {
+                    try {
+                        this.BeginInvoke((Action)(() => {
+                            try { _wvCore?.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('sanctum:dpi-changed'))"); } catch { }
+                        }));
+                    } catch { }
+                }
+                return;
             }
 
             base.WndProc(ref m);
@@ -1922,9 +1933,9 @@ namespace Sanctum {
                                 int x, y, w, h;
                                 if (winW > 10 && winH > 10 && this.ClientSize.Width > 10 && this.ClientSize.Height > 10) {
                                     x = (int)Math.Round((cssX / winW) * this.ClientSize.Width);
-                                    y = (int)Math.Ceiling((cssY / winH) * this.ClientSize.Height) + 1;
+                                    y = (int)Math.Round((cssY / winH) * this.ClientSize.Height);
                                     w = (int)Math.Round((cssW / winW) * this.ClientSize.Width);
-                                    h = Math.Max(0, (int)Math.Floor((cssH / winH) * this.ClientSize.Height) - 1);
+                                    h = Math.Max(0, (int)Math.Round((cssH / winH) * this.ClientSize.Height));
                                 } else {
                                     x = (int)Math.Round(cssX);
                                     y = (int)Math.Round(cssY);

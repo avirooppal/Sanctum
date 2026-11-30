@@ -141,10 +141,12 @@ export const FeedPaneTab: React.FC = () => {
     const ro = new ResizeObserver(syncBounds);
     ro.observe(el);
     window.addEventListener("resize", syncBounds);
+    window.addEventListener("sanctum:dpi-changed", syncBounds);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("resize", syncBounds);
+      window.removeEventListener("sanctum:dpi-changed", syncBounds);
     };
   }, [status?.enabled, status?.effectiveEnabled, attention?.state]);
 
