@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Code2,
   FolderGit2,
@@ -440,12 +441,17 @@ export const WorkspaceHeaderActions: React.FC<{
         </div>
       </div>
 
-      {/* Quick-Open Workspace File Modal (Ctrl+P) */}
-      {quickOpenVisible && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-20 backdrop-blur-xs"
-          onClick={() => setQuickOpenVisible(false)}
-        >
+      {/* Quick-Open Workspace File Modal (Ctrl+P) — portaled to body above LeftSidebar z-40 */}
+      {quickOpenVisible &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick open workspace file"
+            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/60 pt-20 backdrop-blur-xs"
+            onClick={() => setQuickOpenVisible(false)}
+          >
           <div
             className="w-full max-w-md rounded-2xl border border-border/80 bg-popover p-3 shadow-2xl space-y-2"
             onClick={(e) => e.stopPropagation()}
@@ -498,7 +504,8 @@ export const WorkspaceHeaderActions: React.FC<{
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   RotateCcw,
@@ -211,12 +212,12 @@ export const DiffReviewModal: React.FC = () => {
     }
   };
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Review file changes and hunks"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
     >
       <div className="flex flex-col w-full max-w-4xl h-[80vh] rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
         {/* Header */}
@@ -386,4 +387,6 @@ export const DiffReviewModal: React.FC = () => {
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };
