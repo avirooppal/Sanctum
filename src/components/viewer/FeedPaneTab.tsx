@@ -120,46 +120,67 @@ export const FeedPaneTab: React.FC = () => {
     }
   }, [status?.effectiveEnabled, status?.activePreset?.startUrl, attention?.state, airspaceOccluded, status?.enabled]);
 
-  // Report DPI-scaled slot rectangle via ResizeObserver & window resize
+  // Report DPI-scaled slot rectangle via ResizeObserver & window resize (rAF-coalesced & deduped)
   useEffect(() => {
     const el = slotRef.current;
     if (!el) return;
-    const syncBounds = () => {
+    let rafId = 0;
+    let lastKey = "";
+    const flushBounds = () => {
+      rafId = 0;
       const rect = el.getBoundingClientRect();
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const key = `${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.width)}:${Math.round(rect.height)}:${winW}:${winH}`;
+      if (key === lastKey) return;
+      lastKey = key;
       postFeedControl({
         action: "bounds",
         x: rect.left,
         y: rect.top,
         width: rect.width,
         height: rect.height,
-        winWidth: window.innerWidth,
-        winHeight: window.innerHeight,
+        winWidth: winW,
+        winHeight: winH,
       });
     };
-    syncBounds();
-    const raf = requestAnimationFrame(syncBounds);
-    const ro = new ResizeObserver(syncBounds);
+    const scheduleSync = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(flushBounds);
+    };
+    flushBounds();
+    const ro = new ResizeObserver(scheduleSync);
     ro.observe(el);
-    window.addEventListener("resize", syncBounds);
-    window.addEventListener("sanctum:dpi-changed", syncBounds);
+    window.addEventListener("resize", scheduleSync);
+    window.addEventListener("sanctum:dpi-changed", flushBounds);
     return () => {
-      cancelAnimationFrame(raf);
+      if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
-      window.removeEventListener("resize", syncBounds);
-      window.removeEventListener("sanctum:dpi-changed", syncBounds);
+      window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("sanctum:dpi-changed", flushBounds);
     };
   }, [status?.enabled, status?.effectiveEnabled, attention?.state]);
 
-  // Airspace handling: hide native feed HWND whenever any modal/dialog/popover opens
+  // Airspace handling: hide native feed HWND whenever any modal/dialog/popover opens (microtask-coalesced & deduped)
   useEffect(() => {
+    let lastOccluded: boolean | null = null;
+    let scheduled = false;
     const checkOverlays = () => {
+      scheduled = false;
       const hasOverlay = Boolean(
         document.querySelector('[role="dialog"], [data-radix-popper-content-wrapper]')
       );
+      if (hasOverlay === lastOccluded) return;
+      lastOccluded = hasOverlay;
       setAirspaceOccluded(hasOverlay);
       postFeedControl({ action: "airspace", occluded: hasOverlay });
     };
-    const mo = new MutationObserver(checkOverlays);
+    const scheduleCheck = () => {
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(checkOverlays);
+    };
+    const mo = new MutationObserver(scheduleCheck);
     mo.observe(document.body, { childList: true, subtree: true });
     checkOverlays();
     return () => mo.disconnect();

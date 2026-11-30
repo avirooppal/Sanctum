@@ -111,14 +111,18 @@ namespace Sanctum {
         }
 
         public void SetSlotBounds(Rectangle clientRect) {
+            if (_slotBounds == clientRect) return;
             _slotBounds = clientRect;
             if (_webView != null && !_webView.IsDisposed) {
-                _webView.Bounds = clientRect;
+                if (_webView.Bounds != clientRect) {
+                    _webView.Bounds = clientRect;
+                }
                 UpdateControlVisibility();
             }
         }
 
         public void SetAirspaceOccluded(bool occluded) {
+            if (_airspaceOccluded == occluded) return;
             _airspaceOccluded = occluded;
             UpdateControlVisibility();
         }
@@ -180,10 +184,15 @@ namespace Sanctum {
             if (_webView == null || _webView.IsDisposed) return;
             bool shouldShow = _isOpen && _service.IsEffectiveEnabled && !_airspaceOccluded && !_pausedByAttention &&
                               _slotBounds.Width > 20 && _slotBounds.Height > 20;
-            _webView.Visible = shouldShow;
-            if (shouldShow) {
+            bool wasVisible = _webView.Visible;
+            if (shouldShow && _webView.Bounds != _slotBounds) {
                 _webView.Bounds = _slotBounds;
-                _webView.BringToFront();
+            }
+            if (wasVisible != shouldShow) {
+                _webView.Visible = shouldShow;
+                if (shouldShow) {
+                    _webView.BringToFront();
+                }
             }
         }
 
