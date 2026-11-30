@@ -128,7 +128,7 @@ export const createRagSlice: StateCreator<any, [], [], RagSlice> = (set, get) =>
       name: file.name,
       sizeBytes: file.size,
       type: file.type,
-      status: "indexing",
+      status: "processing",
       chunkCount: 0,
       indexedAt: "Indexing...",
       chunks: [],
