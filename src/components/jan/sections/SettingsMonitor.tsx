@@ -75,7 +75,7 @@ export function SettingsMonitor() {
             System Monitor
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            Real-time hardware telemetry measured on this Windows PC. Unavailable sensors are never estimated.
+            Real-time hardware diagnostics measured on this Windows PC. Unavailable sensors are never estimated.
           </p>
         </div>
 
@@ -111,10 +111,10 @@ export function SettingsMonitor() {
         </div>
       )}
 
-      {/* Telemetry Metrics Grid */}
+      {/* Live Metrics Grid */}
       <section className="space-y-4">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Live Resource Telemetry
+          Live Resource Metrics
         </h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {[

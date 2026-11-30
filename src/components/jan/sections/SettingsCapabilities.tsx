@@ -610,7 +610,7 @@ export const SettingsCapabilities: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Allows the AI workspace and user to browse the internet, extract DOM content, and interact with pages in an isolated profile with telemetry hard-disabled (<code className="font-mono">ANONYMIZED_TELEMETRY=false</code>).
+                Allows the AI workspace and user to browse the internet, extract DOM content, and interact with pages in an isolated profile with analytics and background reporting hard-disabled.
               </p>
             </div>
             <Button
@@ -717,7 +717,7 @@ export const SettingsCapabilities: React.FC = () => {
                 Isolated Session Profile
               </span>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-emerald-400 text-[11px]">Dedicated · Zero Telemetry</span>
+                <span className="font-mono text-emerald-400 text-[11px]">Dedicated · Zero Tracking</span>
                 <button
                   type="button"
                   disabled={busy}
