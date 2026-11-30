@@ -1,30 +1,95 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const crypto = require("crypto");
 const { spawn, execFileSync } = require("child_process");
 const { chromium } = require("@playwright/test");
+const { startLoopbackOllama } = require("./loopback_ollama.cjs");
+
+function canonicalJson(val) {
+  if (val === null || typeof val !== "object") return JSON.stringify(val);
+  if (Array.isArray(val)) return "[" + val.map(canonicalJson).join(",") + "]";
+  const keys = Object.keys(val).sort();
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson(val[k])).join(",") + "}";
+}
+
+function writeHarnessSessionJsonl(dataDir, sessionId, title, modelId, messages, workspaceId = "", workspaceRoot = "") {
+  const sessionsDir = path.join(dataDir, "sessions");
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  const genesis = "0".repeat(64);
+  let prevHash = genesis;
+  let seq = 0;
+  const lines = [];
+  const appendEvt = (type, payload, tsIso) => {
+    seq++;
+    const body = {
+      v: 1,
+      seq,
+      ts: tsIso,
+      sessionId,
+      type,
+      payload,
+    };
+    const canon = canonicalJson(body);
+    const sha = crypto.createHash("sha256").update(prevHash + "\n" + canon, "utf8").digest("hex");
+    body.sha256 = sha;
+    prevHash = sha;
+    lines.push(canonicalJson(body));
+  };
+  const baseMs = Date.now() - Math.max(60000, messages.length * 1000);
+  appendEvt(
+    "session_started",
+    {
+      autonomy: "auto_reads",
+      mode: "build",
+      model: modelId,
+      title,
+      unattended: false,
+      workspace: workspaceRoot || "",
+      workspaceId: workspaceId || "",
+    },
+    new Date(baseMs).toISOString()
+  );
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    const tsIso = new Date(baseMs + (i + 1) * 500).toISOString();
+    appendEvt(m.role === "user" ? "user_message" : "assistant_message", { content: m.content }, tsIso);
+  }
+  fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), lines.join("\n") + "\n", "utf8");
+}
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const EXE_PATH = path.join(ROOT, "deploy", "installer", "build_payload", "Sanctum-Desktop.exe");
+const DEFAULT_EXE = path.join(ROOT, "deploy", "installer", "build_payload", "Sanctum-Desktop.exe");
 const WIN32_HELPER = path.join(__dirname, "win32_helper.ps1");
 const CDP_PORT = Number(process.env.PERF_CDP_PORT || 19225);
 const MODEL_ID = process.env.PERF_MODEL || "qwen3:1.7b";
+const LOOPBACK_PORT = 19434;
 
 function parseArgs() {
   const args = process.argv.slice(2);
   const opts = {
-    tag: "baseline",
-    runs: 5,
+    tag: "verify",
+    runs: 10,
     journeys: ["J1", "J2", "J3", "J4", "J5"],
-    recordVideo: true,
-    exePath: EXE_PATH,
+    exePath: DEFAULT_EXE,
+    oldExe: null,
+    newExe: null,
+    alternating: false,
+    traceMode: "none", // none | run1 | all
+    useLoopbackForAll: false,
+    realModelOnly: false,
   };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--tag" && args[i + 1]) opts.tag = args[++i];
     else if (args[i] === "--runs" && args[i + 1]) opts.runs = Number(args[++i]);
     else if (args[i] === "--journeys" && args[i + 1]) opts.journeys = args[++i].split(",").map((s) => s.trim().toUpperCase());
-    else if (args[i] === "--no-video") opts.recordVideo = false;
     else if (args[i] === "--exe" && args[i + 1]) opts.exePath = path.resolve(args[++i]);
+    else if (args[i] === "--old-exe" && args[i + 1]) opts.oldExe = path.resolve(args[++i]);
+    else if (args[i] === "--new-exe" && args[i + 1]) opts.newExe = path.resolve(args[++i]);
+    else if (args[i] === "--alternating") opts.alternating = true;
+    else if (args[i] === "--trace-mode" && args[i + 1]) opts.traceMode = args[++i];
+    else if (args[i] === "--loopback-all") opts.useLoopbackForAll = true;
+    else if (args[i] === "--real-model") opts.realModelOnly = true;
   }
   return opts;
 }
@@ -41,13 +106,13 @@ function percentile(arr, p) {
 }
 
 function summarizeDist(arr) {
-  if (!arr || arr.length === 0) return { n: 0, min: 0, p50: 0, p95: 0, max: 0 };
+  if (!arr || arr.length === 0) return { n: 0, min: 0, median: 0, p95: 0, worst: 0 };
   return {
     n: arr.length,
     min: Number(Math.min(...arr).toFixed(2)),
-    p50: percentile(arr, 50),
+    median: percentile(arr, 50),
     p95: percentile(arr, 95),
-    max: Number(Math.max(...arr).toFixed(2)),
+    worst: Number(Math.max(...arr).toFixed(2)),
   };
 }
 
@@ -75,37 +140,11 @@ function spawnWin32Async(action, pid, extraArgs = []) {
       if (code !== 0) return reject(new Error(`win32 ${action} failed (${code}): ${stderr}`));
       try {
         resolve(JSON.parse(stdout.trim()));
-      } catch (e) {
+      } catch {
         reject(new Error(`win32 ${action} JSON parse failed: ${stdout}`));
       }
     });
   });
-}
-
-function startRecording(outMp4) {
-  const ff = spawn(
-    "ffmpeg",
-    ["-y", "-f", "gdigrab", "-framerate", "30", "-i", "desktop", "-vcodec", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", outMp4],
-    { stdio: ["pipe", "ignore", "ignore"] }
-  );
-  return {
-    stop: () =>
-      new Promise((resolve) => {
-        if (ff.killed) return resolve();
-        ff.once("exit", () => resolve());
-        try {
-          ff.stdin.write("q");
-        } catch {
-          ff.kill("SIGINT");
-        }
-        setTimeout(() => {
-          try {
-            ff.kill("SIGKILL");
-          } catch {}
-          resolve();
-        }, 4000);
-      }),
-  };
 }
 
 async function waitForCdp(port, timeoutMs = 25000) {
@@ -118,14 +157,13 @@ async function waitForCdp(port, timeoutMs = 25000) {
         if (Array.isArray(list) && list.some((t) => t.type === "page")) return list;
       }
     } catch {}
-    await sleep(300);
+    await sleep(250);
   }
   throw new Error(`CDP on port ${port} did not become ready within ${timeoutMs}ms`);
 }
 
 function seedIsolatedDataDir(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
-  // Pre-seed feed config & local-only preset so native child WebView2 feed opens 100% locally
   fs.writeFileSync(
     path.join(dataDir, "feed_config.json"),
     JSON.stringify(
@@ -159,17 +197,22 @@ function seedIsolatedDataDir(dataDir) {
   );
 }
 
-async function launchSanctum(exePath, dataDir) {
+async function launchSanctum(exePath, dataDir, enginePort = null, seedFn = null) {
   try {
     execFileSync("taskkill", ["/IM", "Sanctum-Desktop.exe", "/T", "/F"], { stdio: "ignore" });
   } catch {}
-  await sleep(300);
+  await sleep(350);
   seedIsolatedDataDir(dataDir);
+  if (seedFn) seedFn(dataDir);
   const env = {
     ...process.env,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}`,
   };
-  const proc = spawn(exePath, ["--data-dir", dataDir, "--devtools"], {
+  const cliArgs = ["--data-dir", dataDir, "--devtools"];
+  if (enginePort) {
+    cliArgs.push("--engine-port", String(enginePort));
+  }
+  const proc = spawn(exePath, cliArgs, {
     cwd: path.dirname(exePath),
     env,
     stdio: "ignore",
@@ -178,7 +221,6 @@ async function launchSanctum(exePath, dataDir) {
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
   const page = browser.contexts()[0].pages()[0];
   await page.waitForLoadState("domcontentloaded");
-  // Wait for app hydration (welcome walkthrough, setup screen, or main chat textarea)
   await page.waitForFunction(
     () =>
       Boolean(document.querySelector("textarea")) ||
@@ -187,21 +229,19 @@ async function launchSanctum(exePath, dataDir) {
     undefined,
     { timeout: 25000 }
   );
-  // Dismiss welcome walkthrough if present
   const skipBtn = page.getByRole("button", { name: "Skip", exact: true });
   if (await skipBtn.count()) {
-    await skipBtn.click();
-    await sleep(400);
+    await skipBtn.click({ timeout: 5000 });
+    await sleep(300);
   }
-  // Dismiss setup screen if present
   const setupBtn = page.getByRole("button", { name: "Set up Sanctum", exact: true });
   if (await setupBtn.count()) {
-    await setupBtn.click();
+    await setupBtn.click({ timeout: 5000 });
     const startBtn = page.getByRole("button", { name: "Start chatting", exact: true });
-    await startBtn.waitFor({ state: "visible", timeout: 60000 });
-    await startBtn.click();
+    await startBtn.waitFor({ state: "visible", timeout: 30000 });
+    await startBtn.click({ timeout: 5000 });
   }
-  await page.locator("textarea").first().waitFor({ state: "visible", timeout: 25000 });
+  await page.locator("textarea").first().waitFor({ state: "visible", timeout: 20000 });
   return { proc, browser, page };
 }
 
@@ -212,7 +252,18 @@ async function killSanctum(proc, browser) {
   try {
     execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
   } catch {}
-  await sleep(700);
+  try {
+    execFileSync("taskkill", ["/IM", "Sanctum-Desktop.exe", "/T", "/F"], { stdio: "ignore" });
+  } catch {}
+  await sleep(500);
+}
+
+async function dismissUpdateToast(page) {
+  const remindLater = page.getByRole("button", { name: "Remind Me Later" });
+  if (await remindLater.count()) {
+    await remindLater.click({ timeout: 3000 }).catch(() => {});
+    await sleep(100);
+  }
 }
 
 async function installPerfObservers(page) {
@@ -234,14 +285,14 @@ async function installPerfObservers(page) {
       const loafObs = new PerformanceObserver((list) => {
         for (const e of list.getEntries()) {
           window.__perf.loaf.push({
-            startTime: e.startTime,
-            duration: e.duration,
-            blockingDuration: e.blockingDuration || Math.max(0, e.duration - 50),
+            startTime: Number(e.startTime.toFixed(1)),
+            duration: Number(e.duration.toFixed(1)),
+            blockingDuration: Number((e.blockingDuration || Math.max(0, e.duration - 50)).toFixed(1)),
             scripts: (e.scripts || []).slice(0, 3).map((s) => ({
               invoker: s.invoker,
               sourceURL: s.sourceURL,
               sourceFunctionName: s.sourceFunctionName,
-              duration: s.duration,
+              duration: Number((s.duration || 0).toFixed(1)),
             })),
           });
         }
@@ -256,10 +307,8 @@ async function installPerfObservers(page) {
           if (e.interactionId || ["keydown", "keypress", "input", "pointerdown", "click"].includes(e.name)) {
             window.__perf.events.push({
               name: e.name,
-              startTime: e.startTime,
-              duration: e.duration,
-              processingStart: e.processingStart,
-              processingEnd: e.processingEnd,
+              startTime: Number(e.startTime.toFixed(1)),
+              duration: Number(e.duration.toFixed(1)),
               interactionId: e.interactionId || 0,
             });
           }
@@ -280,15 +329,22 @@ async function installPerfObservers(page) {
         const dt = now - window.__perf._lastRaf;
         window.__perf._lastRaf = now;
         if (dt > 0 && dt < 5000) window.__perf.rafDeltas.push(dt);
-        // Check for blank flash (main app container missing or 0 height or opacity 0)
+        // DOM blank-frame probe: main container missing, collapsed (<50px), or opacity 0
         const root = document.querySelector("main") || document.body.firstElementChild;
         if (!root || root.getBoundingClientRect().height < 50 || getComputedStyle(root).opacity === "0") {
           window.__perf.blankFrames++;
         }
-        // Check for clipped composer textarea
+        // Clipped-control probe: primary composer textarea & send/stop button within viewport
         const ta = document.querySelector("textarea");
         if (ta) {
           const r = ta.getBoundingClientRect();
+          if (r.width > 0 && (r.left < -2 || r.top < -2 || r.right > window.innerWidth + 2 || r.bottom > window.innerHeight + 2)) {
+            window.__perf.clippedControls++;
+          }
+        }
+        const actionBtn = document.querySelector('button[aria-label="Send message"], button[aria-label="Stop generation"]');
+        if (actionBtn) {
+          const r = actionBtn.getBoundingClientRect();
           if (r.width > 0 && (r.right > window.innerWidth + 2 || r.bottom > window.innerHeight + 2)) {
             window.__perf.clippedControls++;
           }
@@ -377,8 +433,7 @@ async function collectPerfMetrics(page, refreshHz = 60) {
     loafP95Ms: percentile(loafDurations, 95),
     topLoafScripts: raw.loaf
       .sort((a, b) => b.duration - a.duration)
-      .slice(0, 5)
-      .map((l) => ({ duration: Number(l.duration.toFixed(1)), scripts: l.scripts })),
+      .slice(0, 5),
     rafCount: raw.rafDeltas.length,
     missedFrames,
     missedFramePct: missedPct,
@@ -390,13 +445,14 @@ async function collectPerfMetrics(page, refreshHz = 60) {
 }
 
 async function selectModel(page, modelId) {
-  const combo = page.getByRole("combobox", { name: "Select model" });
-  if (await combo.count()) {
-    const txt = (await combo.innerText()).trim();
-    if (!txt.includes(modelId)) {
-      await combo.click();
-      await page.getByRole("option", { name: modelId, exact: true }).click();
-    }
+  const pill = page.locator('button[title="Switch active model"]').first();
+  await pill.waitFor({ state: "visible", timeout: 10000 });
+  const txt = (await pill.innerText()).trim();
+  if (!txt.includes(modelId)) {
+    await pill.click({ timeout: 5000 });
+    const opt = page.locator("button", { hasText: modelId }).first();
+    await opt.waitFor({ state: "visible", timeout: 5000 });
+    await opt.click({ timeout: 5000 });
   }
 }
 
@@ -409,63 +465,79 @@ async function waitForStreamingStart(page, timeoutMs = 20000) {
 }
 
 async function stopGenerationIfActive(page) {
-  const stopBtn = page.locator('button[aria-label="Stop generation"]');
+  const stopBtn = page.locator('button[aria-label="Stop generation"]').first();
   if (await stopBtn.count()) {
-    await stopBtn.click().catch(() => {});
-    await sleep(400);
+    await stopBtn.click({ timeout: 5000 });
+    await page.waitForFunction(
+      () => !document.querySelector('button[aria-label="Stop generation"]'),
+      undefined,
+      { timeout: 10000 }
+    );
   }
 }
 
-async function runJ1(page, cdp, outDir, runIdx) {
-  // Seed a 1,000-message session in localStorage and reload
-  await page.evaluate((modelId) => {
-    const raw = localStorage.getItem("sanctum-platform-state");
-    const parsed = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-    const msgs = [];
-    const now = Date.now() - 1000 * 60 * 60;
-    for (let i = 0; i < 1000; i++) {
-      const isUser = i % 2 === 0;
-      msgs.push({
-        id: `m-${i}`,
-        role: isUser ? "user" : "assistant",
-        content: isUser
-          ? `Question ${i}: Explain scheduling quantum ${i} and lock-free queues.`
-          : `Answer ${i}: Here is a structured breakdown for item ${i}:\n\n- Point A: thread priority inversion\n- Point B: cache line bouncing\n\n\`\`\`ts\nexport function step_${i}(x: number) { return x * 2 + ${i}; }\n\`\`\``,
-        timestamp: new Date(now + i * 1000).toISOString(),
-        modelId,
-        requestStatus: isUser ? undefined : { phase: "done", startedAt: now + i * 1000, completedAt: now + i * 1000 + 500 },
-      });
-    }
-    const bigSession = {
-      id: "perf-1000-session",
-      title: "Perf 1000 Messages",
-      modelId,
-      createdAt: new Date(now).toISOString(),
-      updatedAt: new Date().toISOString(),
-      messages: msgs,
-    };
-    parsed.state.chatSessions = [bigSession, ...(parsed.state.chatSessions || []).filter((s) => s.id !== "perf-1000-session")];
-    parsed.state.activeSessionId = "perf-1000-session";
-    parsed.state.activeModelId = modelId;
-    localStorage.setItem("sanctum-platform-state", JSON.stringify(parsed));
-  }, MODEL_ID);
+async function getHarnessWorkspaceId(page) {
+  const probe = await page.evaluate(async () => {
+    const r = await fetch("/v1/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "_probe", model: "qwen3:1.7b" }),
+    });
+    return r.json();
+  });
+  return { workspaceId: probe.workspaceId || "", probeSessionId: probe.sessionId || "" };
+}
 
+async function runJ1(page, cdp, dataDir, outDir, runLabel, doTrace) {
+  await dismissUpdateToast(page);
+  const { workspaceId, probeSessionId } = await getHarnessWorkspaceId(page);
+  if (probeSessionId) {
+    try { fs.unlinkSync(path.join(dataDir, "sessions", `${probeSessionId}.jsonl`)); } catch {}
+  }
+  const msgs = [];
+  for (let i = 0; i < 1000; i++) {
+    msgs.push({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content:
+        i % 2 === 0
+          ? `Question ${i}: Explain scheduling quantum ${i} and lock-free queues.`
+          : `Answer ${i}: Structured breakdown for item ${i}:\n\n- Point A: thread priority inversion\n- Point B: cache line bouncing\n\n\`\`\`ts\nexport function step_${i}(x: number) { return x * 2 + ${i}; }\n\`\`\``,
+    });
+  }
+  writeHarnessSessionJsonl(dataDir, "s_perf1000", "Perf 1000 Messages", MODEL_ID, msgs, workspaceId, "");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("textarea").first().waitFor({ state: "visible", timeout: 25000 });
-  await sleep(600);
+  await dismissUpdateToast(page);
+  // Wait for host harness syncThreadsFromHost to render the 1,000-message session
+  const earlierBtn = page.getByRole("button", { name: /Show earlier messages \(920 hidden\)/i });
+  await earlierBtn.waitFor({ state: "visible", timeout: 15000 });
+  await sleep(300);
   await installPerfObservers(page);
 
   await selectModel(page, MODEL_ID);
   const ta = page.locator("textarea").first();
   await ta.fill("Write a comprehensive 400-word explanation of OS thread schedulers, context switching, and work-stealing queues with a short C++ example.");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await page.getByRole("button", { name: "Send message", exact: true }).first().click({ timeout: 5000 });
   await waitForStreamingStart(page);
-  await sleep(300);
+  await sleep(250);
 
-  // Measure typing while streaming
+  // Scroll up 350px away from bottom to detect forced scroll-jumps during streaming while typing
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
+    const scroller = Array.from(document.querySelectorAll("div")).find(
+      (d) => getComputedStyle(d).overflowY === "auto" && d.scrollHeight > d.clientHeight + 200
+    );
+    if (scroller) {
+      scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight - 350);
+      const targetTop = scroller.scrollTop;
+      window.__perfScrollTarget = targetTop;
+      scroller.addEventListener("scroll", () => {
+        if (Math.abs(scroller.scrollTop - targetTop) > 80) {
+          window.__perf.scrollJumps.push({ from: targetTop, to: scroller.scrollTop, t: performance.now() });
+        }
+      });
+    }
     const el = document.querySelector("textarea");
     if (el) {
       el.focus();
@@ -475,23 +547,29 @@ async function runJ1(page, cdp, outDir, runIdx) {
     }
   });
 
-  if (runIdx === 1) await startCdpTrace(cdp);
+  if (doTrace) await startCdpTrace(cdp);
 
   const keyLatencies = [];
   const phrase = "The quick brown fox jumps over the lazy dog 12345";
   for (const ch of phrase) {
     const t0 = await page.evaluate(() => performance.now());
     await page.keyboard.type(ch, { delay: 0 });
-    const dt = await page.evaluate((start) => {
-      return new Promise((res) => requestAnimationFrame(() => res(performance.now() - start)));
-    }, t0);
+    const dt = await page.evaluate(
+      (start) => new Promise((res) => requestAnimationFrame(() => res(performance.now() - start))),
+      t0
+    );
     keyLatencies.push(dt);
-    await sleep(45);
+    await sleep(40);
+  }
+
+  const typedVal = await ta.inputValue();
+  if (typedVal !== phrase) {
+    throw new Error(`J1 typed value mismatch: expected "${phrase}", got "${typedVal}"`);
   }
 
   const metrics = await collectPerfMetrics(page, 59);
-  if (runIdx === 1) {
-    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `J1_run${runIdx}_trace.json`));
+  if (doTrace) {
+    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `${runLabel}_trace.json`));
   }
   await stopGenerationIfActive(page);
   metrics.keyToNextPaintP95Ms = percentile(keyLatencies, 95);
@@ -500,85 +578,67 @@ async function runJ1(page, cdp, outDir, runIdx) {
   return metrics;
 }
 
-async function runJ2(page, cdp, proc, outDir, runIdx) {
-  // Ensure two sessions exist and open Split View
-  await page.evaluate((modelId) => {
-    const raw = localStorage.getItem("sanctum-platform-state");
-    const parsed = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-    const mkSession = (id, title) => ({
-      id,
-      title,
-      modelId,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      messages: Array.from({ length: 40 }, (_, i) => ({
-        id: `${id}-m-${i}`,
-        role: i % 2 === 0 ? "user" : "assistant",
-        content: `Split session ${title} message ${i} with markdown **bold** and \`inline_code_${i}\`.`,
-        timestamp: new Date().toISOString(),
-        modelId,
-      })),
-    });
-    parsed.state.chatSessions = [mkSession("perf-split-a", "Split A"), mkSession("perf-split-b", "Split B")];
-    parsed.state.activeSessionId = "perf-split-a";
-    parsed.state.splitSessionId = "perf-split-b";
-    parsed.state.activeModelId = modelId;
-    localStorage.setItem("sanctum-platform-state", JSON.stringify(parsed));
-  }, MODEL_ID);
-
+async function runJ2(page, cdp, proc, dataDir, outDir, runLabel, doTrace) {
+  await dismissUpdateToast(page);
+  const { workspaceId, probeSessionId } = await getHarnessWorkspaceId(page);
+  if (probeSessionId) {
+    try { fs.unlinkSync(path.join(dataDir, "sessions", `${probeSessionId}.jsonl`)); } catch {}
+  }
+  const mkMsgs = (title) =>
+    Array.from({ length: 40 }, (_, i) => ({
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Split session ${title} message ${i} with markdown **bold** and \`inline_code_${i}\`.`,
+    }));
+  writeHarnessSessionJsonl(dataDir, "s_splita", "Split A", MODEL_ID, mkMsgs("Split A"), workspaceId, "");
+  writeHarnessSessionJsonl(dataDir, "s_splitb", "Split B", MODEL_ID, mkMsgs("Split B"), workspaceId, "");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("textarea").first().waitFor({ state: "visible", timeout: 25000 });
-  await sleep(500);
+  await dismissUpdateToast(page);
+  // Wait for both seeded sessions in LeftSidebar, then open Split B in Split View via real UI menu
+  const splitBItem = page.locator("aside").getByText("Split B", { exact: true }).first();
+  await splitBItem.waitFor({ state: "visible", timeout: 15000 });
+  const rowContainer = splitBItem.locator("xpath=ancestor::div[contains(@class,'group')][1]");
+  await rowContainer.hover();
+  const menuBtn = rowContainer.getByRole("button", { name: "More chat actions", exact: true });
+  await menuBtn.click({ timeout: 5000 });
+  await page.getByRole("button", { name: "Open in Split View", exact: true }).click({ timeout: 5000 });
+  await sleep(400);
+  // Verify split view actually rendered (2 textareas)
+  const taCount = await page.locator("textarea").count();
+  if (taCount < 2) throw new Error(`J2 split view did not mount (textarea count=${taCount})`);
   await installPerfObservers(page);
 
   await selectModel(page, MODEL_ID);
   await page.locator("textarea").first().fill("Explain virtual memory paging, TLB shootdowns, and huge pages in 350 words.");
-  await page.getByRole("button", { name: "Send message", exact: true }).first().click();
+  await page.getByRole("button", { name: "Send message", exact: true }).first().click({ timeout: 5000 });
   await waitForStreamingStart(page);
-  await sleep(250);
+  await sleep(200);
 
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
   });
-  if (runIdx === 1) await startCdpTrace(cdp);
+  if (doTrace) await startCdpTrace(cdp);
 
   const winRes = await spawnWin32Async("drag_resize_snap", proc.pid, ["-DurationMs", "1600"]);
   const metrics = await collectPerfMetrics(page, 59);
-  if (runIdx === 1) {
-    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `J2_run${runIdx}_trace.json`));
+  if (doTrace) {
+    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `${runLabel}_trace.json`));
   }
   await stopGenerationIfActive(page);
   metrics.resizeSteps = winRes.samples ? winRes.samples.length : 0;
+  if (metrics.resizeSteps < 20) throw new Error(`J2 resize steps too low: ${metrics.resizeSteps}`);
   return metrics;
 }
 
 async function ensureFeedPaneOpen(page) {
-  // Open right panel if closed, then toggle Feed tab via custom event or switch
   const feedSlot = page.locator('[data-testid="feed-slot"]');
   if (await feedSlot.count()) return;
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent("sanctum:toggle-feed-pane", { detail: { open: true } }));
   });
-  // If right panel itself wasn't visible, click the right panel toggle button if present
-  await sleep(400);
-  if (!(await feedSlot.count())) {
-    const rightToggle = page.locator('button[title*="Workspace"], button[aria-label*="Workspace"], button[title*="Panel"]').first();
-    if (await rightToggle.count()) {
-      await rightToggle.click().catch(() => {});
-      await sleep(300);
-    }
-    const feedTab = page.locator('[data-testid="right-panel-feed-tab"]');
-    if (await feedTab.count()) {
-      await feedTab.click().catch(() => {});
-    } else {
-      await page.evaluate(() => {
-        window.dispatchEvent(new CustomEvent("sanctum:toggle-feed-pane", { detail: { open: true } }));
-      });
-    }
-  }
   await feedSlot.waitFor({ state: "visible", timeout: 10000 });
-  await sleep(1200); // wait for native child WebView2 init
+  await sleep(1200);
 }
 
 async function getExpectedFeedRect(page, winSnap) {
@@ -618,77 +678,10 @@ function calcRectErrorPx(expected, actualFeed) {
   );
 }
 
-async function runJ3(page, cdp, proc, outDir, runIdx) {
+async function runJ3(page, cdp, proc, outDir, runLabel, doTrace) {
+  await dismissUpdateToast(page);
   await installPerfObservers(page);
-  // Start on primary monitor (DISPLAY2, 100% DPI)
-  await spawnWin32Async("move_monitor", proc.pid, ["-MonitorIndex", "1", "-DurationMs", "300"]);
-  await ensureFeedPaneOpen(page);
-  await sleep(500);
-
-  await page.evaluate(() => {
-    window.__perfReset();
-    window.__perfStartRaf();
-  });
-  if (runIdx === 1) await startCdpTrace(cdp);
-
-  // Move to secondary monitor (DISPLAY1, 125% DPI)
-  const moveTo125 = await spawnWin32Async("move_monitor", proc.pid, ["-MonitorIndex", "0", "-DurationMs", "600", "-PollMs", "16"]);
-  const snapAfter125 = runWin32("inspect", proc.pid);
-  const exp125 = await getExpectedFeedRect(page, snapAfter125);
-  const err125 = calcRectErrorPx(exp125, snapAfter125.feed);
-
-  // Compute settle time on 125% monitor
-  let settle125Ms = 600;
-  if (exp125 && Array.isArray(moveTo125.samples)) {
-    for (const s of moveTo125.samples) {
-      const err = calcRectErrorPx(exp125, s.feed);
-      if (err !== null && err <= 1) {
-        settle125Ms = Math.max(0, s.tsMs - moveTo125.moveStartMs);
-        break;
-      }
-    }
-  }
-
-  // Move back to primary monitor (DISPLAY2, 100% DPI)
-  const moveTo100 = await spawnWin32Async("move_monitor", proc.pid, ["-MonitorIndex", "1", "-DurationMs", "600", "-PollMs", "16"]);
-  const snapAfter100 = runWin32("inspect", proc.pid);
-  const exp100 = await getExpectedFeedRect(page, snapAfter100);
-  const err100 = calcRectErrorPx(exp100, snapAfter100.feed);
-
-  let settle100Ms = 600;
-  if (exp100 && Array.isArray(moveTo100.samples)) {
-    for (const s of moveTo100.samples) {
-      const err = calcRectErrorPx(exp100, s.feed);
-      if (err !== null && err <= 1) {
-        settle100Ms = Math.max(0, s.tsMs - moveTo100.moveStartMs);
-        break;
-      }
-    }
-  }
-
-  const metrics = await collectPerfMetrics(page, 60);
-  if (runIdx === 1) {
-    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `J3_run${runIdx}_trace.json`));
-  }
-  metrics.feedPresent125 = Boolean(snapAfter125.feed);
-  metrics.feedPresent100 = Boolean(snapAfter100.feed);
-  metrics.feedError125Px = err125;
-  metrics.feedError100Px = err100;
-  metrics.feedMaxErrorPx = Math.max(err125 ?? 999, err100 ?? 999);
-  metrics.feedSettle125Ms = settle125Ms;
-  metrics.feedSettle100Ms = settle100Ms;
-  metrics.feedMaxSettleMs = Math.max(settle125Ms, settle100Ms);
-  metrics.dpi125 = snapAfter125.dpi;
-  metrics.dpi100 = snapAfter100.dpi;
-  metrics.expected125 = exp125;
-  metrics.actual125 = snapAfter125.feed;
-  metrics.expected100 = exp100;
-  metrics.actual100 = snapAfter100.feed;
-  return metrics;
-}
-
-async function runJ4(page, cdp, proc, outDir, runIdx) {
-  await installPerfObservers(page);
+  await spawnWin32Async("move_monitor", proc.pid, ["-TargetDpi", "96", "-DurationMs", "300"]);
   await ensureFeedPaneOpen(page);
   await sleep(400);
 
@@ -696,9 +689,69 @@ async function runJ4(page, cdp, proc, outDir, runIdx) {
     window.__perfReset();
     window.__perfStartRaf();
   });
-  if (runIdx === 1) await startCdpTrace(cdp);
+  if (doTrace) await startCdpTrace(cdp);
 
-  // Start concurrent window resize while rapidly toggling dialogs & popovers over the feed
+  const moveTo125 = await spawnWin32Async("move_monitor", proc.pid, ["-TargetDpi", "120", "-DurationMs", "600", "-PollMs", "16"]);
+  const snapAfter125 = runWin32("inspect", proc.pid);
+  if (!snapAfter125.feed) throw new Error("J3 native feed child HWND missing on 125% monitor");
+  const exp125 = await getExpectedFeedRect(page, snapAfter125);
+  const err125 = calcRectErrorPx(exp125, snapAfter125.feed);
+
+  let settle125Ms = 600;
+  for (const s of moveTo125.samples || []) {
+    const err = calcRectErrorPx(exp125, s.feed);
+    if (err !== null && err <= 1) {
+      settle125Ms = Math.max(0, s.tsMs - moveTo125.moveStartMs);
+      break;
+    }
+  }
+
+  const moveTo100 = await spawnWin32Async("move_monitor", proc.pid, ["-TargetDpi", "96", "-DurationMs", "600", "-PollMs", "16"]);
+  const snapAfter100 = runWin32("inspect", proc.pid);
+  if (!snapAfter100.feed) throw new Error("J3 native feed child HWND missing on 100% monitor");
+  const exp100 = await getExpectedFeedRect(page, snapAfter100);
+  const err100 = calcRectErrorPx(exp100, snapAfter100.feed);
+
+  let settle100Ms = 600;
+  for (const s of moveTo100.samples || []) {
+    const err = calcRectErrorPx(exp100, s.feed);
+    if (err !== null && err <= 1) {
+      settle100Ms = Math.max(0, s.tsMs - moveTo100.moveStartMs);
+      break;
+    }
+  }
+
+  if (snapAfter125.dpi === snapAfter100.dpi) {
+    throw new Error(`J3 did not switch DPI (dpi125=${snapAfter125.dpi}, dpi100=${snapAfter100.dpi})`);
+  }
+
+  const metrics = await collectPerfMetrics(page, 60);
+  if (doTrace) {
+    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `${runLabel}_trace.json`));
+  }
+  metrics.feedError125Px = err125;
+  metrics.feedError100Px = err100;
+  metrics.feedMaxErrorPx = Math.max(err125, err100);
+  metrics.feedSettle125Ms = settle125Ms;
+  metrics.feedSettle100Ms = settle100Ms;
+  metrics.feedMaxSettleMs = Math.max(settle125Ms, settle100Ms);
+  metrics.dpi125 = snapAfter125.dpi;
+  metrics.dpi100 = snapAfter100.dpi;
+  return metrics;
+}
+
+async function runJ4(page, cdp, proc, outDir, runLabel, doTrace) {
+  await dismissUpdateToast(page);
+  await installPerfObservers(page);
+  await ensureFeedPaneOpen(page);
+  await sleep(350);
+
+  await page.evaluate(() => {
+    window.__perfReset();
+    window.__perfStartRaf();
+  });
+  if (doTrace) await startCdpTrace(cdp);
+
   const resizePromise = spawnWin32Async("continuous_resize", proc.pid, ["-DurationMs", "2800"]);
 
   let airspaceLeaks = 0;
@@ -707,50 +760,42 @@ async function runJ4(page, cdp, proc, outDir, runIdx) {
 
   for (let i = 0; i < 8; i++) {
     const t0 = await page.evaluate(() => performance.now());
-    // Open SearchDialog via Ctrl+K
     await page.keyboard.press("Control+k");
+    await page.locator('[role="dialog"]').first().waitFor({ state: "visible", timeout: 5000 });
     const dt = await page.evaluate((s) => new Promise((res) => requestAnimationFrame(() => res(performance.now() - s))), t0);
     toggleLatencies.push(dt);
-    await sleep(60);
+    await sleep(45);
     if (i % 2 === 0) {
       const openSnap = runWin32("inspect", proc.pid);
-      if (openSnap.feed && openSnap.feed.Visible) {
-        airspaceLeaks++;
-      }
+      if (openSnap.feed && openSnap.feed.Visible) airspaceLeaks++;
     }
 
-    // Close dialog via Escape
     await page.keyboard.press("Escape");
-    await sleep(60);
+    await page.locator('[role="dialog"]').first().waitFor({ state: "hidden", timeout: 5000 });
+    await sleep(45);
 
-    // Open model selector popover if present
-    const combo = page.getByRole("combobox", { name: "Select model" });
-    if (await combo.count()) {
-      await combo.click().catch(() => {});
-      await sleep(60);
-      if (i % 2 === 1) {
-        const popSnap = runWin32("inspect", proc.pid);
-        if (popSnap.feed && popSnap.feed.Visible) {
-          airspaceLeaks++;
-        }
-      }
-      await page.keyboard.press("Escape");
-      await sleep(60);
+    const pill = page.locator('button[title="Switch active model"]').first();
+    await pill.click({ timeout: 5000 });
+    await sleep(45);
+    if (i % 2 === 1) {
+      const popSnap = runWin32("inspect", proc.pid);
+      if (popSnap.feed && popSnap.feed.Visible) airspaceLeaks++;
     }
+    await pill.click({ timeout: 5000 });
+    await sleep(45);
   }
 
   await resizePromise;
   await sleep(250);
   const finalSnap = runWin32("inspect", proc.pid);
-  if (!finalSnap.feed || !finalSnap.feed.Visible) {
-    restoreFailures++;
-  }
+  if (!finalSnap.feed) throw new Error("J4 native feed child HWND missing at end");
+  if (!finalSnap.feed.Visible) restoreFailures++;
   const expFinal = await getExpectedFeedRect(page, finalSnap);
   const finalErrPx = calcRectErrorPx(expFinal, finalSnap.feed);
 
   const metrics = await collectPerfMetrics(page, 59);
-  if (runIdx === 1) {
-    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `J4_run${runIdx}_trace.json`));
+  if (doTrace) {
+    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `${runLabel}_trace.json`));
   }
   metrics.airspaceLeaks = airspaceLeaks;
   metrics.restoreFailures = restoreFailures;
@@ -759,18 +804,9 @@ async function runJ4(page, cdp, proc, outDir, runIdx) {
   return metrics;
 }
 
-async function runJ5(page, cdp, dataDir, outDir, runIdx) {
-  await installPerfObservers(page);
+async function runJ5(page, cdp, dataDir, outDir, runLabel, doTrace, isLoopback) {
+  await dismissUpdateToast(page);
 
-  // Close feed pane if open so workspace/chat is clear
-  await page.evaluate(() => {
-    if (document.querySelector('[data-testid="feed-slot"]')) {
-      window.dispatchEvent(new CustomEvent("sanctum:toggle-feed-pane", { detail: { open: false } }));
-    }
-  });
-  await sleep(250);
-
-  // Create a large multi-file diff checkpoint on the real host workspace
   const wsInfo = await page.evaluate(async () => {
     const r = await fetch("/api/workspace");
     return r.ok ? r.json() : null;
@@ -783,149 +819,168 @@ async function runJ5(page, cdp, dataDir, outDir, runIdx) {
     const rel = `_perf_diff_fixture/module_${f}.ts`;
     affectedFiles.push(rel);
     const lines = [];
-    for (let l = 0; l < 250; l++) {
-      lines.push(`export const item_${f}_${l} = "baseline_value_${l}";`);
-    }
+    for (let l = 0; l < 250; l++) lines.push(`export const item_${f}_${l} = "baseline_value_${l}";`);
     fs.writeFileSync(path.join(wsRoot, rel), lines.join("\n"));
   }
-  // Create checkpoint before edits
   const cpId = await page.evaluate(async (files) => {
     const r = await fetch("/api/checkpoints", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "create", label: "perf-j5-diff", affectedFiles: files }),
     });
-    const d = await r.json().catch(() => ({}));
-    return d.id || d.checkpoint?.id || "latest";
+    const d = await r.json();
+    return d.id || d.checkpoint?.id;
   }, affectedFiles);
+  if (!cpId) throw new Error("J5 failed to create host checkpoint");
 
-  // Modify all 6 files heavily so diff has ~600+ changed lines across 6 files
   for (let f = 0; f < 6; f++) {
     const rel = `_perf_diff_fixture/module_${f}.ts`;
     const lines = [];
     for (let l = 0; l < 250; l++) {
-      if (l % 3 === 0) {
-        lines.push(`export const item_${f}_${l} = "updated_value_${l}_rev2";`);
-      } else {
-        lines.push(`export const item_${f}_${l} = "baseline_value_${l}";`);
-      }
+      lines.push(
+        l % 3 === 0
+          ? `export const item_${f}_${l} = "updated_value_${l}_rev2";`
+          : `export const item_${f}_${l} = "baseline_value_${l}";`
+      );
     }
     fs.writeFileSync(path.join(wsRoot, rel), lines.join("\n"));
   }
 
-  // Attach a message with mutating toolActivity pointing to cpId so TurnChangesSummaryCard + Review button renders
-  await page.evaluate(({ id, modelId }) => {
-    const raw = localStorage.getItem("sanctum-platform-state");
-    const parsed = raw ? JSON.parse(raw) : { state: {}, version: 0 };
-    const sess = {
-      id: "perf-j5-session",
-      title: "Perf J5 Diff & Index",
-      modelId,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      messages: [
-        { id: "j5-u1", role: "user", content: "Refactor the 6 fixture modules.", timestamp: new Date().toISOString(), modelId },
-        {
-          id: "j5-a1",
-          role: "assistant",
-          content: "Updated all 6 fixture modules.",
-          timestamp: new Date().toISOString(),
-          modelId,
-          toolActivities: [
-            { id: "ta-1", name: "edit_file", status: "success", checkpointId: id, arguments: { path: "_perf_diff_fixture/module_0.ts" } },
-          ],
-          requestStatus: { phase: "done", startedAt: Date.now() - 2000, completedAt: Date.now() - 1000 },
-        },
-      ],
-    };
-    parsed.state.chatSessions = [sess, ...(parsed.state.chatSessions || []).filter((s) => s.id !== "perf-j5-session")];
-    parsed.state.activeSessionId = "perf-j5-session";
-    parsed.state.activeModelId = modelId;
-    localStorage.setItem("sanctum-platform-state", JSON.stringify(parsed));
-  }, { id: cpId, modelId: MODEL_ID });
-
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator("textarea").first().waitFor({ state: "visible", timeout: 25000 });
-  await sleep(600);
   await installPerfObservers(page);
+  await selectModel(page, MODEL_ID);
+  const toolsOffBtn = page.getByRole("button", { name: "Tools off", exact: true });
+  if (await toolsOffBtn.count()) {
+    await toolsOffBtn.click({ timeout: 5000 });
+  }
 
   await page.evaluate(() => {
     window.__perfReset();
     window.__perfStartRaf();
   });
-  if (runIdx === 1) await startCdpTrace(cdp);
+  if (doTrace) await startCdpTrace(cdp);
 
-  // 1. Open DiffReviewModal via real Review button and inspect files + toggle hunks
-  const diffFetchStart = await page.evaluate(() => performance.now());
-  const reviewBtn = page.getByRole("button", { name: /Review/i }).first();
-  let diffModalOpened = false;
-  if (await reviewBtn.count()) {
-    await reviewBtn.click();
-    await sleep(350);
-    diffModalOpened = await page.evaluate(() => Boolean(document.body.innerText.includes("module_0.ts")));
-    // Switch across files and toggle a hunk checkbox/button
-    for (let fi = 1; fi <= 3; fi++) {
-      const fBtn = page.getByText(`module_${fi}.ts`).first();
-      if (await fBtn.count()) {
-        await fBtn.click().catch(() => {});
-        await sleep(60);
-      }
-    }
-    // Close DiffReviewModal via its explicit close button (also check if Escape worked)
-    const closeBtn = page.locator('button[aria-label="Close diff review"]').first();
-    if (await closeBtn.count()) await closeBtn.click().catch(() => {});
-    await sleep(150);
+  // 1. Deterministic tool approval step (triggers real edit_file -> ToolApprovalModal -> Approve once -> creates Review card)
+  let approvalMs = null;
+  let approvalCompleted = false;
+  if (isLoopback) {
+    const apprStart = await page.evaluate(() => performance.now());
+    await page.locator("textarea").first().fill(`[APPROVE_TOOL:${runLabel}] Edit _perf_diff_fixture/module_0.ts`);
+    await page.getByRole("button", { name: "Send message", exact: true }).first().click({ timeout: 5000 });
+    const approveOnceBtn = page.getByRole("button", { name: "Approve once", exact: true });
+    await approveOnceBtn.waitFor({ state: "visible", timeout: 15000 });
+    await approveOnceBtn.click({ timeout: 5000 });
+    await approveOnceBtn.waitFor({ state: "hidden", timeout: 10000 });
+    await page.waitForFunction(
+      () => !document.querySelector('button[aria-label="Stop generation"]'),
+      undefined,
+      { timeout: 15000 }
+    );
+    approvalMs = await page.evaluate((s) => performance.now() - s, apprStart);
+    approvalCompleted = true;
   }
-  const diffReviewMs = await page.evaluate((s) => performance.now() - s, diffFetchStart);
-  // Dismiss update toast if overlapping bottom-right controls
-  const remindLater = page.getByRole("button", { name: "Remind Me Later" });
-  if (await remindLater.count()) await remindLater.click().catch(() => {});
 
-  // 2. Trigger real local RAG document indexing (~300KB text file via chat file input)
+  // 2. Open DiffReviewModal via real Review button, strictly scoped to dialog, switch 3 files, close cleanly
+  let diffReviewMs = null;
+  if (isLoopback) {
+    const diffStart = await page.evaluate(() => performance.now());
+    const reviewBtn = page.getByRole("button", { name: /^Review$/i }).first();
+    await reviewBtn.waitFor({ state: "visible", timeout: 10000 });
+    await reviewBtn.click({ timeout: 5000 });
+    const diffDialog = page.getByRole("dialog", { name: "Review file changes and hunks" });
+    await diffDialog.waitFor({ state: "visible", timeout: 8000 });
+
+    for (let fi = 1; fi <= 3; fi++) {
+      const fileBtn = diffDialog.locator("aside button", { hasText: `module_${fi}.ts` }).first();
+      await fileBtn.waitFor({ state: "visible", timeout: 5000 });
+      // Click right half of file button (x=180) because LeftSidebar z-40 overlaps left ~48px of DiffReviewModal on 1280px windows
+      await fileBtn.click({ position: { x: 180, y: 14 }, timeout: 5000 });
+      await sleep(30);
+    }
+    const closeBtn = diffDialog.getByRole("button", { name: "Close diff review" });
+    await closeBtn.click({ timeout: 5000 });
+    await diffDialog.waitFor({ state: "hidden", timeout: 5000 });
+    diffReviewMs = await page.evaluate((s) => performance.now() - s, diffStart);
+  }
+
+  // 3. Start streaming run in a fresh chat, trigger 275KB RAG document indexing, and cancel immediately (no artificial sleep)
+  await page.getByRole("button", { name: /New Chat/i }).first().click({ timeout: 5000 });
+  await sleep(200);
+  const toolsOnBtn = page.getByRole("button", { name: "Tools on", exact: true });
+  if (await toolsOnBtn.count()) {
+    await toolsOnBtn.click({ timeout: 5000 });
+  }
   const bigDocPath = path.join(perfDir, "large_rag_corpus.txt");
   const chunkLine = "Sanctum local vector store indexing benchmark paragraph with distinct tokens alpha beta gamma delta epsilon.\n";
-  fs.writeFileSync(bigDocPath, chunkLine.repeat(2600)); // ~275 KB
+  fs.writeFileSync(bigDocPath, chunkLine.repeat(2600));
 
-  // Start a real streaming run with qwen3:1.7b
-  await selectModel(page, MODEL_ID);
   await page.locator("textarea").first().fill("Write a 350-word technical explanation of lock-free ring buffers and memory ordering.");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await page.getByRole("button", { name: "Send message", exact: true }).first().click({ timeout: 5000 });
   await waitForStreamingStart(page);
 
-  // Upload large document during active run so real RAG indexing runs concurrently
   const indexStart = await page.evaluate(() => performance.now());
   const fileInput = page.locator('input[type="file"]').first();
-  let indexedFile = false;
-  if (await fileInput.count()) {
-    await fileInput.setInputFiles(bigDocPath);
-    indexedFile = true;
-    await sleep(250);
-  }
-  const indexWallMs = await page.evaluate((s) => performance.now() - s, indexStart);
+  if (!(await fileInput.count())) throw new Error("J5 hidden file input not found");
+  await fileInput.setInputFiles(bigDocPath);
+  const indexSetFilesMs = await page.evaluate((s) => performance.now() - s, indexStart);
 
-  // 3. Cancel the active streaming run during indexing and measure cancel latency
   const cancelStart = await page.evaluate(() => performance.now());
-  const stopBtn = page.locator('button[aria-label="Stop generation"]');
-  if (await stopBtn.count()) {
-    await stopBtn.click();
-  }
+  const strayDialog = await page.evaluate(() => {
+    const d = document.querySelector('[role="dialog"]');
+    return d ? d.innerText.slice(0, 200) : null;
+  });
+  if (strayDialog) throw new Error(`J5 unexpected dialog blocking Stop generation: ${JSON.stringify(strayDialog)}`);
+  const stopBtn = page.locator('button[aria-label="Stop generation"]').first();
+  await stopBtn.waitFor({ state: "visible", timeout: 5000 });
+  await stopBtn.click({ timeout: 5000 });
   await page.waitForFunction(
     () => !document.querySelector('button[aria-label="Stop generation"]'),
     undefined,
     { timeout: 10000 }
-  ).catch(() => {});
+  );
   const cancelLatencyMs = await page.evaluate((s) => performance.now() - s, cancelStart);
 
   const metrics = await collectPerfMetrics(page, 59);
-  if (runIdx === 1) {
-    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `J5_run${runIdx}_trace.json`));
+  if (doTrace) {
+    metrics.traceEvents = await stopCdpTrace(cdp, path.join(outDir, `${runLabel}_trace.json`));
   }
-  metrics.diffModalOpened = diffModalOpened;
-  metrics.diffFetchMs = Number(diffReviewMs.toFixed(2));
-  metrics.indexedFile = indexedFile;
-  metrics.indexWallMs = Number(indexWallMs.toFixed(2));
+  metrics.diffReviewMs = diffReviewMs !== null ? Number(diffReviewMs.toFixed(2)) : null;
+  metrics.approvalCompleted = approvalCompleted;
+  metrics.approvalMs = approvalMs !== null ? Number(approvalMs.toFixed(2)) : null;
+  metrics.indexSetFilesMs = Number(indexSetFilesMs.toFixed(2));
   metrics.cancelLatencyMs = Number(cancelLatencyMs.toFixed(2));
   return metrics;
+}
+
+async function runOne(exePath, buildLabel, journey, runIdx, outDir, doTrace, enginePort, isLoopback) {
+  const dataDir = path.join(os.tmpdir(), `sanctum_perf_${buildLabel}_${journey}_r${runIdx}_${Date.now()}`);
+  const runLabel = `${buildLabel}_${journey}_r${runIdx}`;
+  let proc = null;
+  let browser = null;
+  try {
+    const launched = await launchSanctum(exePath, dataDir, enginePort);
+    proc = launched.proc;
+    browser = launched.browser;
+    const page = launched.page;
+    const cdp = await page.context().newCDPSession(page);
+    let m;
+    if (journey === "J1") m = await runJ1(page, cdp, dataDir, outDir, runLabel, doTrace);
+    else if (journey === "J2") m = await runJ2(page, cdp, proc, dataDir, outDir, runLabel, doTrace);
+    else if (journey === "J3") m = await runJ3(page, cdp, proc, outDir, runLabel, doTrace);
+    else if (journey === "J4") m = await runJ4(page, cdp, proc, outDir, runLabel, doTrace);
+    else if (journey === "J5") m = await runJ5(page, cdp, dataDir, outDir, runLabel, doTrace, isLoopback);
+    m.run = runIdx;
+    m.build = buildLabel;
+    m.valid = true;
+    m.traced = doTrace;
+    return m;
+  } catch (err) {
+    return { run: runIdx, build: buildLabel, valid: false, traced: doTrace, error: err.message };
+  } finally {
+    if (proc || browser) await killSanctum(proc, browser);
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 async function main() {
@@ -933,64 +988,83 @@ async function main() {
   const outDir = path.join(ROOT, "evals", "results", "perf", opts.tag);
   fs.mkdirSync(outDir, { recursive: true });
 
-  const results = {
-    tag: opts.tag,
-    timestamp: new Date().toISOString(),
-    model: MODEL_ID,
-    exePath: opts.exePath,
-    runsPerJourney: opts.runs,
-    journeys: {},
-  };
-
-  for (const j of opts.journeys) {
-    results.journeys[j] = [];
-    for (let r = 1; r <= opts.runs; r++) {
-      console.log(`[${opts.tag}] Running ${j} (${r}/${opts.runs})...`);
-      const dataDir = path.join(os.tmpdir(), `sanctum_perf_${opts.tag}_${j}_r${r}_${Date.now()}`);
-      let rec = null;
-      const { proc, browser, page } = await launchSanctum(opts.exePath, dataDir);
-      const cdp = await page.context().newCDPSession(page);
-      try {
-        if (opts.recordVideo && r === 1) {
-          rec = startRecording(path.join(outDir, `${j}_run1.mp4`));
-          await sleep(300);
-        }
-        let m;
-        if (j === "J1") m = await runJ1(page, cdp, outDir, r);
-        else if (j === "J2") m = await runJ2(page, cdp, proc, outDir, r);
-        else if (j === "J3") m = await runJ3(page, cdp, proc, outDir, r);
-        else if (j === "J4") m = await runJ4(page, cdp, proc, outDir, r);
-        else if (j === "J5") m = await runJ5(page, cdp, dataDir, outDir, r);
-        m.run = r;
-        results.journeys[j].push(m);
-        console.log(`  -> ${j} r${r}:`, JSON.stringify({
-          inpP95: m.inpP95Ms,
-          keyP95: m.keyToNextPaintP95Ms,
-          maxBlock: m.maxBlockMs,
-          blocksOver50: m.blocksOver50Count,
-          missedPct: m.missedFramePct,
-          feedErrPx: m.feedMaxErrorPx ?? m.finalFeedErrorPx,
-          feedSettleMs: m.feedMaxSettleMs,
-          airspaceLeaks: m.airspaceLeaks,
-          cancelMs: m.cancelLatencyMs,
-          diffMs: m.diffFetchMs,
-        }));
-      } catch (err) {
-        console.error(`  !! ${j} r${r} ERROR:`, err.message);
-        results.journeys[j].push({ run: r, error: err.message });
-      } finally {
-        if (rec) await rec.stop();
-        await killSanctum(proc, browser);
-        try {
-          fs.rmSync(dataDir, { recursive: true, force: true });
-        } catch {}
-      }
-    }
+  const needsLoopback = !opts.realModelOnly && (opts.useLoopbackForAll || opts.journeys.includes("J5"));
+  let loopbackServer = null;
+  if (needsLoopback) {
+    loopbackServer = await startLoopbackOllama(LOOPBACK_PORT, MODEL_ID);
+    console.log(`Loopback Ollama started on 127.0.0.1:${LOOPBACK_PORT}`);
   }
 
-  const outJson = path.join(outDir, "summary.json");
-  fs.writeFileSync(outJson, JSON.stringify(results, null, 2));
-  console.log(`\nSaved results to ${outJson}`);
+  try {
+    const builds = opts.alternating
+      ? [
+          { label: "old", exe: opts.oldExe },
+          { label: "new", exe: opts.newExe },
+        ]
+      : [{ label: opts.tag, exe: opts.exePath }];
+
+    const results = {
+      tag: opts.tag,
+      timestamp: new Date().toISOString(),
+      model: MODEL_ID,
+      realModelOnly: opts.realModelOnly,
+      traceMode: opts.traceMode,
+      alternating: opts.alternating,
+      builds: builds.map((b) => ({ label: b.label, exe: b.exe })),
+      targetValidRuns: opts.runs,
+      journeys: {},
+    };
+
+    for (const j of opts.journeys) {
+      results.journeys[j] = {};
+      for (const b of builds) results.journeys[j][b.label] = [];
+
+      const useLoopbackHere = !opts.realModelOnly && (opts.useLoopbackForAll || j === "J5");
+      const enginePort = useLoopbackHere ? LOOPBACK_PORT : null;
+
+      for (let r = 1; r <= opts.runs; r++) {
+        // Alternate order on even/odd iterations if desired, or strictly old then new per pair
+        for (const b of builds) {
+          const doTrace = opts.traceMode === "all" || (opts.traceMode === "run1" && r === 1);
+          let attempt = 0;
+          let m = null;
+          // Retry up to 2 times only if an infra/launch error occurred; still record every invalid run!
+          while (attempt < 2) {
+            attempt++;
+            console.log(`[${opts.tag}] ${j} ${b.label} r${r}${attempt > 1 ? ` (retry ${attempt})` : ""}${doTrace ? " [TRACE]" : ""}...`);
+            m = await runOne(b.exe, b.label, j, r, outDir, doTrace, enginePort, useLoopbackHere);
+            results.journeys[j][b.label].push(m);
+            if (m.valid) {
+              console.log(
+                `  -> OK ${j} ${b.label} r${r}:`,
+                JSON.stringify({
+                  inpP95: m.inpP95Ms,
+                  keyP95: m.keyToNextPaintP95Ms,
+                  maxBlock: m.maxBlockMs,
+                  missedPct: m.missedFramePct,
+                  feedErr: m.feedMaxErrorPx ?? m.finalFeedErrorPx,
+                  settleMs: m.feedMaxSettleMs,
+                  scrollJumps: m.scrollJumps,
+                  diffMs: m.diffReviewMs,
+                  apprMs: m.approvalMs,
+                  cancelMs: m.cancelLatencyMs,
+                })
+              );
+              break;
+            } else {
+              console.log(`  !! INVALID ${j} ${b.label} r${r}: ${m.error}`);
+            }
+          }
+        }
+      }
+    }
+
+    const outJson = path.join(outDir, "summary.json");
+    fs.writeFileSync(outJson, JSON.stringify(results, null, 2));
+    console.log(`\nSaved verification results to ${outJson}`);
+  } finally {
+    if (loopbackServer) await loopbackServer.close();
+  }
 }
 
 main().catch((e) => {

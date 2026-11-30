@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory=$true)][int]$ProcessId,
   [int]$DurationMs = 1500,
   [int]$MonitorIndex = 0,
+  [int]$TargetDpi = 0,
   [int]$PollMs = 16
 )
 
@@ -22,6 +23,8 @@ public class Win32Perf {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
     [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Auto)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -195,14 +198,29 @@ switch ($Action) {
     [Win32Perf]::ShowWindow($hwnd, 9) | Out-Null
     [Win32Perf]::SetForegroundWindow($hwnd) | Out-Null
     $screens = [System.Windows.Forms.Screen]::AllScreens
-    if ($MonitorIndex -ge $screens.Length) { $MonitorIndex = 0 }
-    $target = $screens[$MonitorIndex].WorkingArea
+    $chosen = $screens[0]
+    if ($TargetDpi -gt 0) {
+      foreach ($sc in $screens) {
+        $pt = New-Object Win32Perf+POINT
+        $pt.X = $sc.Bounds.X + 20; $pt.Y = $sc.Bounds.Y + 20
+        $hm = [Win32Perf]::MonitorFromPoint($pt, 2)
+        $dx = [uint32]0; $dy = [uint32]0
+        [Win32Perf]::GetDpiForMonitor($hm, 0, [ref]$dx, [ref]$dy) | Out-Null
+        if ([int]$dx -eq $TargetDpi) { $chosen = $sc; break }
+      }
+    } elseif ($MonitorIndex -lt $screens.Length) {
+      $chosen = $screens[$MonitorIndex]
+    }
+    $target = $chosen.WorkingArea
     $w = [Math]::Min(1280, $target.Width - 60)
     $h = [Math]::Min(820, $target.Height - 60)
     $x = $target.X + 30
     $y = $target.Y + 30
     $before = Get-Snapshot
     $moveStartMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    [Win32Perf]::MoveWindow($hwnd, $x, $y, $w, $h, $true) | Out-Null
+    # Second MoveWindow after DPI scale change ensures WinForms settles onto target monitor geometry
+    Start-Sleep -Milliseconds 12
     [Win32Perf]::MoveWindow($hwnd, $x, $y, $w, $h, $true) | Out-Null
     $samples = @()
     $endMs = $moveStartMs + $DurationMs
@@ -213,7 +231,8 @@ switch ($Action) {
     @{
       action = $Action
       monitorIndex = $MonitorIndex
-      monitorName = $screens[$MonitorIndex].DeviceName
+      targetDpi = $TargetDpi
+      monitorName = $chosen.DeviceName
       moveStartMs = $moveStartMs
       before = $before
       samples = $samples
