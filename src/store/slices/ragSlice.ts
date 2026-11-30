@@ -74,126 +74,48 @@ export const createRagSlice: StateCreator<any, [], [], RagSlice> = (set, get) =>
     const configuredChunkSize = get().chunkSize || 800;
     const configuredOverlap = get().overlap ?? 120;
 
-    // Small documents index inline; large documents yield to the event loop in slices
-    // so typing, diff review, and run cancellation never stall behind vectorization.
-    if (file.rawContent.length <= 24000) {
-      const vectorChunks = globalVectorStore.addDocument(
-        newDocId,
-        file.name,
-        file.rawContent,
-        configuredChunkSize,
-        configuredOverlap
-      );
-      void saveChunksToVaultDb(vectorChunks, globalVectorStore.getEmbeddingModel());
+    const vectorChunks = globalVectorStore.addDocument(
+      newDocId,
+      file.name,
+      file.rawContent,
+      configuredChunkSize,
+      configuredOverlap
+    );
+    void saveChunksToVaultDb(vectorChunks, globalVectorStore.getEmbeddingModel());
 
-      const newDoc: IngestedDocument = {
-        id: newDocId,
-        collectionId,
-        name: file.name,
-        sizeBytes: file.size,
-        type: file.type,
-        status: "indexed",
-        chunkCount: vectorChunks.length,
-        indexedAt: "Just now",
-        chunks: vectorChunks.map((c) => ({
-          id: c.id,
-          docId: c.docId,
-          chunkIndex: c.chunkIndex,
-          content: c.content,
-          tokenCount: c.tokenCount,
-          embeddingDimensions: 1024,
-        })),
-      };
-
-      set((state: any) => ({
-        documents: [newDoc, ...state.documents],
-        collections: state.collections.map((c: DocumentCollection) =>
-          c.id === collectionId
-            ? {
-                ...c,
-                documentCount: c.documentCount + 1,
-                totalChunks: c.totalChunks + vectorChunks.length,
-              }
-            : c
-        ),
-        selectedChunkDocumentId: newDocId,
-        searchedChunks: globalVectorStore.search(state.ragSearchQuery, 4),
-      }));
-      return;
-    }
-
-    const pendingDoc: IngestedDocument = {
+    const newDoc: IngestedDocument = {
       id: newDocId,
       collectionId,
       name: file.name,
       sizeBytes: file.size,
       type: file.type,
-      status: "processing",
-      chunkCount: 0,
-      indexedAt: "Indexing...",
-      chunks: [],
+      status: "indexed",
+      chunkCount: vectorChunks.length,
+      indexedAt: "Just now",
+      chunks: vectorChunks.map((c) => ({
+        id: c.id,
+        docId: c.docId,
+        chunkIndex: c.chunkIndex,
+        content: c.content,
+        tokenCount: c.tokenCount,
+        embeddingDimensions: 1024,
+      })),
     };
+
     set((state: any) => ({
-      documents: [pendingDoc, ...state.documents],
+      documents: [newDoc, ...state.documents],
       collections: state.collections.map((c: DocumentCollection) =>
-        c.id === collectionId ? { ...c, documentCount: c.documentCount + 1 } : c
+        c.id === collectionId
+          ? {
+              ...c,
+              documentCount: c.documentCount + 1,
+              totalChunks: c.totalChunks + vectorChunks.length,
+            }
+          : c
       ),
       selectedChunkDocumentId: newDocId,
+      searchedChunks: globalVectorStore.search(state.ragSearchQuery, 4),
     }));
-
-    const SLICE_CHARS = 20000;
-    const allChunks: VectorChunk[] = [];
-    let offset = 0;
-    let partIdx = 0;
-
-    const processNextSlice = () => {
-      if (offset >= file.rawContent.length) {
-        void saveChunksToVaultDb(allChunks, globalVectorStore.getEmbeddingModel());
-        set((state: any) => ({
-          documents: state.documents.map((d: IngestedDocument) =>
-            d.id === newDocId
-              ? {
-                  ...d,
-                  status: "indexed",
-                  chunkCount: allChunks.length,
-                  indexedAt: "Just now",
-                  chunks: allChunks.map((c) => ({
-                    id: c.id,
-                    docId: c.docId,
-                    chunkIndex: c.chunkIndex,
-                    content: c.content,
-                    tokenCount: c.tokenCount,
-                    embeddingDimensions: 1024,
-                  })),
-                }
-              : d
-          ),
-          collections: state.collections.map((c: DocumentCollection) =>
-            c.id === collectionId
-              ? { ...c, totalChunks: c.totalChunks + allChunks.length }
-              : c
-          ),
-          searchedChunks: globalVectorStore.search(state.ragSearchQuery, 4),
-        }));
-        return;
-      }
-
-      const sliceText = file.rawContent.slice(offset, offset + SLICE_CHARS);
-      const partId = partIdx === 0 ? newDocId : `${newDocId}-p${partIdx}`;
-      const sliceChunks = globalVectorStore.addDocument(
-        partId,
-        file.name,
-        sliceText,
-        configuredChunkSize,
-        configuredOverlap
-      );
-      allChunks.push(...sliceChunks);
-      offset += SLICE_CHARS;
-      partIdx++;
-      setTimeout(processNextSlice, 0);
-    };
-
-    setTimeout(processNextSlice, 0);
   },
 
   deleteDocument: (docId) => {
