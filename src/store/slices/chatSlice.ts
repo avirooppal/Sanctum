@@ -738,6 +738,44 @@ export const createChatSlice: StateCreator<any, [], [], ChatSlice> = (set, get) 
       set({ attachedImage: null, attachedDocuments: [] });
     }
     try {
+      let lastStreamFlushMs = 0;
+      let pendingChunk: { text: string; metrics: any } | null = null;
+      let flushRafId: number | null = null;
+      let enteredWritingPhase = false;
+
+      const flushPendingStream = () => {
+        if (flushRafId !== null && typeof cancelAnimationFrame !== "undefined") {
+          cancelAnimationFrame(flushRafId);
+          flushRafId = null;
+        }
+        const snap = pendingChunk;
+        if (!snap || controller.signal.aborted) return;
+        pendingChunk = null;
+        lastStreamFlushMs = Date.now();
+        set((state: any) => ({
+          chatSessions: state.chatSessions.map((s: ChatSession) =>
+            s.id === session.id
+              ? {
+                  ...s,
+                  messages: s.messages.map((m: ChatMessage) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          content: snap.text,
+                          metrics: snap.metrics,
+                        }
+                      : m
+                  ),
+                }
+              : s
+          ),
+          telemetry: {
+            ...state.telemetry,
+            activeTps: snap.metrics.tps || state.telemetry.activeTps,
+          },
+        }));
+      };
+
       for await (const chunk of streamHarnessChat(activeModel.id, historyPayload, {
         uiSessionId: session.id,
         planMode: isPlanMode,
@@ -811,7 +849,10 @@ export const createChatSlice: StateCreator<any, [], [], ChatSlice> = (set, get) 
       })) {
         if (controller.signal.aborted) break;
         finalAssistantText = chunk.text;
-        if (tracker.getCurrentPhase() !== "writing_answer" && !chunk.isFinished) {
+        pendingChunk = { text: chunk.text, metrics: chunk.metrics };
+
+        if (!enteredWritingPhase && !chunk.isFinished) {
+          enteredWritingPhase = true;
           tracker.transition("writing_answer", {
             detail: `Streaming response from ${activeModel.name}`,
             stats: {
@@ -819,39 +860,10 @@ export const createChatSlice: StateCreator<any, [], [], ChatSlice> = (set, get) 
               tokens_per_second: chunk.metrics.tps,
             },
           });
-        } else if (!chunk.isFinished) {
-          tracker.transition("writing_answer", {
-            stats: {
-              tokens_generated: chunk.metrics.totalTokens,
-              tokens_per_second: chunk.metrics.tps,
-            },
-          });
         }
 
-        set((state: any) => ({
-          chatSessions: state.chatSessions.map((s: ChatSession) =>
-            s.id === session.id
-              ? {
-                  ...s,
-                  messages: s.messages.map((m: ChatMessage) =>
-                    m.id === assistantMsgId
-                      ? {
-                          ...m,
-                          content: chunk.text,
-                          metrics: chunk.metrics,
-                        }
-                      : m
-                  ),
-                }
-              : s
-          ),
-          telemetry: {
-            ...state.telemetry,
-            activeTps: chunk.metrics.tps || state.telemetry.activeTps,
-          },
-        }));
-
         if (chunk.isFinished) {
+          flushPendingStream();
           tracker.transition("finishing", { detail: "Saving context..." });
           tracker.transition("done", {
             stats: {
@@ -859,7 +871,27 @@ export const createChatSlice: StateCreator<any, [], [], ChatSlice> = (set, get) 
               tokens_per_second: chunk.metrics.tps,
             },
           });
+        } else {
+          const now = Date.now();
+          if (now - lastStreamFlushMs >= 33) {
+            if (typeof requestAnimationFrame !== "undefined") {
+              if (flushRafId === null) {
+                flushRafId = requestAnimationFrame(() => {
+                  flushRafId = null;
+                  flushPendingStream();
+                });
+              }
+            } else {
+              flushPendingStream();
+            }
+          }
         }
+      }
+      if (!controller.signal.aborted) {
+        flushPendingStream();
+      } else if (flushRafId !== null && typeof cancelAnimationFrame !== "undefined") {
+        cancelAnimationFrame(flushRafId);
+        flushRafId = null;
       }
 
       if (isPlanMode && (planArtifactWritten || finalAssistantText.trim().length > 0)) {
