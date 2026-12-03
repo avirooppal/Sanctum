@@ -310,7 +310,12 @@ export class AgentHarness {
   public async sendUserMessage(
     threadId: string,
     contentMd: string,
-    options?: { idempotencyKey?: string; triggerKind?: TriggerKind; botId?: string },
+    options?: {
+      idempotencyKey?: string;
+      triggerKind?: TriggerKind;
+      botId?: string;
+      initialTainted?: boolean;
+    },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
       ? `${threadId}:${options.idempotencyKey}`
@@ -365,6 +370,7 @@ export class AgentHarness {
       threadId,
       contentMd,
       options?.triggerKind ?? 'chat',
+      { initialTainted: options?.initialTainted },
     );
 
     if (idempKey) {
@@ -379,6 +385,7 @@ export class AgentHarness {
     threadId: string,
     input: string,
     trigger: TriggerKind = 'chat',
+    options?: { initialTainted?: boolean },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
     if (!bot) {
@@ -395,6 +402,7 @@ export class AgentHarness {
       triggerKind: trigger,
       modelId: bot.modelId,
       status: 'queued',
+      tainted: Boolean(options?.initialTainted || trigger === 'webhook'),
     });
 
     this.emitThreadEvent(threadId, {
