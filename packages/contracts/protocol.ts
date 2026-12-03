@@ -1,0 +1,121 @@
+import { z } from 'zod';
+import {
+  ApprovalSchema,
+  BotStatusSchema,
+  IsoTimestampSchema,
+  MessageSchema,
+  RunStatusSchema,
+} from './domain.js';
+
+export const PROTOCOL_VERSION = 'v1' as const;
+
+export const ErrorCodeSchema = z.enum([
+  'trusted_channel_required',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'validation_error',
+  'conflict',
+  'non_loopback_provider_rejected',
+  'provider_unavailable',
+  'invalid_approval_binding',
+  'approval_expired',
+  'offline_mode_active',
+  'egress_blocked',
+  'secret_origin_mismatch',
+  'secret_grant_required',
+  'memory_cap_exceeded',
+  'run_stopped',
+  'internal_error',
+]);
+export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
+
+export const ProtocolErrorSchema = z.object({
+  code: ErrorCodeSchema,
+  message: z.string(),
+  details: z.record(z.unknown()).optional(),
+});
+export type ProtocolError = z.infer<typeof ProtocolErrorSchema>;
+
+const BaseEventFields = {
+  seq: z.number().int().nonnegative(),
+  timestamp: IsoTimestampSchema,
+  threadId: z.string().min(1).optional(),
+  botId: z.string().min(1).optional(),
+  runId: z.string().min(1).optional(),
+};
+
+export const ProtocolEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('message_created'),
+    message: MessageSchema,
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('run_status_changed'),
+    runId: z.string().min(1),
+    status: RunStatusSchema,
+    errorMessage: z.string().nullable().optional(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('token_delta'),
+    runId: z.string().min(1),
+    text: z.string(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('tool_call_started'),
+    runId: z.string().min(1),
+    callId: z.string().min(1),
+    toolName: z.string().min(1),
+    summary: z.string(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('tool_call_finished'),
+    runId: z.string().min(1),
+    callId: z.string().min(1),
+    toolName: z.string().min(1),
+    ok: z.boolean(),
+    summary: z.string(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('approval_requested'),
+    approval: ApprovalSchema,
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('approval_resolved'),
+    approvalId: z.string().min(1),
+    decision: z.enum(['approved', 'edited_approved', 'denied', 'expired']),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('takeover_requested'),
+    botId: z.string().min(1),
+    runId: z.string().min(1),
+    reason: z.string(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('takeover_resumed'),
+    botId: z.string().min(1),
+    runId: z.string().min(1),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('bot_status_changed'),
+    botId: z.string().min(1),
+    status: BotStatusSchema,
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('global_stop'),
+    reason: z.literal('user_global_stop'),
+    stoppedRunIds: z.array(z.string()),
+  }),
+]);
+export type ProtocolEvent = z.infer<typeof ProtocolEventSchema>;

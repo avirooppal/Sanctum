@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "baseUrl": ".",
+    "paths": {
+      "@sanctum/contracts": ["./packages/contracts/index.ts"],
+      "@sanctum/core": ["./packages/core/index.ts"],
+      "@sanctum/core/*": ["./packages/core/*/index.ts"]
+    }
+  },
+  "include": [
+    "packages/**/*.ts",
+    "apps/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist/**",
+    "reference",
+    "tests/unit/fixtures/**"
+  ]
+}
