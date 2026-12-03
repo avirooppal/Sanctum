@@ -1,0 +1,85 @@
+import Database from 'better-sqlite3';
+import { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
+
+export const CORE_MIGRATIONS: readonly Migration[] = [INITIAL_SCHEMA_MIGRATION];
+
+export interface OpenDatabaseOptions {
+  readonly filename: string;
+  readonly migrations?: readonly Migration[];
+  readonly runMigrations?: boolean;
+}
+
+export interface AppliedMigration {
+  readonly id: string;
+  readonly name: string;
+  readonly appliedAt: string;
+}
+
+/**
+ * Open a SQLite database with Sanctum's mandatory PRAGMAs (WAL, foreign_keys, busy_timeout)
+ * and optionally run idempotent transactional migrations.
+ */
+export function openDatabase(options: OpenDatabaseOptions): Database.Database {
+  const db = new Database(options.filename);
+
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+
+  if (options.runMigrations !== false) {
+    runMigrations(db, options.migrations ?? CORE_MIGRATIONS);
+  }
+
+  return db;
+}
+
+/**
+ * Execute all unapplied migrations transactionally and idempotently.
+ * Returns the IDs of migrations applied in this invocation.
+ */
+export function runMigrations(
+  db: Database.Database,
+  migrations: readonly Migration[] = CORE_MIGRATIONS,
+): string[] {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const appliedRows = db
+    .prepare('SELECT id FROM schema_migrations')
+    .all() as Array<{ id: string }>;
+  const appliedIds = new Set(appliedRows.map((row) => row.id));
+
+  const insertMigration = db.prepare(
+    'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)',
+  );
+
+  const newlyApplied: string[] = [];
+
+  for (const migration of migrations) {
+    if (appliedIds.has(migration.id)) {
+      continue;
+    }
+
+    const applyTx = db.transaction((m: Migration) => {
+      db.exec(m.sql);
+      insertMigration.run(m.id, m.name, new Date().toISOString());
+    });
+
+    applyTx(migration);
+    newlyApplied.push(migration.id);
+  }
+
+  return newlyApplied;
+}
+
+export function listAppliedMigrations(db: Database.Database): AppliedMigration[] {
+  const rows = db
+    .prepare('SELECT id, name, applied_at AS appliedAt FROM schema_migrations ORDER BY id ASC')
+    .all() as AppliedMigration[];
+  return rows;
+}
