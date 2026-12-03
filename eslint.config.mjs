@@ -40,6 +40,11 @@ export default tseslint.config(
   // Layer boundary lint rules (also enforced by scripts/check-boundaries.mjs)
   {
     files: ['apps/desktop/renderer/**/*.{ts,tsx,js,jsx,mjs}'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
     rules: {
       'no-restricted-imports': [
         'error',

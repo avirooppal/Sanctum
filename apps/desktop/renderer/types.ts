@@ -1,0 +1,151 @@
+import type {
+  Approval,
+  AutonomyLevel,
+  Bot,
+  Message,
+  ProtocolEvent,
+  ProviderId,
+  Run,
+  Thread,
+} from '@sanctum/contracts';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type BotAccentName =
+  | 'cobalt'
+  | 'berry'
+  | 'violet'
+  | 'emerald'
+  | 'terracotta'
+  | 'slate';
+
+export const BOT_ACCENTS: ReadonlyArray<{
+  readonly id: BotAccentName;
+  readonly label: string;
+  readonly hexLight: string;
+  readonly hexDark: string;
+}> = [
+  { id: 'cobalt', label: 'Cobalt', hexLight: '#1967D2', hexDark: '#2563EB' },
+  { id: 'berry', label: 'Berry', hexLight: '#BC1E6C', hexDark: '#C62473' },
+  { id: 'violet', label: 'Violet', hexLight: '#6B35CE', hexDark: '#7C52D8' },
+  { id: 'emerald', label: 'Emerald', hexLight: '#0F7652', hexDark: '#0F7652' },
+  { id: 'terracotta', label: 'Terracotta', hexLight: '#C0481D', hexDark: '#C2410C' },
+  { id: 'slate', label: 'Slate', hexLight: '#475569', hexDark: '#475569' },
+];
+
+export function getBotAccent(bot: Pick<Bot, 'name' | 'avatar'>): BotAccentName {
+  if (bot.avatar) {
+    const match = BOT_ACCENTS.find((a) => a.id === bot.avatar);
+    if (match) return match.id;
+  }
+  const lower = bot.name.toLowerCase();
+  if (lower === 'sanctum') return 'cobalt';
+  let hash = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+  }
+  return BOT_ACCENTS[hash % BOT_ACCENTS.length]?.id ?? 'cobalt';
+}
+
+export function getBotAccentHex(accent: BotAccentName, theme: ThemeMode): string {
+  const entry = BOT_ACCENTS.find((a) => a.id === accent) ?? BOT_ACCENTS[0]!;
+  return theme === 'dark' ? entry.hexDark : entry.hexLight;
+}
+
+export interface DaemonIpcResponse<T = Record<string, unknown>> {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly data: T;
+}
+
+export interface EgressStatsSnapshot {
+  readonly blockedCount: number;
+  readonly allowedCount: number;
+  readonly blockedUrls: ReadonlyArray<{
+    readonly url: string;
+    readonly resourceType: string;
+    readonly timestamp: string;
+  }>;
+}
+
+export interface OverlayStateSnapshot {
+  readonly visible: boolean;
+  readonly botId: string | null;
+  readonly botName: string;
+  readonly status: 'working' | 'needs_you' | 'idle';
+  readonly text: string;
+}
+
+export interface GlobalStopResult {
+  readonly ok: boolean;
+  readonly stoppedRunIds: string[];
+  readonly elapsedMs: number;
+}
+
+export interface CreateBotInput {
+  readonly name: string;
+  readonly job?: string;
+  readonly instructions?: string;
+  readonly avatar?: string | null;
+  readonly providerId: ProviderId;
+  readonly modelId: string;
+  readonly autonomyLevel?: AutonomyLevel;
+  readonly allowSendAsUser?: boolean;
+  readonly computerEnabled?: boolean;
+}
+
+export interface SanctumBridgeApi {
+  readonly getConfig: () => Promise<{
+    protocolVersion: string;
+    testMode: boolean;
+    connected: boolean;
+  }>;
+  readonly getEgressStats: () => Promise<EgressStatsSnapshot>;
+  readonly getHealth: () => Promise<DaemonIpcResponse<{ ok?: boolean; offlineMode?: boolean }>>;
+  readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
+  readonly createBot: (
+    input: CreateBotInput,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly updateBot: (
+    botId: string,
+    patch: Partial<CreateBotInput>,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot }>>;
+  readonly deleteBot: (botId: string) => Promise<DaemonIpcResponse<{ ok?: boolean }>>;
+  readonly listThreads: (botId?: string) => Promise<DaemonIpcResponse<{ threads?: Thread[] }>>;
+  readonly createThread: (input: {
+    title: string;
+    primaryBotId: string | null;
+    kind?: 'direct' | 'room';
+  }) => Promise<DaemonIpcResponse<{ thread?: Thread }>>;
+  readonly listMessages: (
+    threadId: string,
+    afterSeq?: number,
+  ) => Promise<DaemonIpcResponse<{ messages?: Message[] }>>;
+  readonly sendMessage: (
+    threadId: string,
+    contentMd: string,
+    idempotencyKey?: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; deduplicated?: boolean }>>;
+  readonly subscribeThread: (threadId: string, afterSeq?: number) => Promise<{ ok: boolean }>;
+  readonly unsubscribeThread: (threadId: string) => Promise<{ ok: boolean }>;
+  readonly listApprovals: (botId: string) => Promise<DaemonIpcResponse<{ approvals?: Approval[] }>>;
+  readonly resolveApproval: (
+    approvalId: string,
+    decision: 'approved' | 'edited_approved' | 'denied' | 'expired',
+    editedArgs?: Record<string, unknown>,
+  ) => Promise<DaemonIpcResponse<{ approval?: Approval; message?: string }>>;
+  readonly stopRun: (runId: string) => Promise<DaemonIpcResponse<{ ok?: boolean }>>;
+  readonly stopAll: () => Promise<GlobalStopResult>;
+  readonly updateOverlay: (state: OverlayStateSnapshot) => Promise<{ ok: boolean }>;
+  readonly focusBot: (botId: string | null) => Promise<{ ok: boolean }>;
+  readonly onProtocolEvent: (listener: (event: ProtocolEvent) => void) => () => void;
+  readonly onGlobalStop: (listener: (result: GlobalStopResult) => void) => () => void;
+  readonly onOverlayState: (listener: (state: OverlayStateSnapshot) => void) => () => void;
+  readonly onSelectBot: (listener: (payload: { botId: string }) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    sanctum: SanctumBridgeApi;
+  }
+}

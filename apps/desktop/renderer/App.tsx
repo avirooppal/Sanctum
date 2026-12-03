@@ -1,0 +1,738 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowUp, PanelLeft, Plus, Square } from 'lucide-react';
+import type { Approval, Bot, Message, ProtocolEvent, ProviderId } from '@sanctum/contracts';
+import { ApprovalCard } from './components/ApprovalCard.js';
+import { BotAvatar } from './components/BotAvatar.js';
+import { ContactSidebar } from './components/ContactSidebar.js';
+import { CreateBotModal } from './components/CreateBotModal.js';
+import { MarkdownMessage } from './components/MarkdownMessage.js';
+import { RightPanelShell } from './components/RightPanelShell.js';
+import { getBotAccent, type CreateBotInput, type ThemeMode } from './types.js';
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem('sanctum-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export function App() {
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
+  const [threadIdByBot, setThreadIdByBot] = useState<Record<string, string>>({});
+  const [messagesByThread, setMessagesByThread] = useState<Record<string, Message[]>>({});
+  const [approvalsByBot, setApprovalsByBot] = useState<Record<string, Approval[]>>({});
+  const [botPreviews, setBotPreviews] = useState<Record<string, string>>({});
+  const [streamingByThread, setStreamingByThread] = useState<Record<string, string>>({});
+  const [stepProgressByThread, setStepProgressByThread] = useState<Record<string, string>>({});
+  const [activeRunByThread, setActiveRunByThread] = useState<Record<string, string | null>>({});
+  const [systemBanner, setSystemBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+
+  const subscribedThreadRef = useRef<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedBot = useMemo(
+    () => bots.find((b) => b.id === selectedBotId) ?? null,
+    [bots, selectedBotId],
+  );
+
+  const activeThreadId = selectedBot ? (threadIdByBot[selectedBot.id] ?? null) : null;
+  const activeMessages = useMemo(
+    () => (activeThreadId ? (messagesByThread[activeThreadId] ?? []) : []),
+    [activeThreadId, messagesByThread],
+  );
+  const activeApprovals = useMemo(
+    () => (selectedBot ? (approvalsByBot[selectedBot.id] ?? []) : []),
+    [selectedBot, approvalsByBot],
+  );
+  const activeStreamingText = activeThreadId ? (streamingByThread[activeThreadId] ?? '') : '';
+  const activeStepProgress = activeThreadId ? (stepProgressByThread[activeThreadId] ?? '') : '';
+  const activeRunId = activeThreadId ? (activeRunByThread[activeThreadId] ?? null) : null;
+
+  const hasActiveRuns = useMemo(
+    () =>
+      bots.some((b) => b.status === 'working') ||
+      Object.values(activeRunByThread).some((r) => Boolean(r)),
+    [bots, activeRunByThread],
+  );
+
+  const defaultProviderId: ProviderId = bots[0]?.providerId ?? 'mock';
+  const defaultModelId = bots[0]?.modelId ?? 'qwen3:4b';
+
+  // Sync theme and selected bot accent onto <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('sanctum-theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const accent = selectedBot ? getBotAccent(selectedBot) : 'cobalt';
+    document.documentElement.setAttribute('data-accent', accent);
+  }, [selectedBot]);
+
+  // Sync Glanceable Overlay pill whenever bot statuses change
+  useEffect(() => {
+    if (!window.sanctum) return;
+    const needsYouBot = bots.find((b) => b.status === 'needs_you');
+    const workingBot = bots.find((b) => b.status === 'working');
+    if (needsYouBot) {
+      void window.sanctum.updateOverlay({
+        visible: true,
+        botId: needsYouBot.id,
+        botName: needsYouBot.name,
+        status: 'needs_you',
+        text: `${needsYouBot.name} needs a yes`,
+      });
+    } else if (workingBot) {
+      void window.sanctum.updateOverlay({
+        visible: true,
+        botId: workingBot.id,
+        botName: workingBot.name,
+        status: 'working',
+        text: `${workingBot.name} is working...`,
+      });
+    } else {
+      void window.sanctum.updateOverlay({
+        visible: false,
+        botId: null,
+        botName: 'Sanctum',
+        status: 'idle',
+        text: 'All bots idle',
+      });
+    }
+  }, [bots]);
+
+  const loadBots = useCallback(async () => {
+    if (!window.sanctum) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await window.sanctum.listBots();
+      if (res.ok && Array.isArray(res.data.bots)) {
+        const list = res.data.bots;
+        setBots(list);
+        setSelectedBotId((prev) => {
+          if (prev && list.some((b) => b.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
+        setErrorBanner(null);
+      } else {
+        setErrorBanner('Could not reach the local Sanctum daemon.');
+      }
+    } catch {
+      setErrorBanner('Could not reach the local Sanctum daemon.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBots();
+  }, [loadBots]);
+
+  // Load or create thread for selected bot, fetch messages + pending approvals, subscribe SSE
+  useEffect(() => {
+    if (!selectedBot || !window.sanctum) return;
+    let cancelled = false;
+
+    const initBotThread = async () => {
+      try {
+        let threadId = threadIdByBot[selectedBot.id];
+        if (!threadId) {
+          const threadsRes = await window.sanctum.listThreads(selectedBot.id);
+          const existing = threadsRes.ok ? threadsRes.data.threads?.[0] : undefined;
+          if (existing) {
+            threadId = existing.id;
+          } else {
+            const createdRes = await window.sanctum.createThread({
+              title: selectedBot.name,
+              primaryBotId: selectedBot.id,
+              kind: 'direct',
+            });
+            threadId = createdRes.data.thread?.id;
+          }
+          if (!threadId || cancelled) return;
+          setThreadIdByBot((prev) => ({ ...prev, [selectedBot.id]: threadId! }));
+        }
+
+        const [msgsRes, apprRes] = await Promise.all([
+          window.sanctum.listMessages(threadId, 0),
+          window.sanctum.listApprovals(selectedBot.id),
+        ]);
+        if (cancelled) return;
+
+        if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+          const msgs = msgsRes.data.messages;
+          setMessagesByThread((prev) => ({ ...prev, [threadId!]: msgs }));
+          const lastMsg = msgs[msgs.length - 1];
+          if (lastMsg) {
+            const plain = lastMsg.contentMd
+              .replace(/^#+\s+/gm, '')
+              .replace(/[`*_~>#]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 72);
+            setBotPreviews((prev) => ({
+              ...prev,
+              [selectedBot.id]: plain,
+            }));
+          }
+        }
+
+        if (apprRes.ok && Array.isArray(apprRes.data.approvals)) {
+          setApprovalsByBot((prev) => ({ ...prev, [selectedBot.id]: apprRes.data.approvals! }));
+        }
+
+        if (subscribedThreadRef.current && subscribedThreadRef.current !== threadId) {
+          void window.sanctum.unsubscribeThread(subscribedThreadRef.current);
+        }
+        subscribedThreadRef.current = threadId;
+        await window.sanctum.subscribeThread(threadId, 0);
+      } catch {
+        if (!cancelled) {
+          setErrorBanner('Could not load conversation history.');
+        }
+      }
+    };
+
+    void initBotThread();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBot, threadIdByBot]);
+
+  // Subscribe to daemon Protocol v1 events, Global Stop, and Overlay focus
+  useEffect(() => {
+    if (!window.sanctum) return;
+
+    const unsubEvents = window.sanctum.onProtocolEvent((ev: ProtocolEvent) => {
+      switch (ev.type) {
+        case 'message_created': {
+          const msg = ev.message;
+          setMessagesByThread((prev) => {
+            const list = prev[msg.threadId] ?? [];
+            if (list.some((m) => m.id === msg.id)) return prev;
+            return { ...prev, [msg.threadId]: [...list, msg] };
+          });
+          if (msg.senderType === 'bot') {
+            setStreamingByThread((prev) => ({ ...prev, [msg.threadId]: '' }));
+            setStepProgressByThread((prev) => ({ ...prev, [msg.threadId]: '' }));
+          }
+          if (msg.senderBotId) {
+            const plain = msg.contentMd
+              .replace(/^#+\s+/gm, '')
+              .replace(/[`*_~>#]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 72);
+            setBotPreviews((prev) => ({
+              ...prev,
+              [msg.senderBotId!]: plain,
+            }));
+          }
+          break;
+        }
+        case 'token_delta': {
+          if (ev.threadId) {
+            setStreamingByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: (prev[ev.threadId!] ?? '') + ev.text,
+            }));
+          }
+          break;
+        }
+        case 'tool_call_started': {
+          if (ev.threadId) {
+            setStepProgressByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: ev.summary || `Running ${ev.toolName}...`,
+            }));
+          }
+          break;
+        }
+        case 'tool_call_finished': {
+          if (ev.threadId) {
+            setStepProgressByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: ev.ok ? ev.summary : `${ev.toolName} failed`,
+            }));
+          }
+          break;
+        }
+        case 'approval_requested': {
+          const appr = ev.approval;
+          setApprovalsByBot((prev) => {
+            const existing = prev[appr.botId] ?? [];
+            if (existing.some((a) => a.id === appr.id)) return prev;
+            return { ...prev, [appr.botId]: [...existing, appr] };
+          });
+          setBotPreviews((prev) => ({
+            ...prev,
+            [appr.botId]: appr.summaryText,
+          }));
+          break;
+        }
+        case 'approval_resolved': {
+          setApprovalsByBot((prev) => {
+            const next: Record<string, Approval[]> = {};
+            for (const [botId, list] of Object.entries(prev)) {
+              next[botId] = list.map((a) =>
+                a.id === ev.approvalId
+                  ? { ...a, status: ev.decision, resolvedAt: ev.timestamp }
+                  : a,
+              );
+            }
+            return next;
+          });
+          break;
+        }
+        case 'bot_status_changed': {
+          setBots((prev) =>
+            prev.map((b) => (b.id === ev.botId ? { ...b, status: ev.status } : b)),
+          );
+          break;
+        }
+        case 'run_status_changed': {
+          if (ev.threadId) {
+            if (ev.status === 'running' || ev.status === 'queued' || ev.status === 'waiting_approval') {
+              setActiveRunByThread((prev) => ({ ...prev, [ev.threadId!]: ev.runId }));
+            } else {
+              setActiveRunByThread((prev) => ({ ...prev, [ev.threadId!]: null }));
+              setStepProgressByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
+              setStreamingByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
+              if (ev.status === 'failed' && ev.errorMessage) {
+                setErrorBanner(ev.errorMessage);
+              }
+            }
+          }
+          break;
+        }
+        case 'global_stop': {
+          setActiveRunByThread({});
+          setStreamingByThread({});
+          setStepProgressByThread({});
+          setBots((prev) =>
+            prev.map((b) =>
+              b.status === 'working' || b.status === 'needs_you' ? { ...b, status: 'idle' } : b,
+            ),
+          );
+          setSystemBanner('Stopped all active bots.');
+          break;
+        }
+      }
+    });
+
+    const unsubGlobalStop = window.sanctum.onGlobalStop((result) => {
+      setActiveRunByThread({});
+      setStreamingByThread({});
+      setStepProgressByThread({});
+      setBots((prev) =>
+        prev.map((b) =>
+          b.status === 'working' || b.status === 'needs_you' ? { ...b, status: 'idle' } : b,
+        ),
+      );
+      setSystemBanner(
+        result.stoppedRunIds.length > 0
+          ? `Stopped ${result.stoppedRunIds.length} active run(s) in ${result.elapsedMs} ms.`
+          : `All bots stopped (${result.elapsedMs} ms).`,
+      );
+    });
+
+    const unsubSelectBot = window.sanctum.onSelectBot(({ botId }) => {
+      setSelectedBotId(botId);
+    });
+
+    return () => {
+      unsubEvents();
+      unsubGlobalStop();
+      unsubSelectBot();
+    };
+  }, []);
+
+  // Auto-scroll to latest message
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [activeMessages.length, activeStreamingText, activeApprovals.length]);
+
+  const handleGlobalStop = useCallback(async () => {
+    if (!window.sanctum) return;
+    await window.sanctum.stopAll();
+  }, []);
+
+  // Global keyboard shortcuts (Ctrl+B, Ctrl+K, Ctrl+Alt+S, Esc)
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleGlobalStop();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setCreateModalOpen(true);
+        } else {
+          setSidebarCollapsed(false);
+          setSearchOpen(true);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (createModalOpen) {
+          setCreateModalOpen(false);
+        } else if (searchOpen) {
+          setSearchOpen(false);
+          setSearchQuery('');
+        } else if (panelOpen) {
+          setPanelOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [createModalOpen, searchOpen, panelOpen, handleGlobalStop]);
+
+  const handleCreateBot = async (input: CreateBotInput) => {
+    if (!window.sanctum) return;
+    const res = await window.sanctum.createBot(input);
+    if (!res.ok || !res.data.bot) {
+      throw new Error(res.data.message || 'Could not create bot.');
+    }
+    const created = res.data.bot;
+    setBots((prev) => [...prev, created]);
+    setSelectedBotId(created.id);
+    setSystemBanner(null);
+  };
+
+  const handleSendMessage = async () => {
+    const text = draft.trim();
+    if (!text || !activeThreadId || !window.sanctum || sending) return;
+    setSending(true);
+    setErrorBanner(null);
+    setSystemBanner(null);
+    setDraft('');
+    try {
+      const idempotencyKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const res = await window.sanctum.sendMessage(activeThreadId, text, idempotencyKey);
+      if (!res.ok) {
+        setErrorBanner('Message could not be sent.');
+        setDraft(text);
+        return;
+      }
+      if (res.data.message) {
+        const createdMsg = res.data.message;
+        setMessagesByThread((prev) => {
+          const list = prev[activeThreadId] ?? [];
+          if (list.some((m) => m.id === createdMsg.id)) return prev;
+          return { ...prev, [activeThreadId]: [...list, createdMsg] };
+        });
+      }
+      if (res.data.run) {
+        setActiveRunByThread((prev) => ({ ...prev, [activeThreadId]: res.data.run!.id }));
+      }
+    } catch {
+      setErrorBanner('Could not reach the local daemon.');
+      setDraft(text);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void handleSendMessage();
+    }
+  };
+
+  const handleStopActiveRun = async () => {
+    if (!window.sanctum) return;
+    if (activeRunId) {
+      await window.sanctum.stopRun(activeRunId);
+      setActiveRunByThread((prev) => (activeThreadId ? { ...prev, [activeThreadId]: null } : prev));
+    } else {
+      await handleGlobalStop();
+    }
+  };
+
+  const handleResolveApproval = async (
+    approvalId: string,
+    decision: 'approved' | 'edited_approved' | 'denied',
+    editedArgs?: Record<string, unknown>,
+  ) => {
+    if (!window.sanctum) return;
+    const res = await window.sanctum.resolveApproval(approvalId, decision, editedArgs);
+    if (!res.ok) {
+      setErrorBanner(res.data.message || 'Could not resolve approval.');
+      return;
+    }
+    if (res.data.approval && selectedBot) {
+      const updated = res.data.approval;
+      setApprovalsByBot((prev) => ({
+        ...prev,
+        [selectedBot.id]: (prev[selectedBot.id] ?? []).map((a) =>
+          a.id === updated.id ? updated : a,
+        ),
+      }));
+    }
+  };
+
+  const shellClasses = [
+    'app-shell',
+    panelOpen ? 'panel-open' : '',
+    sidebarCollapsed ? 'sidebar-collapsed' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div className={shellClasses}>
+      <ContactSidebar
+        bots={bots}
+        selectedBotId={selectedBotId}
+        botPreviews={botPreviews}
+        theme={theme}
+        searchOpen={searchOpen}
+        searchQuery={searchQuery}
+        hasActiveRuns={hasActiveRuns}
+        onToggleSearch={() => setSearchOpen((prev) => !prev)}
+        onSearchChange={setSearchQuery}
+        onSelectBot={(id) => {
+          setSelectedBotId(id);
+          setErrorBanner(null);
+        }}
+        onOpenCreateBot={() => setCreateModalOpen(true)}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        onGlobalStop={() => void handleGlobalStop()}
+      />
+
+      <main className="chat-pane" aria-label="Conversation">
+        {selectedBot && (
+          <div className="chat-header-bar">
+            {sidebarCollapsed && (
+              <div className="chat-header-left">
+                <button
+                  type="button"
+                  className="icon-circle"
+                  aria-label="Show sidebar"
+                  title="Show sidebar (Ctrl+B)"
+                  onClick={() => setSidebarCollapsed(false)}
+                >
+                  <PanelLeft size={16} strokeWidth={1.6} />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="chat-header-pill"
+              data-testid="chat-header-pill"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((prev) => !prev)}
+            >
+              <BotAvatar bot={selectedBot} theme={theme} size={24} />
+              <span>{selectedBot.name}</span>
+              {selectedBot.status === 'working' && (
+                <span className="status-dot working" aria-label="Working" />
+              )}
+              {selectedBot.status === 'needs_you' && (
+                <span className="status-dot amber" aria-label="Needs you" />
+              )}
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="chat-scroll">
+            <div className="chat-col" style={{ gap: 14, paddingTop: 24 }}>
+              <div className="skeleton-bar" style={{ width: '48%' }} />
+              <div className="skeleton-bar" style={{ width: '72%' }} />
+              <div className="skeleton-bar" style={{ width: '36%' }} />
+            </div>
+          </div>
+        ) : !selectedBot ? (
+          <div className="empty-state">
+            <div className="empty-state-title">Welcome to Sanctum</div>
+            <div className="empty-state-sub">
+              Create your first local bot to start chatting, running tasks, and automating routines.
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setCreateModalOpen(true)}
+            >
+              <Plus size={15} strokeWidth={1.8} />
+              <span>New bot</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="chat-scroll" data-testid="chat-stream">
+              <div className="chat-col">
+                {activeMessages.length === 0 && activeApprovals.length === 0 && !activeStreamingText && (
+                  <div className="empty-state" style={{ paddingTop: 80 }}>
+                    <BotAvatar bot={selectedBot} theme={theme} size={48} />
+                    <div className="empty-state-title">{selectedBot.name}</div>
+                    <div className="empty-state-sub">
+                      {selectedBot.job || 'Send a message below to get started.'}
+                    </div>
+                  </div>
+                )}
+
+                {activeMessages.map((msg) => {
+                  if (msg.senderType === 'user') {
+                    return (
+                      <div key={msg.id} className="msg-user" data-testid="user-message">
+                        {msg.contentMd}
+                      </div>
+                    );
+                  }
+                  if (msg.senderType === 'system') {
+                    return (
+                      <div key={msg.id} className="msg-system-note">
+                        {msg.contentMd}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={msg.id} data-testid="bot-message">
+                      <MarkdownMessage
+                        content={msg.contentMd}
+                        attachmentsJson={msg.attachmentsJson}
+                      />
+                    </div>
+                  );
+                })}
+
+                {activeStepProgress && (
+                  <div className="step-progress" data-testid="step-progress">
+                    <span className="status-dot working" aria-hidden="true" />
+                    <span>{activeStepProgress}</span>
+                  </div>
+                )}
+
+                {activeStreamingText && (
+                  <div data-testid="streaming-message">
+                    <MarkdownMessage content={activeStreamingText} />
+                  </div>
+                )}
+
+                {activeApprovals.map((approval) => (
+                  <ApprovalCard
+                    key={approval.id}
+                    approval={approval}
+                    onResolve={handleResolveApproval}
+                  />
+                ))}
+
+                {systemBanner && (
+                  <div className="msg-system-note" data-testid="system-banner">
+                    {systemBanner}
+                  </div>
+                )}
+
+                {errorBanner && (
+                  <div className="msg-error-banner" role="alert" data-testid="error-banner">
+                    <span>{errorBanner}</span>
+                    <button
+                      type="button"
+                      className="btn btn-neutral"
+                      onClick={() => {
+                        setErrorBanner(null);
+                        void loadBots();
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                <div ref={chatEndRef} />
+              </div>
+            </div>
+
+            <div className="composer-wrap">
+              <div className="composer">
+                <textarea
+                  rows={1}
+                  className="composer-input"
+                  data-testid="composer-input"
+                  placeholder={`Message ${selectedBot.name}`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  aria-label={`Message ${selectedBot.name}`}
+                />
+                {activeRunId || selectedBot.status === 'working' ? (
+                  <button
+                    type="button"
+                    className="send-circle stop-mode"
+                    data-testid="composer-stop-btn"
+                    aria-label="Stop"
+                    title="Stop active run"
+                    onClick={() => void handleStopActiveRun()}
+                  >
+                    <Square size={14} strokeWidth={2} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="send-circle"
+                    data-testid="composer-send-btn"
+                    aria-label="Send message"
+                    disabled={!draft.trim() || sending}
+                    onClick={() => void handleSendMessage()}
+                  >
+                    <ArrowUp size={17} strokeWidth={2} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      <RightPanelShell
+        bot={selectedBot}
+        theme={theme}
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+      />
+
+      {createModalOpen && (
+        <CreateBotModal
+          theme={theme}
+          defaultProviderId={defaultProviderId}
+          defaultModelId={defaultModelId}
+          onClose={() => setCreateModalOpen(false)}
+          onCreate={handleCreateBot}
+        />
+      )}
+    </div>
+  );
+}
