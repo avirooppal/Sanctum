@@ -385,6 +385,7 @@ export interface CreateRunInput {
   readonly triggerKind: TriggerKind;
   readonly modelId: string;
   readonly status?: RunStatus;
+  readonly tainted?: boolean;
 }
 
 export interface CreateApprovalInput {
@@ -666,15 +667,25 @@ export class StorageRepositories {
     create: (input: CreateRunInput): Run => {
       const id = input.id ?? generateId('run');
       const status = input.status ?? 'queued';
+      const tainted = input.tainted ? 1 : 0;
       const startedAt = status === 'running' ? new Date().toISOString() : null;
       this.db
         .prepare(
           `INSERT INTO runs (
             id, thread_id, bot_id, trigger_kind, status, tainted, model_id,
             step_count, prompt_tokens, completion_tokens, started_at
-          ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)`,
         )
-        .run(id, input.threadId, input.botId, input.triggerKind, status, input.modelId, startedAt);
+        .run(
+          id,
+          input.threadId,
+          input.botId,
+          input.triggerKind,
+          status,
+          tainted,
+          input.modelId,
+          startedAt,
+        );
       return this.runs.getById(id)!;
     },
 

@@ -709,6 +709,7 @@ export class RoutineEngine {
     const { runHandle } = await this.harness.sendUserMessage(thread.id, req.prompt, {
       triggerKind: req.triggerKind,
       botId: req.routine.botId,
+      initialTainted: Boolean(req.taintRun),
     });
 
     targetRunId = runHandle.run.id;
