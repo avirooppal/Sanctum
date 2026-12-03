@@ -1,2 +1,36 @@
-// Carried-over capabilities scaffold (RAG, OCR/STT, Checkpoints — implemented in T-06).
 export const CAPABILITIES_MODULE = 'capabilities' as const;
+
+export {
+  RagVault,
+  type RagDocumentInput,
+  type RagChunk,
+  type RagIndexedDocument,
+  type RagSearchHit,
+  type RagIngestResult,
+  type RagVaultOptions,
+} from './rag-vault.js';
+
+export {
+  OcrSidecarAdapter,
+  SttSidecarAdapter,
+  type SidecarAdapterOptions,
+  type SidecarHealthResult,
+  type OcrExtractRequest,
+  type OcrExtractResult,
+  type SttTranscribeRequest,
+  type SttTranscribeResult,
+} from './ocr-stt-adapters.js';
+
+export {
+  PlanModeManager,
+  PlanApprovalRequiredError,
+  type PlanState,
+  type BotPlanRecord,
+} from './plan-mode.js';
+
+export {
+  CheckpointStore,
+  generateUnifiedDiff,
+  type FileCheckpointMetadata,
+  type RewindResult,
+} from './checkpoints.js';

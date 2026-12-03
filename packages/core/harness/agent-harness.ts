@@ -10,6 +10,7 @@ import type {
   IContainerRuntime,
   IModelProvider,
   Message,
+  ModelInfo,
   ProtocolEvent,
   ProviderId,
   Run,
@@ -160,6 +161,19 @@ export class AgentHarness {
 
   public setProvider(provider: IModelProvider): void {
     this.providers.set(provider.providerId, provider);
+  }
+
+  public async listModels(): Promise<ModelInfo[]> {
+    const all: ModelInfo[] = [];
+    for (const provider of this.providers.values()) {
+      try {
+        const models = await provider.listModels();
+        all.push(...models);
+      } catch {
+        // Ignore unavailable local provider during discovery
+      }
+    }
+    return all;
   }
 
   private scrubText(text: string): string {

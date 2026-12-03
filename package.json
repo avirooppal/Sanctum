@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "test:live-ollama": "node scripts/test-live-ollama.mjs",
     "test:e2e": "playwright test",
-    "eval:mock": "node -e \"console.log('40-task mock eval suite wired in T-06'); process.exit(0);\"",
+    "eval:mock": "tsc -b && node tests/evals/run-eval.ts",
     "verify:container": "node scripts/verify-container.mjs",
     "package:win": "node -e \"console.log('NSIS packaging wired in T-10'); process.exit(0);\""
   },
