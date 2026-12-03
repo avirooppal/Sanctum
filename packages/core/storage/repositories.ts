@@ -17,6 +17,10 @@ import {
   type Message,
   type ProviderId,
   type RiskCategory,
+  type Routine,
+  type RoutineRun,
+  type RoutineRunOutcome,
+  type RoutineTriggerType,
   type Run,
   type RunStatus,
   type SenderType,
@@ -275,6 +279,58 @@ function mapUsageDaily(row: UsageDailyRow): UsageDaily {
   };
 }
 
+interface RoutineRow {
+  id: string;
+  bot_id: string;
+  name: string;
+  prompt: string;
+  trigger_type: RoutineTriggerType;
+  schedule_json: string;
+  keep_awake_ac: number;
+  catchup_limit_hours: number;
+  enabled: number;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  created_at: string;
+}
+
+function mapRoutine(row: RoutineRow): Routine {
+  return {
+    id: row.id,
+    botId: row.bot_id,
+    name: row.name,
+    prompt: row.prompt,
+    triggerType: row.trigger_type,
+    scheduleJson: row.schedule_json,
+    keepAwakeAc: row.keep_awake_ac === 1,
+    catchupLimitHours: row.catchup_limit_hours,
+    enabled: row.enabled === 1,
+    nextRunAt: row.next_run_at,
+    lastRunAt: row.last_run_at,
+    createdAt: row.created_at,
+  };
+}
+
+interface RoutineRunRow {
+  id: string;
+  routine_id: string;
+  run_id: string | null;
+  scheduled_for: string;
+  outcome: RoutineRunOutcome;
+  created_at: string;
+}
+
+function mapRoutineRun(row: RoutineRunRow): RoutineRun {
+  return {
+    id: row.id,
+    routineId: row.routine_id,
+    runId: row.run_id,
+    scheduledFor: row.scheduled_for,
+    outcome: row.outcome,
+    createdAt: row.created_at,
+  };
+}
+
 // --- Input Types ---
 
 export interface CreateBotInput {
@@ -366,6 +422,30 @@ export interface AppendActivityInput {
   readonly kind: ActivityEventKind;
   readonly summary: string;
   readonly detailJson?: string | null;
+}
+
+export interface UpsertRoutineRecordInput {
+  readonly id?: string;
+  readonly botId: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly triggerType: RoutineTriggerType;
+  readonly scheduleJson: string;
+  readonly keepAwakeAc?: boolean;
+  readonly catchupLimitHours?: number;
+  readonly enabled?: boolean;
+  readonly nextRunAt?: string | null;
+  readonly lastRunAt?: string | null;
+  readonly createdAt?: string;
+}
+
+export interface CreateRoutineRunInput {
+  readonly id?: string;
+  readonly routineId: string;
+  readonly runId?: string | null;
+  readonly scheduledFor: string;
+  readonly outcome: RoutineRunOutcome;
+  readonly createdAt?: string;
 }
 
 export interface RecordUsageDeltaInput {
@@ -729,6 +809,33 @@ export class StorageRepositories {
       }
       return this.approvals.getById(id);
     },
+
+    setExpiresAt: (id: string, expiresAt: string | null): Approval | null => {
+      this.db
+        .prepare(`UPDATE approvals SET expires_at = ? WHERE id = ? AND status = 'pending'`)
+        .run(expiresAt, id);
+      return this.approvals.getById(id);
+    },
+
+    listExpiredPending: (nowIso: string): Approval[] => {
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM approvals
+           WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?
+           ORDER BY expires_at ASC`,
+        )
+        .all(nowIso) as ApprovalRow[];
+      return rows.map(mapApproval);
+    },
+
+    expire: (id: string, resolvedAtIso: string): Approval | null => {
+      this.db
+        .prepare(
+          `UPDATE approvals SET status = 'expired', resolved_at = ? WHERE id = ? AND status = 'pending'`,
+        )
+        .run(resolvedAtIso, id);
+      return this.approvals.getById(id);
+    },
   };
 
   // --- Bot Memories (200-note cap, 500-char cap, <=1500-token ranked prompt selection) ---
@@ -970,6 +1077,159 @@ export class StorageRepositories {
       } catch {
         return defaultValue;
       }
+    },
+  };
+
+  // --- Routines ---
+  public readonly routines = {
+    upsert: (input: UpsertRoutineRecordInput): Routine => {
+      const id = input.id ?? generateId('rtn');
+      const existing = this.routines.getById(id);
+      const createdAt = existing?.createdAt ?? input.createdAt ?? new Date().toISOString();
+      const keepAwakeAc = input.keepAwakeAc ?? existing?.keepAwakeAc ?? false;
+      const catchupLimitHours = input.catchupLimitHours ?? existing?.catchupLimitHours ?? 12;
+      const enabled = input.enabled ?? existing?.enabled ?? true;
+      const nextRunAt = input.nextRunAt !== undefined ? input.nextRunAt : (existing?.nextRunAt ?? null);
+      const lastRunAt = input.lastRunAt !== undefined ? input.lastRunAt : (existing?.lastRunAt ?? null);
+
+      this.db
+        .prepare(
+          `INSERT INTO routines (
+            id, bot_id, name, prompt, trigger_type, schedule_json,
+            keep_awake_ac, catchup_limit_hours, enabled, next_run_at, last_run_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            bot_id = excluded.bot_id,
+            name = excluded.name,
+            prompt = excluded.prompt,
+            trigger_type = excluded.trigger_type,
+            schedule_json = excluded.schedule_json,
+            keep_awake_ac = excluded.keep_awake_ac,
+            catchup_limit_hours = excluded.catchup_limit_hours,
+            enabled = excluded.enabled,
+            next_run_at = excluded.next_run_at,
+            last_run_at = excluded.last_run_at`,
+        )
+        .run(
+          id,
+          input.botId,
+          input.name,
+          input.prompt,
+          input.triggerType,
+          input.scheduleJson,
+          keepAwakeAc ? 1 : 0,
+          Math.max(0, Math.floor(catchupLimitHours)),
+          enabled ? 1 : 0,
+          nextRunAt,
+          lastRunAt,
+          createdAt,
+        );
+      return this.routines.getById(id)!;
+    },
+
+    getById: (id: string): Routine | null => {
+      const row = this.db
+        .prepare('SELECT * FROM routines WHERE id = ?')
+        .get(id) as RoutineRow | undefined;
+      return row ? mapRoutine(row) : null;
+    },
+
+    listAll: (): Routine[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM routines ORDER BY created_at ASC')
+        .all() as RoutineRow[];
+      return rows.map(mapRoutine);
+    },
+
+    listByBot: (botId: string): Routine[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at ASC')
+        .all(botId) as RoutineRow[];
+      return rows.map(mapRoutine);
+    },
+
+    listEnabled: (): Routine[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM routines WHERE enabled = 1 ORDER BY created_at ASC')
+        .all() as RoutineRow[];
+      return rows.map(mapRoutine);
+    },
+
+    setEnabled: (id: string, enabled: boolean, nextRunAt?: string | null): Routine | null => {
+      const existing = this.routines.getById(id);
+      if (!existing) return null;
+      const resolvedNextRunAt = nextRunAt !== undefined ? nextRunAt : existing.nextRunAt ?? null;
+      this.db
+        .prepare('UPDATE routines SET enabled = ?, next_run_at = ? WHERE id = ?')
+        .run(enabled ? 1 : 0, resolvedNextRunAt, id);
+      return this.routines.getById(id);
+    },
+
+    updateScheduleState: (
+      id: string,
+      patch: { nextRunAt?: string | null; lastRunAt?: string | null },
+    ): Routine | null => {
+      const existing = this.routines.getById(id);
+      if (!existing) return null;
+      const nextRunAt = patch.nextRunAt !== undefined ? patch.nextRunAt : (existing.nextRunAt ?? null);
+      const lastRunAt = patch.lastRunAt !== undefined ? patch.lastRunAt : (existing.lastRunAt ?? null);
+      this.db
+        .prepare('UPDATE routines SET next_run_at = ?, last_run_at = ? WHERE id = ?')
+        .run(nextRunAt, lastRunAt, id);
+      return this.routines.getById(id);
+    },
+
+    delete: (id: string): boolean => {
+      const info = this.db.prepare('DELETE FROM routines WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+  };
+
+  // --- Routine Runs ---
+  public readonly routineRuns = {
+    create: (input: CreateRoutineRunInput): RoutineRun => {
+      const id = input.id ?? generateId('rrun');
+      const createdAt = input.createdAt ?? new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO routine_runs (id, routine_id, run_id, scheduled_for, outcome, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, input.routineId, input.runId ?? null, input.scheduledFor, input.outcome, createdAt);
+      return this.routineRuns.getById(id)!;
+    },
+
+    getById: (id: string): RoutineRun | null => {
+      const row = this.db
+        .prepare('SELECT * FROM routine_runs WHERE id = ?')
+        .get(id) as RoutineRunRow | undefined;
+      return row ? mapRoutineRun(row) : null;
+    },
+
+    getByRunId: (runId: string): RoutineRun | null => {
+      const row = this.db
+        .prepare('SELECT * FROM routine_runs WHERE run_id = ?')
+        .get(runId) as RoutineRunRow | undefined;
+      return row ? mapRoutineRun(row) : null;
+    },
+
+    listByRoutine: (routineId: string, limit = 100): RoutineRun[] => {
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM routine_runs WHERE routine_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+        )
+        .all(routineId, limit) as RoutineRunRow[];
+      return rows.map(mapRoutineRun);
+    },
+
+    updateOutcome: (id: string, outcome: RoutineRunOutcome): RoutineRun | null => {
+      this.db.prepare('UPDATE routine_runs SET outcome = ? WHERE id = ?').run(outcome, id);
+      return this.routineRuns.getById(id);
+    },
+
+    updateOutcomeByRunId: (runId: string, outcome: RoutineRunOutcome): RoutineRun | null => {
+      this.db.prepare('UPDATE routine_runs SET outcome = ? WHERE run_id = ?').run(outcome, runId);
+      return this.routineRuns.getByRunId(runId);
     },
   };
 }
