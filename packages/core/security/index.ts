@@ -57,3 +57,20 @@ export {
   type AuditLogOptions,
   type VerifyAuditChainResult,
 } from './audit-log.js';
+
+export {
+  UpdateVerifier,
+  UpdateVerificationError,
+  UpdateManifestSchema,
+  parseStrictSemVer,
+  compareSemVer,
+  canonicalizeUpdateManifest,
+  signUpdateManifest,
+  type ParsedSemVer,
+  type UpdateManifest,
+  type UnsignedUpdateManifest,
+  type UpdateVerificationErrorCode,
+  type UpdateVerificationResult,
+  type InstallerInput,
+  type UpdateVerifierOptions,
+} from './update-verifier.js';
