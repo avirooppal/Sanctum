@@ -24,3 +24,19 @@ export {
   type AppendActivityInput,
   type RecordUsageDeltaInput,
 } from './repositories.js';
+export {
+  BACKUP_MAGIC,
+  MIN_BACKUP_PASSWORD_LENGTH,
+  DEFAULT_KDF_ITERATIONS,
+  BackupError,
+  validateArchiveRelativePath,
+  exportBackup,
+  restoreBackup,
+  type BackupErrorCode,
+  type BackupFileEntry,
+  type BackupManifest,
+  type ExportBackupOptions,
+  type ExportBackupResult,
+  type RestoreBackupOptions,
+  type RestoreBackupResult,
+} from './backup-restore.js';
