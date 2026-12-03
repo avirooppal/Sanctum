@@ -381,7 +381,9 @@ export class DaemonServer {
 
         // Elevating autonomy beyond default or enabling allowSendAsUser requires trusted pipe
         const wantsElevated =
-          autonomyParsed.data === 'full_access' || body.allowSendAsUser === true;
+          autonomyParsed.data === 'auto_safe' ||
+          autonomyParsed.data === 'full_access' ||
+          body.allowSendAsUser === true;
         if (wantsElevated && !requireTrustedChannel(channel, res, 'bots.create.elevated')) {
           return;
         }
