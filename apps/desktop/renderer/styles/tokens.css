@@ -1,0 +1,100 @@
+/* =====================================================================
+   SANCTUM DESKTOP DESIGN TOKENS (spec/06-ui-design.md) — 100% OFFLINE
+   WCAG AA >= 4.5:1 verified pairs. Zero gradients, zero glassmorphism.
+   ===================================================================== */
+
+:root {
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+  /* Light Theme Surfaces & Text */
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: #F6F6F7;
+  --bg-surface-subtle: #EFEFF2;
+  --bg-surface-hover: #E6E6EB;
+  --bg-surface-elevated: #FFFFFF;
+  --border-hairline: #EAEAEF;
+  --border-control: #DCDCE2;
+
+  --text-primary: #1D1D1F;
+  --text-on-bubble: #1D1D1F;
+  --text-secondary: #5C5C66;
+  --text-muted: #63636D;
+
+  /* Semantic Status Tokens */
+  --status-needs-you: #9A5500;
+  --status-needs-you-dot: #E08B1A;
+  --status-needs-you-bg: #FEF5E7;
+  --status-working: #1967D2;
+  --status-success: #157347;
+  --status-success-bg: #EAF6EF;
+  --status-danger: #C62828;
+  --status-danger-bg: #FDECEC;
+  --status-offline: #63636D;
+
+  /* Default Accent (cobalt) */
+  --bot-accent: #1967D2;
+  --bot-accent-soft: rgba(25, 103, 210, 0.14);
+  --room-neutral: #1C1C1E;
+
+  /* Elevation (Flat-first; never applied to chat bubbles) */
+  --shadow-pill: 0 2px 10px rgba(0, 0, 0, 0.06);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.12);
+  --backdrop: rgba(0, 0, 0, 0.28);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-row: 12px;
+  --radius-card: 14px;
+  --radius-bubble: 16px;
+  --radius-user: 20px;
+  --radius-pill: 9999px;
+
+  /* Motion */
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #1C1C1E;
+  --bg-sidebar: #18181A;
+  --bg-surface-subtle: #28282B;
+  --bg-surface-hover: #323236;
+  --bg-surface-elevated: #252528;
+  --border-hairline: #2C2C30;
+  --border-control: #3A3A40;
+
+  --text-primary: #F2F2F5;
+  --text-on-bubble: #EAEAEF;
+  --text-secondary: #A1A1AA;
+  --text-muted: #8E8E98;
+
+  --status-needs-you: #F5A623;
+  --status-needs-you-dot: #F5A623;
+  --status-needs-you-bg: rgba(245, 166, 35, 0.14);
+  --status-working: #60A5FA;
+  --status-success: #34D399;
+  --status-success-bg: rgba(52, 211, 153, 0.14);
+  --status-danger: #F87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-offline: #8E8E98;
+
+  --room-neutral: #3A3A40;
+  --shadow-pill: 0 2px 12px rgba(0, 0, 0, 0.35);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --backdrop: rgba(0, 0, 0, 0.55);
+}
+
+/* Curated Per-Bot Accents (White #FFFFFF text >= 5.0:1) */
+[data-theme="light"][data-accent="cobalt"]     { --bot-accent: #1967D2; --bot-accent-soft: rgba(25, 103, 210, 0.14); }
+[data-theme="dark"][data-accent="cobalt"]      { --bot-accent: #2563EB; --bot-accent-soft: rgba(37, 99, 235, 0.22); }
+[data-theme="light"][data-accent="berry"]      { --bot-accent: #BC1E6C; --bot-accent-soft: rgba(188, 30, 108, 0.14); }
+[data-theme="dark"][data-accent="berry"]       { --bot-accent: #C62473; --bot-accent-soft: rgba(198, 36, 115, 0.22); }
+[data-theme="light"][data-accent="violet"]     { --bot-accent: #6B35CE; --bot-accent-soft: rgba(107, 53, 206, 0.14); }
+[data-theme="dark"][data-accent="violet"]      { --bot-accent: #7C52D8; --bot-accent-soft: rgba(124, 82, 216, 0.22); }
+[data-theme="light"][data-accent="emerald"]    { --bot-accent: #0F7652; --bot-accent-soft: rgba(15, 118, 82, 0.14); }
+[data-theme="dark"][data-accent="emerald"]     { --bot-accent: #0F7652; --bot-accent-soft: rgba(15, 118, 82, 0.24); }
+[data-theme="light"][data-accent="terracotta"] { --bot-accent: #C0481D; --bot-accent-soft: rgba(192, 72, 29, 0.14); }
+[data-theme="dark"][data-accent="terracotta"]  { --bot-accent: #C2410C; --bot-accent-soft: rgba(194, 65, 12, 0.22); }
+[data-theme="light"][data-accent="slate"]      { --bot-accent: #475569; --bot-accent-soft: rgba(71, 85, 105, 0.14); }
+[data-theme="dark"][data-accent="slate"]       { --bot-accent: #475569; --bot-accent-soft: rgba(71, 85, 105, 0.26); }

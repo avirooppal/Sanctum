@@ -3,11 +3,13 @@
   "compilerOptions": {
     "composite": true,
     "rootDir": ".",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "references": [
     { "path": "../../packages/contracts" }
   ],
-  "include": ["./**/*.ts"],
-  "exclude": ["./dist", "./node_modules"]
+  "include": ["./main/**/*.ts"],
+  "exclude": ["./dist", "./node_modules", "./renderer", "./preload"]
 }

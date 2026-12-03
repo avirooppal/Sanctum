@@ -1,4 +1,330 @@
-import { PROTOCOL_VERSION } from '@sanctum/contracts';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { app, globalShortcut, ipcMain, session, type BrowserWindow } from 'electron';
+import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
+import { DaemonClient } from './daemon-client.js';
+import { ElectronEgressLock } from './egress-lock.js';
+import { SanctumTray } from './tray.js';
+import { createMainWindow, createOverlayWindow } from './windows.js';
 
-// Electron Main process scaffold (implemented in T-08).
 export const DESKTOP_MAIN_PROTOCOL = PROTOCOL_VERSION;
+
+const mainDir = path.dirname(fileURLToPath(import.meta.url));
+const desktopRoot = path.resolve(mainDir, '../..');
+const isTestMode = process.env.SANCTUM_TEST_MODE === '1';
+
+let mainWindow: BrowserWindow | null = null;
+let overlayWindow: BrowserWindow | null = null;
+let tray: SanctumTray | null = null;
+let isQuitting = false;
+const egressLock = new ElectronEgressLock();
+const activeThreadStreams = new Map<string, () => void>();
+
+export interface OverlayStatePayload {
+  readonly visible: boolean;
+  readonly botId: string | null;
+  readonly botName: string;
+  readonly status: 'working' | 'needs_you' | 'idle';
+  readonly text: string;
+}
+
+function createDaemonClientFromEnv(): DaemonClient | null {
+  const httpUrl = process.env.SANCTUM_DAEMON_URL;
+  const pipePath = process.env.SANCTUM_DAEMON_PIPE;
+  const bearerToken = process.env.SANCTUM_DAEMON_TOKEN;
+  if (!httpUrl || !pipePath || !bearerToken) {
+    return null;
+  }
+  return new DaemonClient({ httpUrl, pipePath, bearerToken });
+}
+
+const daemonClient = createDaemonClientFromEnv();
+
+function requireDaemon(): DaemonClient {
+  if (!daemonClient) {
+    throw new Error('Daemon connection is not configured.');
+  }
+  return daemonClient;
+}
+
+function broadcastToWindows(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send(channel, payload);
+  }
+}
+
+async function triggerGlobalStop(): Promise<{
+  ok: boolean;
+  stoppedRunIds: string[];
+  elapsedMs: number;
+}> {
+  const startedAt = Date.now();
+  if (!daemonClient) {
+    return { ok: false, stoppedRunIds: [], elapsedMs: Date.now() - startedAt };
+  }
+  const res = await daemonClient.pipeRequest<{ ok?: boolean; stoppedRunIds?: string[] }>(
+    'POST',
+    '/v1/control/stop-all',
+  );
+  const elapsedMs = Date.now() - startedAt;
+  const stoppedRunIds = Array.isArray(res.data.stoppedRunIds) ? res.data.stoppedRunIds : [];
+  broadcastToWindows('sanctum:global-stop', {
+    ok: res.ok,
+    stoppedRunIds,
+    elapsedMs,
+  });
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.hide();
+  }
+  tray?.updateStatus('All bots stopped');
+  return { ok: res.ok, stoppedRunIds, elapsedMs };
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('sanctum:get-config', () => ({
+    protocolVersion: PROTOCOL_VERSION,
+    testMode: isTestMode,
+    connected: daemonClient !== null,
+  }));
+
+  ipcMain.handle('sanctum:get-egress-stats', () => egressLock.getStats());
+
+  ipcMain.handle('sanctum:health', async () => {
+    const res = await requireDaemon().httpRequest('GET', '/v1/health');
+    return res;
+  });
+
+  ipcMain.handle('sanctum:list-bots', async () => {
+    const res = await requireDaemon().httpRequest('GET', '/v1/bots');
+    return res;
+  });
+
+  ipcMain.handle('sanctum:create-bot', async (_event, payload: Record<string, unknown>) => {
+    // Use Trusted Channel Named Pipe so elevated autonomy / settings succeed safely
+    return requireDaemon().pipeRequest('POST', '/v1/bots', payload);
+  });
+
+  ipcMain.handle(
+    'sanctum:update-bot',
+    async (_event, botId: string, payload: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/bots/${encodeURIComponent(botId)}`,
+        payload,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:delete-bot', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/bots/${encodeURIComponent(botId)}`);
+  });
+
+  ipcMain.handle('sanctum:list-threads', async (_event, botId?: string) => {
+    const query = botId ? `?botId=${encodeURIComponent(botId)}` : '';
+    return requireDaemon().httpRequest('GET', `/v1/threads${query}`);
+  });
+
+  ipcMain.handle('sanctum:create-thread', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().httpRequest('POST', '/v1/threads', payload);
+  });
+
+  ipcMain.handle('sanctum:list-messages', async (_event, threadId: string, afterSeq = 0) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/threads/${encodeURIComponent(threadId)}/messages?after=${Math.max(0, Math.floor(afterSeq))}`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:send-message',
+    async (
+      _event,
+      threadId: string,
+      contentMd: string,
+      idempotencyKey?: string,
+    ) => {
+      return requireDaemon().httpRequest(
+        'POST',
+        `/v1/threads/${encodeURIComponent(threadId)}/messages`,
+        { contentMd, ...(idempotencyKey ? { idempotencyKey } : {}) },
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:subscribe-thread', (_event, threadId: string, afterSeq = 0) => {
+    const existing = activeThreadStreams.get(threadId);
+    if (existing) {
+      existing();
+      activeThreadStreams.delete(threadId);
+    }
+    const client = requireDaemon();
+    const unsub = client.subscribeThreadEvents(
+      threadId,
+      afterSeq,
+      (ev: ProtocolEvent) => {
+        broadcastToWindows('sanctum:protocol-event', ev);
+      },
+      (err) => {
+        broadcastToWindows('sanctum:stream-error', {
+          threadId,
+          message: err.message,
+        });
+      },
+    );
+    activeThreadStreams.set(threadId, unsub);
+    return { ok: true };
+  });
+
+  ipcMain.handle('sanctum:unsubscribe-thread', (_event, threadId: string) => {
+    const existing = activeThreadStreams.get(threadId);
+    if (existing) {
+      existing();
+      activeThreadStreams.delete(threadId);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('sanctum:list-approvals', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/approvals`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:resolve-approval',
+    async (
+      _event,
+      approvalId: string,
+      decision: 'approved' | 'edited_approved' | 'denied' | 'expired',
+      editedArgs?: Record<string, unknown>,
+    ) => {
+      // High-risk mutation: MUST travel over Trusted Channel Named Pipe
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/approvals/${encodeURIComponent(approvalId)}/resolve`,
+        { decision, ...(editedArgs ? { editedArgs } : {}) },
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:stop-run', async (_event, runId: string) => {
+    return requireDaemon().httpRequest('POST', `/v1/runs/${encodeURIComponent(runId)}/stop`);
+  });
+
+  ipcMain.handle('sanctum:stop-all', async () => {
+    return triggerGlobalStop();
+  });
+
+  ipcMain.handle('sanctum:overlay-update', (_event, payload: OverlayStatePayload) => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('sanctum:overlay-state', payload);
+      if (payload.visible && !isTestMode) {
+        overlayWindow.showInactive();
+      } else if (!payload.visible) {
+        overlayWindow.hide();
+      }
+    }
+    tray?.updateStatus(payload.visible ? payload.text : 'All bots idle');
+    return { ok: true };
+  });
+
+  ipcMain.handle('sanctum:focus-bot', (_event, botId: string | null) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      if (botId) {
+        mainWindow.webContents.send('sanctum:select-bot', { botId });
+      }
+    }
+    return { ok: true };
+  });
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+const hasLock = isTestMode ? true : app.requestSingleInstanceLock();
+if (!hasLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    showMainWindow();
+  });
+
+  app.whenReady().then(() => {
+    // 1. Install deny-by-default egress lock BEFORE creating any windows
+    egressLock.install(session.defaultSession);
+
+    // 2. Register IPC handlers
+    registerIpcHandlers();
+
+    // 3. Create main window + glanceable overlay window
+    const preloadPath = path.join(desktopRoot, 'dist/preload/index.cjs');
+    const rendererHtmlPath = path.join(desktopRoot, 'dist/renderer/index.html');
+    const devServerUrl = process.env.SANCTUM_RENDERER_DEV_URL;
+
+    mainWindow = createMainWindow({ preloadPath, rendererHtmlPath, devServerUrl });
+    overlayWindow = createOverlayWindow({ preloadPath, rendererHtmlPath, devServerUrl });
+
+    mainWindow.on('close', (event) => {
+      if (!isQuitting && !isTestMode) {
+        event.preventDefault();
+        mainWindow?.hide();
+      }
+    });
+
+    // 4. Windows System Tray (skipped only when icon not needed or cleanly initialized)
+    if (!isTestMode) {
+      const iconPath = path.join(desktopRoot, 'renderer/assets/logo.jpg');
+      tray = new SanctumTray({
+        iconPath,
+        onShow: () => showMainWindow(),
+        onStopAll: () => {
+          void triggerGlobalStop();
+        },
+        onQuit: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      });
+      tray.init();
+    }
+
+    // 5. Global Stop hotkey (Ctrl+Alt+S)
+    try {
+      const registered = globalShortcut.register('CommandOrControl+Alt+S', () => {
+        void triggerGlobalStop();
+      });
+      if (!registered && !isTestMode) {
+        console.warn('[Sanctum] Global shortcut Ctrl+Alt+S could not be registered.');
+      }
+    } catch {
+      // Non-fatal if OS rejects global shortcut registration
+    }
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    for (const unsub of activeThreadStreams.values()) {
+      unsub();
+    }
+    activeThreadStreams.clear();
+    globalShortcut.unregisterAll();
+    tray?.destroy();
+  });
+
+  app.on('window-all-closed', () => {
+    if (isTestMode || process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}

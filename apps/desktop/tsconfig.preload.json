@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "rootDir": "./preload",
+    "outDir": "./dist/preload",
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": ["./preload/**/*.ts"],
+  "exclude": ["./dist", "./node_modules"]
+}
