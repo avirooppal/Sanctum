@@ -18,8 +18,8 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | ID | Title | Status | Blockers | Spec Files | Branch |
 |---|---|---|---|---|---|
 | `T-01` | Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks | `done` | None | `02`, `03`, `04`, `07` | `feat/t01-scaffold` |
-| `T-02` | Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon | `todo` | `T-01` | `01`, `02`, `03`, `04`, `05`, `07` | `feat/t02-harness` |
-| `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `todo` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
+| `T-02` | Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon | `done` | `T-01` | `01`, `02`, `03`, `04`, `05`, `07` | `feat/t02-harness` |
+| `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `done` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
 | `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `todo` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
 | `T-05` | Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) | `todo` | `T-02` | `02`, `03`, `04`, `07` | `feat/t05-routines` |
 | `T-06` | Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over | `todo` | `T-02`, `T-04` | `01`, `02`, `04`, `05`, `07` | `feat/t06-apps-mcp` |
@@ -29,7 +29,11 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `todo` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
 
 ## Next Unblocked Tickets
-- **`T-02`** (Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon — `feat/t02-harness`) and **`T-03`** (Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover — `feat/t03-computer`) — **parallel** (non-overlapping files, Risk #1 & #2).
+- **Wave 2 (Parallel — non-overlapping files):**
+  - **`T-04`** (DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing — `feat/t04-secrets`, Risk #3)
+  - **`T-05`** (Routines Engine: Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks — `feat/t05-routines`)
+  - **`T-07`** (ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater — `feat/t07-import-backup`)
+  - **`T-08`** (Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop — `feat/t08-core-ui`, Frontend)
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
@@ -40,7 +44,13 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 
 ## Known Issues
 - `npm ci` reports 4 transitive vulnerabilities in dev/tooling dependencies (`eslint@9` / `prebuild-install` deprecation warnings); non-blocking for offline dev, monitor when upgrading tooling.
+- `T-03` live WSL2 container verification (`npm run verify:container`) was not run automatically (requires live WSL2 + Podman/Docker image build); offline container/egress integration & adversarial tests all pass.
+- `T-02` Named Pipe currently uses Node `http.createServer().listen(pipePath)` (default user-session ACL); explicit Windows user-only DACL wrapper can be hardened further in `T-08`/`T-10` packaging.
 
 ## Session Log
 - **2026-12-03:** Completed brief (`00`), Sanctum audit (`01`), requirements (`02`), architecture (`03`), data model (`04`), security/privacy (`05`), approved UI design (`06`) + offline preview (`design-preview/index.html`) with Sanctum `logo.jpg`, implementation plan (`07`), `state.md`, and `AGENTS.md`. Ready to start `T-01`.
 - **2026-12-03:** Completed `T-01` (`feat/t01-scaffold`) — initialized git repo, monorepo workspaces (`packages/contracts`, `packages/core`, `apps/daemon`, `apps/desktop`), strict TS/ESLint + automated layer-boundary linter (`scripts/check-boundaries.mjs`), SQLite WAL schema + migrations (all 17 tables + FTS5), and `MockModelProvider` / `MockContainerRuntime`. Independent Test Agent uncovered a side-effect import regex bug in `scripts/check-boundaries.mjs` (fixed & covered); Acceptance Agent returned PASS. Merged to `main` and re-verified (`typecheck`, `lint`, `test` 33/33, `build` all exit 0). Unlocks parallel `T-02` and `T-03`.
+- **2026-12-03:** Completed parallel Wave 1: `T-02` (`feat/t02-harness`) and `T-03` (`feat/t03-computer`).
+  - `T-03`: Built rootless `container/bot-image/` (`Dockerfile`, `entrypoint.sh`, `bridge.mjs`), `PodmanWslRuntime` & `DockerWslRuntime`, `browser-policy.ts`, `EgressProxy`, `EgressLedger`, and `verify:container`. Independent Test Agent caught 2 real security bugs (blocked ports `11434`/`1234` only gated on local candidates; Offline Mode did not sever active in-flight HTTP sockets) — both fixed & verified (60/60 pass); Acceptance Agent returned PASS.
+  - `T-02`: Built `OllamaProvider`, `LmStudioProvider`, `LoopbackOpenAiProvider`, SQLite repositories, `taint.ts`, `SecurityGate`, HMAC `AuditLog`, `ToolCallParser`, `AgentHarness`, and Protocol v1 `DaemonServer` (Named Pipe + `127.0.0.1` HTTP/SSE). Independent Test Agent added 29 adversarial tests (all pass) and flagged `POST /v1/bots` `auto_safe` HTTP gating (tightened); Acceptance Agent returned PASS including live `npm run test:live-ollama` on local `qwen3:4b`.
+  - Merged both into `main` (`bfcfcc8`); full combined suite passes (`typecheck`, `lint`, `test` 11 files / 104/104, `build`). Unlocks Wave 2 (`T-04`, `T-05`, `T-07`, `T-08`).
