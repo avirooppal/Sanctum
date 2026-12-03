@@ -1,0 +1,45 @@
+# Sanctum Desktop — Project State (`state.md`)
+
+> **First file every new agent reads.** Only the coordinating agent edits this file. A ticket moves to `done` **only after independent verification**.
+
+## Project Summary
+Strictly local, private Windows 10/11 (incl. Home) desktop app where local-LLM AI helpers live as contacts with isolated WSL2 Linux containers, routines, inline approvals, per-bot memory, DPAPI blind secrets, opt-in apps/MCP, and calm messaging UX. Target baseline hardware: Windows 11, i5-1334U, 16 GB RAM, CPU-only, 1 TB SSD (1 active inference, 1 running container capped at 2 GB RAM / 2 vCPU).
+
+## How to Work
+1. Read `state.md`, `AGENTS.md`, and the ticket's listed spec files in `spec/`.
+2. Never mix frontend and backend in one ticket; respect `ui -> contracts -> services -> adapters`.
+3. Every frontend ticket must follow `spec/06-ui-design.md` and its named `./design-inspirations/` images.
+4. Run `npm run typecheck`, `npm run lint`, and relevant `npm test` / `npm run test:e2e` before marking a ticket `in review`.
+5. Wait for independent verification before the coordinator marks it `done`.
+
+## Ticket Board
+Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
+
+| ID | Title | Status | Blockers | Spec Files | Branch |
+|---|---|---|---|---|---|
+| `T-01` | Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks | `todo` | None | `02`, `03`, `04`, `07` | `feat/t01-scaffold` |
+| `T-02` | Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon | `todo` | `T-01` | `01`, `02`, `03`, `04`, `05`, `07` | `feat/t02-harness` |
+| `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `todo` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
+| `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `todo` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
+| `T-05` | Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) | `todo` | `T-02` | `02`, `03`, `04`, `07` | `feat/t05-routines` |
+| `T-06` | Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over | `todo` | `T-02`, `T-04` | `01`, `02`, `04`, `05`, `07` | `feat/t06-apps-mcp` |
+| `T-07` | ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater | `todo` | `T-02` | `02`, `04`, `05`, `07` | `feat/t07-import-backup` |
+| `T-08` | Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop | `todo` | `T-02` | `02`, `03`, `06`, `07` | `feat/t08-core-ui` |
+| `T-09` | Right Bot Panel (Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log) | `todo` | `T-03`, `T-04`, `T-05`, `T-08` | `02`, `06`, `07` | `feat/t09-bot-panel-ui` |
+| `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `todo` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
+
+## Next Unblocked Tickets
+- **`T-01`** (start immediately; unlocks parallel `T-02` and `T-03`).
+
+## Locked Decisions
+- **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
+- **Baseline Hardware:** 16 GB RAM, CPU-only (i5-1334U), 1 active inference, 1 container (2 GB / 2 vCPU), default `qwen3:4b` (`02-requirements.md`).
+- **UI:** Calm messenger per `spec/06-ui-design.md` (approved), 3-pill Bot Panel + drill-downs, 6 curated flat WCAG-AA bot accents, Light/Dark/System, official logo `design-inspirations/logo.jpg`.
+- **Security:** Daemon is sole enforcement point; Named Pipe trusted channel for high-risk mutations; 4 autonomy levels + Always-Ask floor + separate `allow_send_as_user`; delimiter wrapping + persistent taint; rootless containers + host egress proxy (`05-security-privacy.md`).
+- **Deferred to v1.1/v1.2:** Multi-bot Rooms (`LAT-001`), remaining 10 app connectors (`LAT-002`), OpenClaw/Hermes/Grok importers (`LAT-003`), local voice (`LAT-004`), Composio & local MCP server exposure (`LAT-005`).
+
+## Known Issues
+- None yet (pre-scaffolding).
+
+## Session Log
+- **2026-12-03:** Completed brief (`00`), Sanctum audit (`01`), requirements (`02`), architecture (`03`), data model (`04`), security/privacy (`05`), approved UI design (`06`) + offline preview (`design-preview/index.html`) with Sanctum `logo.jpg`, implementation plan (`07`), `state.md`, and `AGENTS.md`. Ready to start `T-01`.

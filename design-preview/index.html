@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-accent="cobalt">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sanctum Desktop — Offline Design Preview</title>
+<style>
+  /* =====================================================================
+     SANCTUM DESKTOP DESIGN TOKENS (spec/06-ui-design.md) — 100% OFFLINE
+     ===================================================================== */
+  :root {
+    --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #F6F6F7;
+    --bg-surface-subtle: #EFEFF2;
+    --bg-surface-hover: #E6E6EB;
+    --bg-surface-elevated: #FFFFFF;
+    --border-hairline: #EAEAEF;
+    --border-control: #DCDCE2;
+
+    --text-primary: #1D1D1F;
+    --text-on-bubble: #1D1D1F;
+    --text-secondary: #5C5C66;
+    --text-muted: #63636D;
+
+    --status-needs-you: #9A5500;
+    --status-needs-you-dot: #E08B1A;
+    --status-needs-you-bg: #FEF5E7;
+    --status-working: #1967D2;
+    --status-success: #157347;
+    --status-danger: #C62828;
+    --status-danger-bg: #FDECEC;
+    --status-offline: #63636D;
+
+    --bot-accent: #1967D2;
+    --bot-accent-soft: rgba(25, 103, 210, 0.14);
+    --room-neutral: #1C1C1E;
+
+    --shadow-pill: 0 2px 10px rgba(0, 0, 0, 0.06);
+    --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.12);
+    --backdrop: rgba(0, 0, 0, 0.28);
+
+    --radius-sm: 8px;
+    --radius-row: 12px;
+    --radius-card: 14px;
+    --radius-bubble: 16px;
+    --radius-user: 20px;
+    --radius-pill: 9999px;
+
+    --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  [data-theme="dark"] {
+    --bg-canvas: #1C1C1E;
+    --bg-sidebar: #18181A;
+    --bg-surface-subtle: #28282B;
+    --bg-surface-hover: #323236;
+    --bg-surface-elevated: #252528;
+    --border-hairline: #2C2C30;
+    --border-control: #3A3A40;
+
+    --text-primary: #F2F2F5;
+    --text-on-bubble: #EAEAEF;
+    --text-secondary: #A1A1AA;
+    --text-muted: #8E8E98;
+
+    --status-needs-you: #F5A623;
+    --status-needs-you-dot: #F5A623;
+    --status-needs-you-bg: rgba(245, 166, 35, 0.14);
+    --status-working: #60A5FA;
+    --status-success: #34D399;
+    --status-danger: #F87171;
+    --status-danger-bg: rgba(248, 113, 113, 0.14);
+    --status-offline: #8E8E98;
+
+    --room-neutral: #3A3A40;
+    --shadow-pill: 0 2px 12px rgba(0, 0, 0, 0.35);
+    --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
+    --backdrop: rgba(0, 0, 0, 0.55);
+  }
+
+  /* Curated Per-Bot Accents (WCAG AA >= 5.0:1 with #FFFFFF) */
+  [data-theme="light"][data-accent="cobalt"]     { --bot-accent: #1967D2; --bot-accent-soft: rgba(25, 103, 210, 0.14); }
+  [data-theme="dark"][data-accent="cobalt"]      { --bot-accent: #2563EB; --bot-accent-soft: rgba(37, 99, 235, 0.22); }
+  [data-theme="light"][data-accent="berry"]      { --bot-accent: #BC1E6C; --bot-accent-soft: rgba(188, 30, 108, 0.14); }
+  [data-theme="dark"][data-accent="berry"]       { --bot-accent: #C62473; --bot-accent-soft: rgba(198, 36, 115, 0.22); }
+  [data-theme="light"][data-accent="violet"]     { --bot-accent: #6B35CE; --bot-accent-soft: rgba(107, 53, 206, 0.14); }
+  [data-theme="dark"][data-accent="violet"]      { --bot-accent: #7C52D8; --bot-accent-soft: rgba(124, 82, 216, 0.22); }
+  [data-theme="light"][data-accent="emerald"]    { --bot-accent: #0F7652; --bot-accent-soft: rgba(15, 118, 82, 0.14); }
+  [data-theme="dark"][data-accent="emerald"]     { --bot-accent: #0F7652; --bot-accent-soft: rgba(15, 118, 82, 0.24); }
+  [data-theme="light"][data-accent="terracotta"] { --bot-accent: #C0481D; --bot-accent-soft: rgba(192, 72, 29, 0.14); }
+  [data-theme="dark"][data-accent="terracotta"]  { --bot-accent: #C2410C; --bot-accent-soft: rgba(194, 65, 12, 0.22); }
+  [data-theme="light"][data-accent="slate"]      { --bot-accent: #475569; --bot-accent-soft: rgba(71, 85, 105, 0.14); }
+  [data-theme="dark"][data-accent="slate"]       { --bot-accent: #475569; --bot-accent-soft: rgba(71, 85, 105, 0.26); }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--text-primary);
+    background: #EAEAF0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-theme="dark"] body { background: #101012; }
+
+  button, input, select {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--bot-accent);
+    outline-offset: 2px;
+  }
+
+  /* Preview Control Bar */
+  .preview-bar {
+    height: 48px;
+    padding: 0 20px;
+    background: var(--bg-surface-elevated);
+    border-bottom: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .preview-brand {
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .preview-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .seg-group {
+    display: inline-flex;
+    background: var(--bg-surface-subtle);
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    gap: 2px;
+  }
+  .seg-btn {
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+  .seg-btn.active {
+    background: var(--bg-surface-elevated);
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .accent-dots { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
+  .accent-dot {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid transparent;
+    transition: transform 120ms ease-out;
+  }
+  .accent-dot.active { border-color: var(--text-primary); transform: scale(1.12); }
+
+  /* Floating Top-Center Glanceable Overlay */
+  .glance-overlay {
+    position: fixed;
+    top: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 36px;
+    padding: 0 8px 0 12px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-modal);
+    display: none;
+    align-items: center;
+    gap: 8px;
+    z-index: 50;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .glance-overlay.visible { display: flex; animation: fadeScale 160ms var(--ease-enter); }
+  .glance-stop {
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--status-danger-bg);
+    color: var(--status-danger);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* App Window Frame */
+  .stage {
+    flex: 1;
+    padding: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .app-window {
+    width: 100%;
+    max-width: 1240px;
+    height: 760px;
+    background: var(--bg-canvas);
+    border-radius: 16px;
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-modal);
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 252px 1fr 316px;
+    transition: grid-template-columns 220ms var(--ease-ui);
+  }
+  .app-window.panel-closed { grid-template-columns: 252px 1fr 0px; }
+
+  /* Left Sidebar */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-hairline);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-top {
+    padding: 14px 14px 10px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .icon-circle {
+    width: 32px; height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-primary);
+    transition: background-color 120ms ease-out;
+  }
+  .icon-circle:hover { background: var(--bg-surface-hover); }
+  [data-theme="dark"] .icon-circle { background: var(--bg-surface-subtle); border-color: transparent; }
+
+  .sidebar-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .group-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    padding: 10px 10px 4px;
+  }
+  .contact-row {
+    width: 100%;
+    height: 56px;
+    padding: 8px 10px;
+    border-radius: var(--radius-row);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    transition: background-color 120ms ease-out;
+    position: relative;
+  }
+  .contact-row:hover { background: var(--bg-surface-hover); }
+  .contact-row.active { background: var(--bg-surface-subtle); }
+  .contact-row.offline .bot-avatar { opacity: 0.5; }
+  .contact-meta { flex: 1; min-width: 0; }
+  .contact-name {
+    font-size: 14px; font-weight: 500; line-height: 19px;
+    color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .contact-row.active .contact-name { font-weight: 600; }
+  .contact-preview {
+    font-size: 13px; line-height: 18px; color: var(--text-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .contact-row.needs-you .contact-preview { color: var(--status-needs-you); font-weight: 500; }
+  .contact-row.failed .contact-preview { color: var(--status-danger); }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot-amber { background: var(--status-needs-you-dot); }
+  .dot-blue { background: var(--status-working); }
+  .dot-pulse { background: var(--status-working); animation: pulse 1600ms ease-in-out infinite; }
+  .dot-danger { background: var(--status-danger); }
+
+  .sidebar-footer {
+    padding: 12px 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .connect-pill {
+    flex: 1;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    transition: background-color 120ms ease-out;
+  }
+  .connect-pill:hover { background: var(--bg-surface-hover); }
+  [data-theme="dark"] .connect-pill { background: var(--bg-surface-subtle); border-color: transparent; }
+  .mini-apps { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); }
+
+  /* Center Chat Pane */
+  .chat-pane {
+    position: relative;
+    background: var(--bg-canvas);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .chat-header-pill {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    height: 36px;
+    padding: 0 14px 0 8px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    transition: background-color 120ms ease-out;
+  }
+  .chat-header-pill:hover { background: var(--bg-surface-subtle); }
+
+  .chat-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 64px 24px 96px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .chat-col {
+    width: 100%;
+    max-width: 660px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ts-divider {
+    text-align: center;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    margin: 4px 0 10px;
+  }
+  .new-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 10px 0;
+  }
+  .new-divider::before, .new-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--bot-accent-soft);
+  }
+  .new-divider span {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--bot-accent);
+  }
+
+  .msg-user {
+    align-self: flex-end;
+    max-width: 72%;
+    padding: 10px 16px;
+    border-radius: var(--radius-user);
+    background: var(--bot-accent);
+    color: #FFFFFF;
+    margin: 6px 0;
+    animation: msgIn 180ms var(--ease-enter);
+  }
+  .msg-bot {
+    align-self: flex-start;
+    max-width: 82%;
+    padding: 12px 16px;
+    border-radius: var(--radius-bubble);
+    background: var(--bg-surface-subtle);
+    color: var(--text-on-bubble);
+    animation: msgIn 180ms var(--ease-enter);
+  }
+  .msg-bot h4 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+
+  /* Clean Borderless Table (app-dark.webp, chat-echo.webp, panel-overview.webp) */
+  .chat-table-wrap {
+    align-self: flex-start;
+    width: 100%;
+    max-width: 560px;
+    border-radius: var(--radius-bubble);
+    background: var(--bg-surface-subtle);
+    overflow: hidden;
+  }
+  .chat-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .chat-table th {
+    text-align: left;
+    font-weight: 600;
+    padding: 12px 16px;
+    background: var(--bg-surface-elevated);
+    border-bottom: 1px solid var(--border-hairline);
+    color: var(--text-primary);
+  }
+  [data-theme="dark"] .chat-table th { background: #2D2D31; }
+  .chat-table td {
+    padding: 10px 16px;
+    color: var(--text-on-bubble);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .chat-table tr:last-child td { border-bottom: none; }
+
+  /* Inset Code Block & File Card (panel-overview.webp) */
+  .code-inset {
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-row);
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 19px;
+    overflow-x: auto;
+    margin-bottom: 10px;
+  }
+  .callout-line {
+    border-left: 2px solid var(--border-control);
+    padding-left: 10px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .file-card {
+    align-self: flex-start;
+    width: 280px;
+    padding: 10px 12px;
+    border-radius: var(--radius-card);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .file-tile {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    background: var(--bg-surface-subtle);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--status-success);
+    font-weight: 700; font-size: 11px;
+  }
+  .file-info { flex: 1; min-width: 0; }
+  .file-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .file-sub { font-size: 12px; color: var(--text-muted); }
+
+  /* Approval & Choice Cards (chat-quill.webp + spec) */
+  .approval-card {
+    align-self: flex-start;
+    width: 100%;
+    max-width: 460px;
+    padding: 16px;
+    border-radius: var(--radius-bubble);
+    background: var(--bg-surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .approval-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .approval-preview {
+    padding: 10px 12px;
+    border-radius: var(--radius-row);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .taint-note {
+    font-size: 12px;
+    color: var(--status-needs-you);
+    background: var(--status-needs-you-bg);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    font-weight: 500;
+  }
+  .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background-color 120ms ease-out, opacity 120ms ease-out;
+  }
+  .btn-primary { background: var(--bot-accent); color: #FFFFFF; }
+  .btn-primary:hover { opacity: 0.92; }
+  .btn-neutral { background: var(--bg-surface-elevated); border: 1px solid var(--border-control); color: var(--text-primary); }
+  .btn-neutral:hover { background: var(--bg-surface-hover); }
+  .btn-ghost { color: var(--text-secondary); }
+  .btn-ghost:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+  .btn-amber { background: var(--status-needs-you-dot); color: #1D1D1F; font-weight: 600; }
+
+  .choice-row {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+    transition: background-color 120ms ease-out;
+  }
+  .choice-row:hover { background: var(--bg-surface-hover); }
+  .choice-badge {
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    background: var(--bg-surface-hover);
+    color: var(--text-secondary);
+    font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Floating Composer Pill */
+  .composer-wrap {
+    position: absolute;
+    bottom: 16px;
+    left: 24px;
+    right: 24px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .composer {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 660px;
+    height: 48px;
+    padding: 6px 6px 6px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-control);
+    box-shadow: var(--shadow-pill);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .composer input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+  .composer input::placeholder { color: var(--text-muted); }
+  .send-circle {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--bot-accent);
+    color: #FFFFFF;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Right Bot Panel (panel-overview.webp, panel-routines.webp, work.gif) */
+  .bot-panel {
+    background: var(--bg-canvas);
+    border-left: 1px solid var(--border-hairline);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .app-window.panel-closed .bot-panel { border-left: none; }
+  .panel-top {
+    padding: 14px 14px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .panel-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0 4px;
+  }
+  .panel-bot-name { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+  .panel-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .panel-tab {
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+  .panel-tab.active { background: var(--bg-surface-subtle); color: var(--text-primary); }
+
+  .panel-section-label { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
+  .panel-card {
+    border-radius: var(--radius-card);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-hairline);
+    overflow: hidden;
+  }
+  .panel-row {
+    width: 100%;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-hairline);
+    transition: background-color 120ms ease-out;
+  }
+  .panel-row:last-child { border-bottom: none; }
+  .panel-row.clickable:hover { background: var(--bg-surface-subtle); }
+  .row-title { font-size: 13.5px; font-weight: 500; color: var(--text-primary); }
+  .row-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
+
+  /* Pill Toggle Switch */
+  .switch {
+    width: 40px; height: 22px;
+    border-radius: var(--radius-pill);
+    background: var(--border-control);
+    position: relative;
+    flex-shrink: 0;
+    transition: background-color 180ms var(--ease-ui);
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    transition: transform 180ms var(--ease-ui);
+  }
+  .switch.on { background: var(--bot-accent); }
+  .switch.on::after { transform: translateX(18px); }
+
+  .pill-select {
+    padding: 5px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-subtle);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  .usage-bar {
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface-subtle);
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .usage-fill { height: 100%; width: 18%; background: var(--bot-accent); border-radius: var(--radius-pill); }
+
+  /* Computer Screen Frame (work.gif) */
+  .screen-bezel {
+    background: #0D0D0F;
+    border-radius: var(--radius-card);
+    padding: 10px;
+    aspect-ratio: 16 / 10;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid #2A2A2E;
+    position: relative;
+  }
+  .screen-browser {
+    flex: 1;
+    background: #FFFFFF;
+    border-radius: 6px;
+    padding: 8px;
+    color: #1D1D1F;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .screen-url {
+    background: #F1F1F4;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #5C5C66;
+  }
+  .screen-dock {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+    padding-top: 6px;
+  }
+  .screen-dock span { width: 6px; height: 6px; border-radius: 2px; background: #52525B; }
+  .screen-caption { text-align: center; font-size: 12.5px; color: var(--text-muted); }
+
+  /* Tokens & Components Showcase View */
+  .showcase {
+    display: none;
+    width: 100%;
+    max-width: 1120px;
+    background: var(--bg-canvas);
+    border-radius: 16px;
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-modal);
+    padding: 28px 32px 40px;
+    flex-direction: column;
+    gap: 32px;
+  }
+  .showcase.visible { display: flex; }
+  .showcase h2 { font-size: 18px; font-weight: 600; margin-bottom: 12px; letter-spacing: -0.015em; }
+  .swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .swatch {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-row);
+    overflow: hidden;
+    background: var(--bg-surface-elevated);
+  }
+  .swatch-color { height: 52px; display: flex; align-items: flex-end; padding: 6px 10px; font-size: 11px; font-weight: 600; }
+  .swatch-meta { padding: 8px 10px; font-size: 12px; }
+  .swatch-name { font-weight: 600; color: var(--text-primary); }
+  .swatch-hex { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+  .comp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .comp-box {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-card);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .comp-box h3 { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+  .tag {
+    display: inline-flex; padding: 2px 8px; border-radius: var(--radius-pill);
+    background: var(--bg-surface-subtle); font-size: 11px; font-weight: 600; color: var(--text-secondary);
+  }
+  .skeleton {
+    height: 14px; border-radius: 6px; background: var(--bg-surface-subtle);
+    animation: pulse 1600ms ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes fadeScale { from { opacity: 0; transform: translate(-50%, -4px) scale(0.98); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Top Preview Toolbar -->
+<div class="preview-bar">
+  <div class="preview-brand">
+    <img src="./logo.jpg" alt="Sanctum" width="22" height="22" style="border-radius:6px;border:1px solid var(--border-hairline);object-fit:cover;background:#FFF" />
+    Sanctum Desktop · Offline Design Preview
+  </div>
+  <div class="preview-controls">
+    <div class="seg-group" role="tablist">
+      <button class="seg-btn active" id="viewAppBtn" onclick="setView('app')">Main Chat</button>
+      <button class="seg-btn" id="viewTokensBtn" onclick="setView('tokens')">Tokens &amp; Components</button>
+    </div>
+    <div class="seg-group">
+      <button class="seg-btn active" id="themeLightBtn" onclick="setTheme('light')">Light</button>
+      <button class="seg-btn" id="themeDarkBtn" onclick="setTheme('dark')">Dark</button>
+    </div>
+    <div class="accent-dots" title="Active bot accent">
+      <button class="accent-dot active" style="background:#1967D2" onclick="setAccent('cobalt', this)" aria-label="Cobalt"></button>
+      <button class="accent-dot" style="background:#BC1E6C" onclick="setAccent('berry', this)" aria-label="Berry"></button>
+      <button class="accent-dot" style="background:#6B35CE" onclick="setAccent('violet', this)" aria-label="Violet"></button>
+      <button class="accent-dot" style="background:#0F7652" onclick="setAccent('emerald', this)" aria-label="Emerald"></button>
+      <button class="accent-dot" style="background:#C0481D" onclick="setAccent('terracotta', this)" aria-label="Terracotta"></button>
+      <button class="accent-dot" style="background:#475569" onclick="setAccent('slate', this)" aria-label="Slate"></button>
+    </div>
+    <button class="seg-btn" style="background:var(--bg-surface-subtle)" onclick="toggleOverlay()">Toggle Overlay Pill</button>
+  </div>
+</div>
+
+<!-- Glanceable Top-Center Overlay Pill (Inferred) -->
+<div class="glance-overlay" id="glanceOverlay">
+  <span class="dot dot-amber"></span>
+  <span>Quill needs a yes</span>
+  <button class="glance-stop" onclick="toggleOverlay()">Stop</button>
+</div>
+
+<main class="stage">
+  <!-- =================================================================
+       VIEW 1: MAIN 3-PANE MESSAGING APP
+       ================================================================= -->
+  <section class="app-window" id="appWindow">
+    <!-- Left Contact Rail -->
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <button class="icon-circle" title="Search (Ctrl+K)" aria-label="Search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button class="icon-circle" title="New bot" aria-label="New bot">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-list">
+        <button class="contact-row" data-bot="sanctum" onclick="selectBot('sanctum', this)">
+          <img class="bot-avatar" src="./logo.jpg" alt="Sanctum" width="32" height="32" style="border-radius:9px;border:1px solid var(--border-hairline);object-fit:cover;background:#FFF" />
+          <div class="contact-meta">
+            <div class="contact-name">Sanctum</div>
+            <div class="contact-preview">Indexing Q4 notes...</div>
+          </div>
+          <span class="dot dot-pulse" title="Working"></span>
+        </button>
+
+        <div class="group-label">Helpers</div>
+
+        <button class="contact-row active" data-bot="nova" onclick="selectBot('nova', this)">
+          <svg class="bot-avatar" width="32" height="32" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="8" fill="#1967D2"/><circle cx="12" cy="15" r="2.2" fill="#FFF"/><circle cx="20" cy="15" r="2.2" fill="#FFF"/></svg>
+          <div class="contact-meta">
+            <div class="contact-name">Nova</div>
+            <div class="contact-preview">Mostly, yes. In the reviews of...</div>
+          </div>
+        </button>
+
+        <button class="contact-row needs-you" data-bot="quill" onclick="selectBot('quill', this)">
+          <svg class="bot-avatar" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#6B35CE"/><circle cx="12" cy="15" r="2.2" fill="#FFF"/><circle cx="20" cy="15" r="2.2" fill="#FFF"/></svg>
+          <div class="contact-meta">
+            <div class="contact-name">Quill</div>
+            <div class="contact-preview">Waiting for you: Send email draft</div>
+          </div>
+          <span class="dot dot-amber" title="Needs you"></span>
+        </button>
+
+        <button class="contact-row" data-bot="echo" onclick="selectBot('echo', this)">
+          <svg class="bot-avatar" width="32" height="32" viewBox="0 0 32 32"><polygon points="16,2 29,11 24,28 8,28 3,11" fill="#BC1E6C"/><circle cx="12.5" cy="15.5" r="2.1" fill="#FFF"/><circle cx="19.5" cy="15.5" r="2.1" fill="#FFF"/></svg>
+          <div class="contact-meta">
+            <div class="contact-name">Echo</div>
+            <div class="contact-preview">Two of the five new emails n...</div>
+          </div>
+          <span class="dot dot-blue" title="Unread"></span>
+        </button>
+
+        <button class="contact-row offline" data-bot="rivet" onclick="selectBot('rivet', this)">
+          <svg class="bot-avatar" width="32" height="32" viewBox="0 0 32 32"><rect x="3" y="7" width="26" height="18" rx="9" fill="#475569"/><circle cx="12" cy="16" r="2.1" fill="#FFF"/><circle cx="20" cy="16" r="2.1" fill="#FFF"/></svg>
+          <div class="contact-meta">
+            <div class="contact-name">Rivet</div>
+            <div class="contact-preview">Offline · Ollama paused</div>
+          </div>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="icon-circle" style="width:36px;height:36px" title="Settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+        </button>
+        <button class="connect-pill">
+          <span>Connect apps</span>
+          <span class="mini-apps">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 19c-4 1.2-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Center Chat Pane -->
+    <section class="chat-pane">
+      <button class="chat-header-pill" onclick="togglePanel()" title="Toggle bot panel">
+        <span id="headerAvatar" style="display:inline-flex;align-items:center"></span>
+        <span id="headerBotName">Nova</span>
+      </button>
+
+      <div class="chat-scroll">
+        <div class="chat-col" id="chatMessages">
+          <!-- Populated by JS per selected bot -->
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <button class="icon-circle" style="width:32px;height:32px;border:none;background:var(--bg-surface-subtle)" title="Attach file">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <input id="composerInput" type="text" placeholder="Message Nova" />
+          <button class="send-circle" title="Send">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collapsible Right Bot Panel -->
+    <aside class="bot-panel" id="botPanel">
+      <div class="panel-top">
+        <button class="icon-circle" id="panelBackBtn" style="visibility:hidden" onclick="panelBack()" title="Back">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div style="display:flex;gap:6px">
+          <button class="icon-circle" title="Activity log">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+          </button>
+          <button class="icon-circle" onclick="togglePanel()" title="Close panel">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-body" id="panelBody">
+        <!-- Populated by JS -->
+      </div>
+    </aside>
+  </section>
+
+  <!-- =================================================================
+       VIEW 2: TOKENS & COMPONENT STATES SHOWCASE
+       ================================================================= -->
+  <section class="showcase" id="tokensShowcase">
+    <div>
+      <h2>1. Color Tokens &amp; WCAG AA Ratios</h2>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-color" style="background:var(--bg-canvas);color:var(--text-primary);border-bottom:1px solid var(--border-hairline)">16.8:1</div><div class="swatch-meta"><div class="swatch-name">--bg-canvas</div><div class="swatch-hex">#FFFFFF / #1C1C1E</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:var(--bg-sidebar);color:var(--text-primary);border-bottom:1px solid var(--border-hairline)">5.5:1 muted</div><div class="swatch-meta"><div class="swatch-name">--bg-sidebar</div><div class="swatch-hex">#F6F6F7 / #18181A</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:var(--bg-surface-subtle);color:var(--text-on-bubble)">14.7:1</div><div class="swatch-meta"><div class="swatch-name">--bg-surface-subtle</div><div class="swatch-hex">#EFEFF2 / #28282B</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#1967D2;color:#FFF">5.37:1</div><div class="swatch-meta"><div class="swatch-name">Cobalt (Default)</div><div class="swatch-hex">#1967D2 / #2563EB</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#BC1E6C;color:#FFF">5.93:1</div><div class="swatch-meta"><div class="swatch-name">Berry</div><div class="swatch-hex">#BC1E6C / #C62473</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#6B35CE;color:#FFF">6.94:1</div><div class="swatch-meta"><div class="swatch-name">Violet</div><div class="swatch-hex">#6B35CE / #7C52D8</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#0F7652;color:#FFF">5.62:1</div><div class="swatch-meta"><div class="swatch-name">Emerald</div><div class="swatch-hex">#0F7652</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#C0481D;color:#FFF">5.02:1</div><div class="swatch-meta"><div class="swatch-name">Terracotta</div><div class="swatch-hex">#C0481D / #C2410C</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#9A5500;color:#FFF">5.29:1</div><div class="swatch-meta"><div class="swatch-name">--status-needs-you</div><div class="swatch-hex">#9A5500 / #F5A623</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#C62828;color:#FFF">5.62:1</div><div class="swatch-meta"><div class="swatch-name">--status-danger</div><div class="swatch-hex">#C62828 / #F87171</div></div></div>
+      </div>
+    </div>
+
+    <div>
+      <h2>2. Component States</h2>
+      <div class="comp-grid">
+        <div class="comp-box">
+          <h3>Contact Rows (All 5 States)</h3>
+          <div class="contact-row active"><div class="contact-meta"><div class="contact-name">Nova · Idle (Selected)</div><div class="contact-preview">Ready in Lisbon trip notes</div></div></div>
+          <div class="contact-row"><div class="contact-meta"><div class="contact-name">Sanctum · Working</div><div class="contact-preview">Checking 4 local files...</div></div><span class="dot dot-pulse"></span></div>
+          <div class="contact-row needs-you"><div class="contact-meta"><div class="contact-name">Quill · Needs you</div><div class="contact-preview">Waiting for you: Send email</div></div><span class="dot dot-amber"></span></div>
+          <div class="contact-row failed"><div class="contact-meta"><div class="contact-name">Echo · Failed</div><div class="contact-preview">Container stopped unexpectedly</div></div><span class="dot dot-danger"></span></div>
+          <div class="contact-row offline"><div class="contact-meta"><div class="contact-name">Rivet · Offline</div><div class="contact-preview">Local model runtime not running</div></div></div>
+        </div>
+
+        <div class="comp-box">
+          <h3>Approval Card &amp; Resolved Receipt</h3>
+          <div class="approval-card" style="max-width:none">
+            <div class="approval-title">Send email to Order 1187?</div>
+            <div class="approval-preview">To: maya@example.com<br/>Subject: Replacement mug on the way</div>
+            <div class="taint-note">Read external email in this run — review before sending.</div>
+            <div class="approval-actions">
+              <button class="btn btn-primary">Send</button>
+              <button class="btn btn-neutral">Edit</button>
+              <button class="btn btn-ghost">Cancel</button>
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-muted);padding:4px 2px">Resolved: Sent · Today 4:21 PM</div>
+        </div>
+
+        <div class="comp-box">
+          <h3>Memory Note &amp; Empty / Loading / Error States</h3>
+          <div class="panel-card">
+            <div class="panel-row">
+              <div>
+                <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><span class="tag">Preference</span><span style="font-size:11px;color:var(--text-muted)">You</span></div>
+                <div class="row-title">Always give prices in INR.</div>
+              </div>
+              <button class="btn btn-ghost" style="height:28px;padding:0 8px">Edit</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div class="skeleton" style="width:78%"></div>
+            <div class="skeleton" style="width:52%"></div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:var(--status-danger-bg);color:var(--status-danger);font-size:13px;display:flex;justify-content:space-between;align-items:center">
+            <span>Ollama stopped responding.</span>
+            <button class="btn btn-neutral" style="height:28px;padding:0 10px">Retry</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  let currentBot = 'nova';
+  let panelTab = 'overview'; // overview | computer | settings
+  let panelSub = null;       // null | routines | memory | permissions
+  let humanControl = false;
+
+  const BOTS = {
+    nova: {
+      name: 'Nova', accent: 'cobalt', color: '#1967D2', model: 'qwen3:4b',
+      avatarSvg: '<rect x="3" y="3" width="26" height="26" rx="8" fill="#1967D2"/><circle cx="12" cy="15" r="2.2" fill="#FFF"/><circle cx="20" cy="15" r="2.2" fill="#FFF"/>',
+      messages: `
+        <div class="ts-divider">Today 4:10 PM</div>
+        <div class="msg-user">How do our mug prices compare with the other small ceramic shops?</div>
+        <div class="msg-bot">
+          <h4>Mug prices, small ceramic shops</h4>
+          Short version: <strong>we're the cheapest handmade option by about 15%</strong>, and shipping is where we lose people.
+        </div>
+        <div class="chat-table-wrap">
+          <table class="chat-table">
+            <thead><tr><th>Shop</th><th>350 ml mug</th><th>Shipping</th><th>Reviews</th></tr></thead>
+            <tbody>
+              <tr><td>Juniper Lane</td><td>₹2,350</td><td>₹750</td><td>4.8 (212)</td></tr>
+              <tr><td>Clayhouse Studio</td><td>₹2,850</td><td>Free over ₹5,000</td><td>4.7 (530)</td></tr>
+              <tr><td>North Kiln</td><td>₹2,690</td><td>₹590</td><td>4.6 (98)</td></tr>
+              <tr><td>Glaze &amp; Co</td><td>₹3,190</td><td>Free</td><td>4.9 (1,104)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="msg-bot">
+          <div class="code-inset">import pandas as pd<br/>df = pd.read_csv("mug-prices.csv")<br/>df["total"] = df["price"] + df["shipping"]<br/>print(df.sort_values("total")[["shop", "total"]])</div>
+          <div class="callout-line">Next: try free shipping over ₹5,000 for two weeks?</div>
+        </div>
+        <div class="file-card">
+          <div class="file-tile">CSV</div>
+          <div class="file-info"><div class="file-name">mug-prices.csv</div><div class="file-sub">Saved in Nova's files</div></div>
+        </div>
+        <div class="msg-user">Interesting. Is shipping really the problem?</div>
+        <div class="msg-bot">Mostly, yes. In reviews of the other shops, "free shipping" comes up 41 times and price only 9.</div>
+      `
+    },
+    quill: {
+      name: 'Quill', accent: 'violet', color: '#6B35CE', model: 'qwen3:4b',
+      avatarSvg: '<circle cx="16" cy="16" r="13" fill="#6B35CE"/><circle cx="12" cy="15" r="2.2" fill="#FFF"/><circle cx="20" cy="15" r="2.2" fill="#FFF"/>',
+      messages: `
+        <div class="ts-divider">Today 4:40 PM</div>
+        <div class="msg-user">Draft the holiday gift email for the newsletter.</div>
+        <div class="msg-bot">Here's the body:<br/><br/>Our kiln has been busy. This winter's mugs come in three new glazes, <strong>Frost</strong>, <strong>Ember</strong> and <strong>Pine</strong>. Order by 15 December for holiday delivery.</div>
+        <div class="new-divider"><span>NEW</span></div>
+        <div class="msg-bot">Which subject line should go out?</div>
+        <div class="approval-card">
+          <div class="approval-title">All three fit the preview text. The first one tested best last year.</div>
+          <button class="choice-row"><span class="choice-badge">A</span><span>Three new glazes, just in time</span></button>
+          <button class="choice-row"><span class="choice-badge">B</span><span>Your mug shelf called</span></button>
+          <button class="choice-row"><span class="choice-badge">C</span><span>Order by 15 December</span></button>
+          <button class="choice-row"><span class="choice-badge">D</span><span style="color:var(--text-muted)">Something else...</span></button>
+        </div>
+        <div class="approval-card">
+          <div class="approval-title">Send this email in your name?</div>
+          <div class="approval-preview">From: you@gmail.com (App Password)<br/>To: Newsletter list (412 subscribers)</div>
+          <div class="approval-actions">
+            <button class="btn btn-primary" onclick="this.closest('.approval-card').innerHTML='<div style=font-size:13px;color:var(--text-muted)>Sent · Just now</div>'">Send</button>
+            <button class="btn btn-neutral">Edit</button>
+            <button class="btn btn-ghost">Cancel</button>
+          </div>
+        </div>
+      `
+    },
+    echo: {
+      name: 'Echo', accent: 'berry', color: '#BC1E6C', model: 'qwen3:4b',
+      avatarSvg: '<polygon points="16,2 29,11 24,28 8,28 3,11" fill="#BC1E6C"/><circle cx="12.5" cy="15.5" r="2.1" fill="#FFF"/><circle cx="19.5" cy="15.5" r="2.1" fill="#FFF"/>',
+      messages: `
+        <div class="ts-divider">Today 4:20 PM</div>
+        <div class="msg-user">What's in the inbox this morning?</div>
+        <div class="new-divider"><span>NEW</span></div>
+        <div class="msg-bot">Two of the five new emails need you: order 1187's mug arrived cracked, and order 1192 got the wrong glaze. I drafted replies for both; each needs your yes before I offer a replacement.</div>
+        <div class="chat-table-wrap">
+          <table class="chat-table">
+            <thead><tr><th>Priority</th><th>From</th><th>About</th></tr></thead>
+            <tbody>
+              <tr><td>High</td><td>Order 1187</td><td>Mug arrived cracked, photo attached</td></tr>
+              <tr><td>High</td><td>Order 1192</td><td>Wrong glaze sent (Ember instead of Frost)</td></tr>
+              <tr><td>Medium</td><td>Café on Elm St</td><td>Wholesale price for 40 mugs</td></tr>
+              <tr><td>Low</td><td>Order 1179</td><td>Asks if mugs are dishwasher safe</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `
+    },
+    sanctum: {
+      name: 'Sanctum', accent: 'emerald', color: '#0F7652', model: 'qwen3:4b',
+      avatarImg: './logo.jpg',
+      messages: `
+        <div class="ts-divider">Today 3:55 PM</div>
+        <div class="msg-user">Summarize my migrated Sanctum vault notes on local RAG.</div>
+        <div class="msg-bot">Migrated 14 vault documents from <code>%APPDATA%\\Sanctum</code>. Indexing 4 updated files locally (no network calls)...</div>
+      `
+    },
+    rivet: {
+      name: 'Rivet', accent: 'slate', color: '#475569', model: 'qwen3:4b',
+      avatarSvg: '<rect x="3" y="7" width="26" height="18" rx="9" fill="#475569"/><circle cx="12" cy="16" r="2.1" fill="#FFF"/><circle cx="20" cy="16" r="2.1" fill="#FFF"/>',
+      messages: `
+        <div class="ts-divider">Yesterday</div>
+        <div class="msg-bot">Local model runtime is offline. Start Ollama or LM Studio to continue chatting with Rivet.</div>
+      `
+    }
+  };
+
+  function renderAvatarHtml(b, size, radius) {
+    if (b.avatarImg) {
+      return `<img src="${b.avatarImg}" alt="${b.name}" width="${size}" height="${size}" style="border-radius:${radius}px;border:1px solid var(--border-hairline);object-fit:cover;background:#FFF" />`;
+    }
+    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32">${b.avatarSvg}</svg>`;
+  }
+
+  function selectBot(id, el) {
+    currentBot = id;
+    panelSub = null;
+    document.querySelectorAll('.sidebar-list .contact-row').forEach(r => r.classList.remove('active'));
+    if (el) el.classList.add('active');
+    const b = BOTS[id];
+    document.documentElement.setAttribute('data-accent', b.accent);
+    document.getElementById('headerBotName').textContent = b.name;
+    document.getElementById('headerAvatar').innerHTML = renderAvatarHtml(b, 20, 6);
+    document.getElementById('composerInput').placeholder = 'Message ' + b.name;
+    document.getElementById('chatMessages').innerHTML = b.messages;
+    renderPanel();
+  }
+
+  function renderPanel() {
+    const b = BOTS[currentBot];
+    const body = document.getElementById('panelBody');
+    const backBtn = document.getElementById('panelBackBtn');
+    backBtn.style.visibility = panelSub ? 'visible' : 'hidden';
+
+    if (panelSub === 'routines') {
+      body.innerHTML = `
+        <div style="text-align:center;font-weight:600;font-size:15px;margin-bottom:4px">Routines</div>
+        <div class="panel-card">
+          <div class="panel-row">
+            <div><div class="row-title">Monday price check</div><div class="row-sub">Every Monday at 9:00 AM</div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')" aria-label="Toggle routine"></button>
+          </div>
+          <div class="panel-row">
+            <div><div class="row-title">Inbox sweep</div><div class="row-sub">Every 2 hours, 7 AM–11 PM · 12h catch-up</div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')" aria-label="Toggle routine"></button>
+          </div>
+        </div>
+        <div class="row-sub" style="padding:0 4px">Keep plugged-in PC awake: On · Missed runs coalesce once within 12 hours.</div>
+      `;
+      return;
+    }
+    if (panelSub === 'memory') {
+      body.innerHTML = `
+        <div style="text-align:center;font-weight:600;font-size:15px;margin-bottom:4px">What it remembers</div>
+        <div class="panel-card">
+          <div class="panel-row">
+            <div><div class="row-title">Let ${b.name} use memory</div><div class="row-sub">Saves what matters</div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')"></button>
+          </div>
+        </div>
+        <div class="panel-section-label">3 / 200 notes</div>
+        <div class="panel-card">
+          <div class="panel-row"><div><div class="row-title">Always give prices in INR</div><div class="row-sub">Preference · You</div></div></div>
+          <div class="panel-row"><div><div class="row-title">Juniper Lane is my ceramic shop</div><div class="row-sub">Fact · Learned</div></div></div>
+          <div class="panel-row"><div><div class="row-title">Maya handles kiln orders</div><div class="row-sub">Person · You</div></div></div>
+        </div>
+      `;
+      return;
+    }
+
+    let tabHtml = '';
+    if (panelTab === 'overview') {
+      tabHtml = `
+        <div>
+          <div class="panel-section-label">Routines</div>
+          <div class="panel-card">
+            <div class="panel-row clickable" onclick="panelSub='routines';renderPanel()">
+              <div><div class="row-title">Monday price check</div><div class="row-sub">Every Monday at 9 AM</div></div>
+              <button class="switch on" onclick="event.stopPropagation();this.classList.toggle('on')"></button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="panel-section-label">Memory</div>
+          <div class="panel-card">
+            <button class="panel-row clickable" onclick="panelSub='memory';renderPanel()">
+              <div class="row-title">What it remembers</div>
+              <span class="row-sub">3 notes &rsaquo;</span>
+            </button>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-row">
+            <div class="row-title">Model</div>
+            <span class="pill-select">${b.model} &or;</span>
+          </div>
+          <div class="panel-row" style="display:block">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <div class="row-title">Usage</div>
+              <div class="row-sub">14.2k tokens today</div>
+            </div>
+            <div class="row-sub">12 runs · 0 cloud calls</div>
+            <div class="usage-bar"><div class="usage-fill"></div></div>
+          </div>
+        </div>
+      `;
+    } else if (panelTab === 'computer') {
+      tabHtml = `
+        <div class="screen-bezel">
+          <div class="screen-browser">
+            <div class="screen-url">https://clayhousestudio.example/mugs</div>
+            <div style="font-weight:600;margin-top:4px">${humanControl ? 'Paused — You have mouse & keyboard control' : b.name + ' is reading prices (DOM mode)'}</div>
+            <div style="color:#5C5C66">Handmade 350ml Mug · ₹2,850 · Free shipping over ₹5,000</div>
+          </div>
+          <div class="screen-dock"><span></span><span></span><span></span></div>
+        </div>
+        <div class="screen-caption">${b.name}'s screen · WSL2 Container (1.2 GB / 2 GB)</div>
+        <div style="display:flex;justify-content:center;gap:8px">
+          <button class="btn ${humanControl ? 'btn-amber' : 'btn-primary'}" onclick="humanControl=!humanControl;renderPanel()">
+            ${humanControl ? 'Hand back control' : 'Take control'}
+          </button>
+          <button class="btn btn-neutral">Expand</button>
+        </div>
+      `;
+    } else {
+      tabHtml = `
+        <div>
+          <div class="panel-section-label">Permissions</div>
+          <div class="panel-card">
+            <div class="panel-row"><div class="row-title">Before it acts</div><span class="pill-select">Auto read-only &or;</span></div>
+            <div class="panel-row"><div class="row-title">Sending in my name</div><span class="pill-select">Ask every time &or;</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="panel-section-label">Setup</div>
+          <div class="panel-card">
+            <div class="panel-row clickable"><div class="row-title">Instructions</div><span class="row-sub">Edit &rsaquo;</span></div>
+            <div class="panel-row clickable"><div class="row-title">Skills &amp; Apps</div><span class="row-sub">3 active &rsaquo;</span></div>
+          </div>
+        </div>
+      `;
+    }
+
+    body.innerHTML = `
+      <div class="panel-hero">
+        ${renderAvatarHtml(b, 48, 13)}
+        <div class="panel-bot-name">${b.name}</div>
+      </div>
+      <div class="panel-tabs">
+        <button class="panel-tab ${panelTab==='overview'?'active':''}" onclick="panelTab='overview';renderPanel()">Overview</button>
+        <button class="panel-tab ${panelTab==='computer'?'active':''}" onclick="panelTab='computer';renderPanel()">Computer</button>
+        <button class="panel-tab ${panelTab==='settings'?'active':''}" onclick="panelTab='settings';renderPanel()">Settings</button>
+      </div>
+      ${tabHtml}
+    `;
+  }
+
+  function panelBack() { panelSub = null; renderPanel(); }
+  function togglePanel() { document.getElementById('appWindow').classList.toggle('panel-closed'); }
+  function toggleOverlay() { document.getElementById('glanceOverlay').classList.toggle('visible'); }
+
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    document.getElementById('themeLightBtn').classList.toggle('active', t === 'light');
+    document.getElementById('themeDarkBtn').classList.toggle('active', t === 'dark');
+  }
+  function setAccent(a, btn) {
+    document.documentElement.setAttribute('data-accent', a);
+    document.querySelectorAll('.accent-dot').forEach(d => d.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+  }
+  function setView(v) {
+    const isApp = v === 'app';
+    document.getElementById('appWindow').style.display = isApp ? 'grid' : 'none';
+    document.getElementById('tokensShowcase').classList.toggle('visible', !isApp);
+    document.getElementById('viewAppBtn').classList.toggle('active', isApp);
+    document.getElementById('viewTokensBtn').classList.toggle('active', !isApp);
+  }
+
+  selectBot('nova', document.querySelector('[data-bot="nova"]'));
+</script>
+</body>
+</html>

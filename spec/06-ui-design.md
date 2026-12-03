@@ -1,0 +1,215 @@
+# Sanctum Desktop — UI Design Specification (`06-ui-design.md`)
+
+**Status:** Approved (all conflict recommendations and Sanctum logo finalized).
+Single source of truth for visual design, tokens, layout, components, motion, and review rules.
+Functional requirements live in [02-requirements.md](./02-requirements.md). Items marked **`[Inferred]`** are not directly depicted in `./design-inspirations/` and are derived to satisfy `00-brief.md` and `02-requirements.md`.
+
+---
+
+## 1. Inspiration Files Viewed
+
+All 10 files in `./design-inspirations/` were opened and studied:
+- `logo.jpg` — Official Sanctum brand mark (minimal black-line expressive eyes and smile on white) used for app icon, tray icon, onboarding, and default "Sanctum" bot avatar.
+- `app-dark.webp` — Dark mode 2-pane chat, table, violet bot accent, floating pill header & composer, sidebar footer.
+- `chat-echo.webp` — Light mode 2-pane chat, berry/magenta bot accent, `NEW` divider, inbox summary table, amber `Waiting for you` contact row.
+- `chat-quill.webp` — Light mode 2-pane chat, purple bot accent, inline multiple-choice/approval card (`A`/`B`/`C`/`D` rows), blue unread dot.
+- `chat-room.webp` — Light mode Room thread (`Shop standup`), neutral dark user bubble, per-bot avatar + colored name labels.
+- `panel-overview.webp` — Light mode 3-pane layout with right Bot Panel (`Details | Computer | Advanced`), cobalt bot accent, code block, file card, Routine & Model/Usage summary cards.
+- `panel-routines.webp` — Light mode 3-pane layout with right Bot Panel drilled into `< Routines`, accent-tinted pill toggles.
+- `panel-memory.webp` — Light mode 2-column Settings sheet (`What it remembers`: toggle, note count, add note).
+- `panel-permissions.webp` — Light mode 2-column Settings sheet (`Permissions`: plain-English toggles and soft pill dropdowns).
+- `work.gif` — Light mode 3-pane live interaction showing `Computer` tab with dark-bezel bot screen (`Nova's screen`) and active typing composer.
+
+---
+
+## 2. Visual Conflicts & Recommended Direction
+
+| Conflict | Options | Recommendation |
+|---|---|---|
+| **1. Right Bot Panel navigation** (`panel-overview.webp` / `work.gif` show 3 pills + `<` drill-down; `00-brief.md` lists 8 sections: Computer, Routines, Memory, Permissions, Instructions, Skills, Model, Usage) | **A:** Keep the 3-pill top bar (`Overview \| Computer \| Settings`). `Overview` shows `Routines`, `Memory`, `Model`, `Usage` cards with `<` drill-downs (`panel-routines.webp`); `Computer` shows live screen; `Settings` drills into `Permissions`, `Instructions`, `Skills` (`panel-permissions.webp`).<br>**B:** Cram 8 tabs into a scrollable strip or vertical rail in the 312px panel. | **Option A** — Preserves the calm whitespace of `panel-overview.webp` while keeping all 8 sections 1 click away. |
+| **2. Accent color strategy** (`chat-echo.webp` berry, `chat-quill.webp` purple, `panel-overview.webp` cobalt, `app-dark.webp` violet, `chat-room.webp` neutral charcoal) | **A:** Curated 6-hue **per-bot accent** (flat solid fills only; applied to user bubble, send button, toggles, `NEW` divider, usage bar); neutral charcoal/white in Rooms.<br>**B:** Single global app accent everywhere. | **Option A** — Gives instant peripheral recognition of which bot you are texting without visual noise. |
+| **3. Default theme** (8 light images vs. `app-dark.webp`) | **A:** Follow Windows system theme by default, with manual Light / Dark / System switch.<br>**B:** Force Light mode by default. | **Option A** — Both themes have full WCAG-AA token parity. |
+
+---
+
+## 3. Design Language Principles
+
+1. **Calm Messenger, Zero Dashboard Chrome** (`chat-echo.webp`, `panel-overview.webp`, `app-dark.webp`): Pure flat canvases (`#FFFFFF` / `#1C1C1E`), soft neutral bubbles (`#EFEFF2` / `#28282B`), generous whitespace, no heavy borders, no glassmorphism, no gradients, no nested cards-inside-cards.
+2. **Per-Bot Color Identity, Never Decorative Noise** (`chat-echo.webp`, `chat-quill.webp`, `panel-overview.webp`, `app-dark.webp`): One flat WCAG-AA accent color per bot tints only high-intent elements (user bubble, send button, toggles, `NEW` hairline, usage progress). Everything else stays monochrome neutral.
+3. **Plain Words & Progressive Disclosure** (`panel-memory.webp`, `panel-permissions.webp`, `panel-routines.webp`): Labels read like human sentences ("What it remembers", "Before it acts", "Sending on your behalf", "Waiting for you"). Technical specs (model parameters, raw logs, MCP JSON) stay tucked behind drill-downs.
+4. **Soft Floating Chrome Over Quiet Content** (`panel-overview.webp`, `app-dark.webp`, `work.gif`): The top-center bot pill and bottom composer float as full-radius (`9999px`) capsules with whisper-light borders/shadows, keeping the chat thread unobstructed.
+5. **Urgency Uses Warm Amber, Never Loud Red Chrome** (`chat-echo.webp`, `chat-quill.webp`): A bot needing human input (`needs you`) uses warm amber text + an `8px` amber dot in the contact list, reserving red strictly for destructive actions and failure states.
+
+---
+
+## 4. Color Tokens (WCAG AA Verified)
+
+All foreground/background pairs verified >= 4.5:1 (normal text).
+
+### Surfaces & Text
+| Token | Light | Dark | Contrast Check |
+|---|---|---|---|
+| `--bg-canvas` | `#FFFFFF` | `#1C1C1E` | Base chat & right panel |
+| `--bg-sidebar` | `#F6F6F7` | `#18181A` | Left contact rail |
+| `--bg-surface-subtle` | `#EFEFF2` | `#28282B` | Bot bubbles, pills, active rows |
+| `--bg-surface-hover` | `#E6E6EB` | `#323236` | Hover state for neutral rows/buttons |
+| `--bg-surface-elevated` | `#FFFFFF` | `#252528` | Floating header pill, composer, modals |
+| `--border-hairline` | `#EAEAEF` | `#2C2C30` | Pane dividers, subtle card outlines |
+| `--border-control` | `#DCDCE2` | `#3A3A40` | Inputs, composer ring, pill selects |
+| `--text-primary` | `#1D1D1F` | `#F2F2F5` | **16.83:1** (L) / **15.23:1** (D) on canvas |
+| `--text-on-bubble` | `#1D1D1F` | `#EAEAEF` | **14.67:1** (L) / **12.26:1** (D) on `--bg-surface-subtle` |
+| `--text-secondary` | `#5C5C66` | `#A1A1AA` | **6.61:1** (L) / **6.64:1** (D) on canvas |
+| `--text-muted` | `#63636D` | `#8E8E98` | **5.50:1** (L) / **5.46:1** (D) on sidebar |
+
+### Semantic Status Tokens
+| Token | Light | Dark | Usage & Contrast |
+|---|---|---|---|
+| `--status-needs-you` | `#9A5500` | `#F5A623` | `Waiting for you` text (**5.29:1** L / **8.75:1** D on sidebar) |
+| `--status-needs-you-dot` | `#E08B1A` | `#F5A623` | `8px` attention dot (`chat-echo.webp`) |
+| `--status-working` | `#1967D2` | `#60A5FA` | Working pulse dot / active indicator `[Inferred]` |
+| `--status-success` | `#157347` | `#34D399` | Connected / healthy (**5.87:1** L / **8.85:1** D) `[Inferred]` |
+| `--status-danger` | `#C62828` | `#F87171` | Failed / destructive / Stop (**5.62:1** L / **6.15:1** D) `[Inferred]` |
+| `--status-offline` | `#63636D` | `#8E8E98` | Offline contact badge `[Inferred]` |
+
+### Per-Bot Curated Accent Palette (White `#FFFFFF` Text on Fill)
+| Accent Name | Light Fill (Contrast) | Dark Fill (Contrast) | Source |
+|---|---|---|---|
+| `cobalt` *(default)* | `#1967D2` (**5.37:1**) | `#2563EB` (**5.17:1**) | `panel-overview.webp`, `work.gif` |
+| `berry` | `#BC1E6C` (**5.93:1**) | `#C62473` (**5.38:1**) | `chat-echo.webp`, `panel-routines.webp` |
+| `violet` | `#6B35CE` (**6.94:1**) | `#7C52D8` (**5.18:1**) | `chat-quill.webp`, `app-dark.webp` |
+| `emerald` | `#0F7652` (**5.62:1**) | `#0F7652` (**5.62:1**) | `chat-echo.webp` (Tally/Basil) `[Inferred hue tuned]` |
+| `terracotta` | `#C0481D` (**5.02:1**) | `#C2410C` (**5.18:1**) | `chat-echo.webp` (Juno) `[Inferred hue tuned]` |
+| `slate` | `#475569` (**7.58:1**) | `#475569` (**7.58:1**) | `chat-echo.webp` (Rivet) `[Inferred]` |
+| `room-neutral` | `#1C1C1E` (**16.8:1**) | `#3A3A40` (**11.4:1**) | `chat-room.webp` |
+
+---
+
+## 5. Typography (Offline Bundled)
+
+- **UI & Chat Font (`--font-sans`):** Bundled `Inter` variable `.woff2` (SIL OFL 1.1) -> fallback `'Segoe UI', system-ui, -apple-system, sans-serif`.
+- **Code & Technical Font (`--font-mono`):** Bundled `JetBrains Mono` `.woff2` (SIL OFL 1.1) -> fallback `'Cascadia Code', Consolas, monospace`.
+
+| Role | Size | Weight | Line Height | Tracking | Notes |
+|---|---|---|---|---|---|
+| Panel / Modal Title | `18px` | `600` | `24px` | `-0.015em` | Bot name in right panel, sheet titles |
+| Section Heading | `14px` | `600` | `20px` | `-0.01em` | Card titles, table headers, approval prompt |
+| Body / Chat Message | `14px` | `400` | `21px` | `0` | Primary reading size across chat & rows |
+| Contact Name | `14px` | `500` | `19px` | `0` | `600` when active or unread |
+| Secondary / Preview | `13px` | `400` | `18px` | `0` | Contact preview, routine schedule, hints |
+| Caption / Group Label | `12px` | `500` | `16px` | `0` | Timestamps (`Today 4:20 PM`), section labels |
+| Micro Badge (`NEW`) | `11px` | `600` | `14px` | `+0.06em` | Uppercase `NEW` divider, status pills |
+| Code Block | `13px` | `400` | `20px` | `0` | `--font-mono`; tables use `font-variant-numeric: tabular-nums` |
+
+---
+
+## 6. Spacing, Grid, Radius, Borders & Elevation
+
+- **Spacing Scale (`4px` base):** `4, 8, 12, 16, 20, 24, 32, 40` px.
+- **Border Radius:**
+  - `8px`: compact buttons, inline code, table row highlights.
+  - `12px`: contact rows (`--radius-row`), inset code blocks, dropdown menus.
+  - `14px`: right-panel cards (`--radius-card`), file cards, computer screen bezel.
+  - `16px`: bot message bubbles, tables, approval cards, modal sheets.
+  - `20px`: user message bubbles (`--radius-user-bubble`).
+  - `9999px`: floating header pill, composer pill, circular icon buttons, toggles, option badges (`A`/`B`/`C`).
+- **Borders:** `1px solid var(--border-hairline)` for pane dividers and white cards in light mode; **0px borders** on neutral bot bubbles (`--bg-surface-subtle`).
+- **Elevation (Flat-first, no harsh drop shadows):**
+  - `--shadow-pill` (floating bot header pill & composer): Light `0 2px 10px rgba(0, 0, 0, 0.06)`; Dark `0 2px 12px rgba(0, 0, 0, 0.35)`.
+  - `--shadow-modal` (dialogs, settings sheet, top-center overlay `[Inferred]`): Light `0 12px 36px rgba(0, 0, 0, 0.12)`; Dark `0 12px 40px rgba(0, 0, 0, 0.55)`.
+
+---
+
+## 7. Layout & Window Resizing Behaviour
+
+- **Default Window Size:** `1200 × 780` px; **Minimum Window Size:** `820 × 580` px `[Inferred]`.
+- **Three-Pane Grid (`panel-overview.webp`, `panel-routines.webp`, `work.gif`):**
+  1. **Left Contact Sidebar:** `252px` fixed (`min 220px`, `max 300px`, collapsible via `Ctrl+B`). Top row: right-aligned `32px` circular `Search` and `+` buttons (`16px` padding). Bottom row: `36px` circular Settings button + `Connect apps` pill button.
+  2. **Center Chat Pane:** `1fr` (`min 440px`), chat content column max-width `680px` centered with `24px` horizontal padding. Floating bot pill pinned `12px` from top; floating composer pinned `16px` from bottom.
+  3. **Right Bot Panel (Collapsible):** `316px` fixed (`min 280px`, `max 380px`, toggled by clicking the top-center bot pill or `×`).
+- **Responsive Breakpoints `[Inferred]`:**
+  - `>= 1060px`: All 3 panes sit side by side.
+  - `820px – 1059px`: Opening the Right Bot Panel overlays the right edge of the Chat Pane (`--shadow-modal`) instead of squeezing chat below `440px`.
+
+---
+
+## 8. Components & All States
+
+1. **Contact Row** (`app-dark.webp`, `chat-echo.webp`, `chat-quill.webp`):
+   - Height `56px`, padding `8px 10px`, radius `12px`, `32px` geometric bot avatar + 2-line stack (name + single-line preview).
+   - **States:** `idle` (neutral preview), `hover` (`--bg-surface-hover`), `selected` (`--bg-surface-subtle` + `600` name), `working` (subtle `8px` pulsing `--status-working` dot `[Inferred]`), `needs you` (amber `--status-needs-you` preview `"Waiting for you: ..."` + `8px` `--status-needs-you-dot` right dot), `failed` (`--status-danger` preview + `!` badge `[Inferred]`), `offline` (55% avatar opacity + muted `Offline` label `[Inferred]`), `unread` (`8px` cobalt dot).
+2. **Message** (`app-dark.webp`, `panel-overview.webp`, `chat-room.webp`):
+   - **User:** Right-aligned, max-width `72%`, `--bot-accent` fill (`--room-neutral` in Rooms), `#FFFFFF` text, `20px` radius, padding `10px 16px`.
+   - **Bot:** Left-aligned, max-width `82%`, `--bg-surface-subtle` fill, `--text-on-bubble` text, `16px` radius, padding `12px 16px`. Consecutive bot blocks stack with `8px` gap; distinct turns use `20px` gap.
+   - **Rich blocks:** Borderless rounded table (`16px` radius, `tabular-nums`), white inset code block (`12px` radius, copy button on hover `[Inferred]`), file card (`14px` radius, file icon + name + format + open/diff action), live progress line (inline subtle status + step counter `[Inferred]`), error bubble (soft danger tint + `Retry` / `Switch model` buttons `[Inferred]`).
+3. **Approval Card** (`chat-quill.webp` + `[Inferred]` action buttons):
+   - Inline left-aligned card (`--bg-surface-subtle`, `16px` radius, `16px` padding, max-width `460px`).
+   - **Choice variant** (`chat-quill.webp`): Bold prompt + stacked rows with `24px` circular letter badges (`A`, `B`, `C`, `D` in `--bg-surface-hover`); hover highlights row.
+   - **Risky-action variant `[Inferred]`:** Plain-English action headline (e.g., *"Send email to Order 1187"*), compact preview (recipient/subject/body or command), optional amber taint notice if triggered after untrusted content, and one-tap button row: primary `--bot-accent` (`Send` / `Approve`, or `--status-danger` for destructive delete), neutral `Edit`, ghost `Cancel`.
+   - **Resolved state `[Inferred]`:** Collapses into a quiet 1-line receipt (*"Sent · 4:21 PM"* or *"Cancelled"*).
+4. **Right Bot Panel** (`panel-overview.webp`, `panel-routines.webp`, `work.gif`):
+   - Header: share/activity button + `×` close circle (`32px`), centered `48px` bot emblem, `18px` bot name, 3-pill segmented bar (`Overview | Computer | Settings`).
+   - `Overview`: Stacked `14px`-radius cards (`1px solid --border-hairline`) for `Routines`, `Memory` (note count `>`), `Model & Usage` (dropdown + `4px` accent progress bar), and `Activity log >` `[Inferred]`. Clicking any card drills in with `< Back` header (`panel-routines.webp`).
+   - `Settings`: Drill-down rows matching `panel-permissions.webp` (`Permissions`, `Instructions`, `Skills`).
+5. **Computer View with Take Control** (`work.gif` + `[Inferred]` controls):
+   - Dark bezel (`#000000`, `14px` radius, `16:10` aspect ratio) streaming localhost noVNC viewport, caption (`Nova's screen`) + state pill (`Running` / `Paused — You have control` / `Asleep`).
+   - **Controls `[Inferred]`:** Primary pill button **Take control** (switches to amber-accented **Hand back** banner while user drives mouse/keyboard and bot loop is paused), plus **Expand** (pop-out larger viewport) and **Restart**.
+   - **Empty / Asleep state `[Inferred]`:** Quiet dark bezel with monochrome monitor icon + *"Nova's computer starts automatically when needed."* + **Start now** button.
+6. **Routine Row** (`panel-routines.webp`):
+   - Inside grouped `14px` white/elevated card, `1px` inner dividers, padding `12px 14px`: bold routine name, `13px` muted schedule (`Every 2 hours, 7 AM–11 PM`), right-aligned `40 × 22px` pill toggle (`--bot-accent` when on, `--border-control` when off). Clicking row opens edit sheet (schedule, keep-awake on AC, 12h catch-up, delete).
+7. **Memory Note** (`panel-memory.webp` + `[Inferred]` note row):
+   - Toggle row (`Let this bot use memory` / `Saves what matters`) + grouped list of notes. Each note row shows category pill (`Preference` / `Person` / `Fact`), note text (max 500 chars), provenance micro-label (`You` / `Learned` / `Imported`), and hover-revealed `Edit` + `Delete` icon buttons. Footer shows `N / 200 notes`.
+8. **Glanceable Top-Center Overlay `[Inferred]`**:
+   - Frameless, always-on-top `9999px` pill anchored `12px` below top-center of primary monitor (`--bg-surface-elevated`, `1px solid --border-hairline`, `--shadow-modal`, height `36px`, padding `0 12px`).
+   - Displays active status (`Nova is working...`) or amber attention (`Quill needs a yes` + `8px` amber dot) + compact `Stop` (`■`) button. Click opens main window directly to that bot. Auto-hides when all bots are `idle`.
+9. **Dialogs & Forms** (`panel-memory.webp`, `panel-permissions.webp` + `[Inferred]` modals):
+   - Centered `16px`-radius modal (`--bg-surface-elevated`, `--shadow-modal`, backdrop `rgba(0,0,0,0.28)` in light / `rgba(0,0,0,0.55)` in dark).
+   - **Inputs:** `38px` height, `10px` radius, `1px solid --border-control`, focus ring `2px solid var(--bot-accent)` (`2px` offset).
+   - **Selects:** Soft pill button (`--bg-surface-subtle`, `9999px` radius, `Ask for approval v`).
+   - **Empty / Loading / Error states `[Inferred]`:** Plain-English centered copy + single clear action button; subtle pulsing skeleton bars (`--bg-surface-subtle`) for loading; inline non-modal error banner with `Retry` (never raw stack traces).
+
+---
+
+## 9. Logo, Icons, Bot Emblems & Decoration
+
+- **Official Sanctum Logo (`./design-inspirations/logo.jpg`):** Bundled locally for the Windows app icon (`.ico`), system tray icon, first-run onboarding hero, and the default **"Sanctum"** bot avatar. Render inside a `9px`-radius rounded square (or `50%` circle in small badges) with `1px solid var(--border-hairline)` so its white ground frames cleanly in both Light and Dark themes.
+- **Icons:** `1.5px` stroke monochrome outline icons (`lucide-react`, `16px` in rows/buttons, `18px` in sidebar/nav). **Never use emoji as UI icons.**
+- **Bot Avatars:** Original geometric minimal emblems (simple rounded-square / circle / hexagon / diamond SVG silhouettes with 2 crisp eyes/dots in the bot's curated accent color) — inspired by the charming minimalist spirit of `chat-echo.webp` without copying any DuskBot character artwork or logos.
+- **Zero Decorative Clutter:** No background wallpapers, no radial glows, no gradients, no confetti/sparkles.
+
+---
+
+## 10. Animations & Reduced Motion
+
+| Interaction | Duration | Easing | Properties |
+|---|---|---|---|
+| Hover / focus / active color | `120ms` | `ease-out` | `background-color`, `color`, `border-color` |
+| Toggle switch thumb | `180ms` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | `transform`, `background-color` |
+| Right panel open / close | `220ms` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | `transform`, `opacity` |
+| Message & approval card enter | `180ms` | `cubic-bezier(0.16, 1, 0.3, 1)` | `opacity`, `translateY(6px -> 0)` |
+| Modal / overlay enter | `160ms` | `cubic-bezier(0.16, 1, 0.3, 1)` | `opacity`, `scale(0.98 -> 1)` |
+| Working status dot pulse `[Inferred]` | `1600ms` | `ease-in-out` infinite | `opacity` (`1 -> 0.35 -> 1`) |
+
+- **Reduced Motion (`@media (prefers-reduced-motion: reduce)`):** All transitions and keyframes clamp to `0.01ms` (`animation: none`), keeping instant state clarity with zero spatial movement.
+
+---
+
+## 11. Reviewer Do / Don't Checklist
+
+- **DO** use exact CSS custom properties from Section 4; verify every new text/fill pair is >= 4.5:1.
+- **DO** keep bot bubbles borderless (`--bg-surface-subtle`) and user bubbles flat solid `--bot-accent` (`#FFFFFF` text).
+- **DO** use plain English labels ("What it remembers", "Before it acts", "Waiting for you") and hide technical details behind drill-downs.
+- **DO** bundle `Inter` and `JetBrains Mono` locally (zero external font/CDN network calls).
+- **DO** enforce keyboard navigation (`Tab`, `Esc`, `Ctrl+B`, `Ctrl+K`, `Ctrl+Alt+S`) with visible `2px` focus rings.
+- **DON'T** use purple/rainbow gradients, glassmorphism (`backdrop-filter: blur`), drop shadows on chat bubbles, or nested cards-inside-cards.
+- **DON'T** use emoji as icons or copy DuskBot characters/logos.
+- **DON'T** render red banners for routine approvals; use calm neutral cards and amber `needs you` indicators.
+- **DON'T** expose raw JSON, stack traces, or model quant strings in the main chat view unless the user opens Advanced/Activity Log.
+
+---
+
+## 12. Unresolved Items & Assumptions Used
+
+| Item | Assumption Used |
+|---|---|
+| `Connect apps` footer icons | Assumed monochrome/minimal local SVG icons for built-in connectors (GitHub, Linear, Gmail, MCP) bundled inside renderer assets — zero external brand CDNs. |
+| Global Stop button placement in main window | Assumed accessible via `Ctrl+Alt+S`, in the top-center glanceable overlay, and as an inline stop square replacing the send button while a bot is actively streaming. |

@@ -1,0 +1,38 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+out/
+release/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+*.sanctumbak
+
+# Databases & runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+runtime.json
+audit.jsonl
+audit_head.json
+egress_ledger.jsonl
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Worktrees & read-only reference
+.worktrees/
+reference/
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/

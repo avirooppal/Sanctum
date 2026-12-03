@@ -1,0 +1,140 @@
+# Sanctum Desktop — Implementation Plan (`07-implementation-plan.md`)
+
+Vertical-slice execution plan for MVP (`v1.0`). Every ticket is sized for one fresh agent session, strictly separates backend from frontend, and puts the 3 riskiest unknowns first (`T-02` local model tool calling, `T-03` WSL2 per-bot computer on Windows Home, `T-04` blind secret filling).
+
+---
+
+## 1. Dependency Order & Parallelism
+
+```text
+Wave 0:  T-01 (Scaffold + Mocks + Boundaries)
+           |
+           +-----------------------+
+           v                       v
+Wave 1:  T-02 (Models & Harness)  T-03 (WSL2 Computer & Egress)   [PARALLEL — Risk #1 & #2]
+           |                       |
+           +-------+-------+-------+-------+
+           v       v       v               v
+Wave 2:  T-04    T-05    T-07            T-08                      [PARALLEL — Risk #3 + Routines + Import/Backup + Core UI]
+       (Secrets)(Routines)(Import/Bak) (Electron + Chat UI)
+           |       |       |               |
+           v       |       |               |
+Wave 3:  T-06      |       |               |                       [MCP + Apps + Sanctum Carry-Over]
+           |       |       |               |
+           +-------+-------+-------+-------+
+                   v               v
+Wave 4:          T-09            T-10                              [PARALLEL — Bot Panel UI + Onboarding/Settings/Installer]
+```
+
+---
+
+## 2. Requirement Traceability Matrix
+
+| Req ID | Backend Ticket(s) | Frontend Ticket(s) | Notes |
+|---|---|---|---|
+| `REQ-001` Bots as contacts | `T-02` | `T-08` | Bot CRUD + natural-language creation |
+| `REQ-002` Model switch persistence | `T-02` | `T-09` | Keeps chats, files, memories, routines |
+| `REQ-003` Contact states | `T-02` | `T-08` | `idle`, `working`, `needs_you`, `failed`, `offline` |
+| `REQ-004` Rich chat & 8-section panel | `T-02` | `T-08`, `T-09` | Tables, code, files, diffs, 3-pill + drill-down panel |
+| `REQ-005` Local model interface | `T-02` | `T-09`, `T-10` | Ollama, LM Studio, loopback OpenAI only |
+| `REQ-006` Local-model reliability | `T-02` | `T-08` | <=10 tools, 2 retries, 10/16/24 steps, 2x loop breaker |
+| `REQ-007` Per-bot WSL2 container | `T-03` | `T-09` | Podman/Docker, rootless, 2 GB/2 vCPU, 10m idle stop |
+| `REQ-008` Live view & Take Control | `T-03` | `T-09` | noVNC stream, auto-pause on takeover, Hand Back |
+| `REQ-009` Routine triggers | `T-05` | `T-09` | Once, weekdays, window, cron, event, localhost webhook |
+| `REQ-010` Sleep, wake-lock & catch-up | `T-05` | `T-09` | AC-only wake-lock, 12h coalesced catch-up, 24h expiry |
+| `REQ-011` Inline approval cards | `T-02` | `T-08` | 4 autonomy levels, Always-Ask floor, Send-as-user |
+| `REQ-012` Per-bot memory | `T-02` | `T-09` | 200 notes, 500 chars, <=1,500 tokens injected, CRUD |
+| `REQ-013` Secrets & blind autofill | `T-04` | `T-10` | DPAPI, origin-pinned `fill_secret`, redaction, 1Password |
+| `REQ-014` Apps & MCP (MVP) | `T-06` | `T-10` | stdio+URL MCP + GitHub, Linear, Gmail (<=4–6 tools each) |
+| `REQ-015` First-run onboarding | `T-02`, `T-03` | `T-10` | Hardware check, Ollama/LM Studio, model pick, first bot |
+| `REQ-016` Move in (ChatGPT/Claude) | `T-07` | `T-10` | Copyable export prompt, deterministic parser, preview |
+| `REQ-017` Overlay, tray & Global Stop | `T-02`, `T-03` | `T-08` | Top-center pill, tray, `Ctrl+Alt+S` < 500 ms |
+| `REQ-018` Activity log & Usage | `T-02` | `T-09` | HMAC `audit.jsonl`, human Activity Log, Usage tab |
+| `REQ-019` Encrypted backup/restore | `T-07` | `T-10` | `.sanctumbak`, >=12-char password, secrets opt-in |
+| `REQ-020` Sanctum carry-over & migration | `T-06` | `T-10` | RAG, OCR/STT, Plan, checkpoints, 40-task eval, migration |
+| `REQ-021` Installer, updates & offline CI | `T-01`, `T-07` | `T-10` | Per-user NSIS, manual signed updates, Mock CI |
+| `LAT-001`–`LAT-005` | Deferred (`v1.1`/`v1.2`) | Deferred | Rooms schema reserved in `T-01`/`T-02`; UI in `v1.1` |
+
+---
+
+## 3. Tickets
+
+### `T-01` — Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks *(Backend/Infra)*
+- **Blockers:** None
+- **Read first:** `spec/02-requirements.md`, `spec/03-architecture.md`, `spec/04-data-model.md`
+- **Scope:** Initialize workspace layout (`packages/contracts`, `packages/core`, `apps/daemon`, `apps/desktop`, `container/bot-image`, `tests/`), strict TypeScript, ESLint + automated layer-boundary check (`ui -> contracts -> services -> adapters`), Vitest runner, SQLite WAL database + migration runner implementing all tables/indices in `04-data-model.md`, and deterministic `MockModelProvider` + `MockContainerRuntime`.
+- **Acceptance Criteria:**
+  1. `npm run typecheck` exits `0`.
+  2. `npm run lint` (including boundary violation test fixture) exits `0` and fails when a test import violates layer direction.
+  3. `npm test` runs SQLite schema migration + `MockModelProvider` + `MockContainerRuntime` smoke tests offline (no GPU/WSL2) and exits `0`.
+
+### `T-02` — Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon *(Backend — Risk #1)*
+- **Blockers:** `T-01` | **Parallel with:** `T-03`
+- **Read first:** `spec/02-requirements.md`, `spec/03-architecture.md`, `spec/04-data-model.md`, `spec/05-security-privacy.md`, `spec/01-sanctum-audit.md`
+- **Scope:** Implement `ModelProvider` (Ollama `/api/show` + `/api/ps`, LM Studio auto-detect, loopback-only OpenAI, RAM-aware `num_ctx`, >80% RAM unload), `AgentHarness` (bot/thread/message CRUD, model switching preserving history/memory/files, serialized 1-inference queue, `ToolCallParser` JSON repair, <=10 active tools, 2 retries, 10/16/24 step caps, 2x loop breaker, delimiter wrapping + persistent `runs.tainted`, 4-level autonomy + Always-Ask floor + separate `allow_send_as_user` + call-bound single-use approvals, per-bot `bot_memories` with 200-note/500-char/1,500-token caps, HMAC `audit.jsonl`, `usage_daily`), and `apps/daemon` exposing User-ACL Named Pipe + `127.0.0.1` HTTP/SSE (`?after=<seq>`, `idempotencyKey`, `POST /v1/control/stop-all`).
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/harness.test.ts` proves: non-loopback provider URL rejected; malformed tool JSON repaired in <=2 retries; 2x identical call breaks loop; tainted run forces approval even on `full_access`; HTTP bearer returns `403 trusted_channel_required` for high-risk approvals while Named Pipe succeeds; `stop-all` aborts active run in `< 500 ms`; `audit.jsonl` HMAC chain verifies.
+  2. Manual/optional live check: `npm run test:live-ollama` runs a 2-step tool call on local `qwen3:4b` (skipped in CI when Ollama absent).
+
+### `T-03` — Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover *(Backend — Risk #2)*
+- **Blockers:** `T-01` | **Parallel with:** `T-02`
+- **Read first:** `spec/02-requirements.md`, `spec/03-architecture.md`, `spec/05-security-privacy.md`
+- **Scope:** Author `container/bot-image/Dockerfile` (rootless Linux + Xvfb + Openbox + Chromium + Playwright + x11vnc/websockify), implement `PodmanWslRuntime` (preferred) & `DockerWslRuntime` (on-demand start, 10-min idle auto-stop, 2 GB RAM / 2 vCPU / 128 PID caps, zero host mounts, persistent `/home/bot` volume, DOM-first Playwright bridge, `pauseForHuman` / `resumeFromHuman`, `freezeAll`), and host `EgressProxy` enforcing `browser_policy.ts` (blocks `127.0.0.1`, RFC1918, `169.254.169.254`, DNS rebinding, Offline kill-switch, redacted `egress_ledger.jsonl`).
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/egress_and_container.test.ts` passes offline using `MockContainerRuntime`, proving SSRF/private-IP/Offline blocks, `egress_ledger.jsonl` redaction, and pause-on-takeover state transitions.
+  2. Manual Windows 11 Home check: `npm run verify:container` boots 1 bot container on WSL2, loads an allowed page via egress proxy, blocks `http://127.0.0.1:11434`, serves localhost noVNC, and enforces 2 GB memory cap.
+
+### `T-04` — DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing *(Backend — Risk #3)*
+- **Blockers:** `T-02`, `T-03` | **Parallel with:** `T-05`, `T-07`, `T-08`
+- **Read first:** `spec/02-requirements.md`, `spec/04-data-model.md`, `spec/05-security-privacy.md`
+- **Scope:** Implement DPAPI `SecretsVault` (`secrets` + `bot_secret_grants`, origin-pinning, optional local `op` CLI), `fill_secret(secretId, selector)` Playwright injection, secret scrubber (raw + URL-encoded + Base64 redaction across DOM dumps, tool outputs, messages, logs), and password-input DOM masking before screenshot capture.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/secrets_canary.test.ts` injects a canary secret via `fill_secret`, attempts wrong-origin autofill (must deny), attempts ungranted bot access (must deny), and asserts the canary string (raw/URL/Base64) appears **0 times** in prompts, SQLite `messages`, `audit.jsonl`, tool outputs, and masked screenshots.
+
+### `T-05` — Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) *(Backend)*
+- **Blockers:** `T-02` | **Parallel with:** `T-04`, `T-07`, `T-08`
+- **Read first:** `spec/02-requirements.md`, `spec/03-architecture.md`, `spec/04-data-model.md`
+- **Scope:** Implement `RoutineEngine` supporting `once`, `daily_weekdays`, `interval_window`, `cron`, `app_event`, and `127.0.0.1` bearer-token `webhook`; Windows AC-only `SetThreadExecutionState` 5 min before due run; wake/startup coalesced catch-up (<=12h runs once tagged `[Catch-up]`, >12h logs `skipped_missed`); 24h unattended approval auto-cancel; and chat tool `create_routine`.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/routines.test.ts` uses fake clock to prove all 6 trigger types, 12h coalesced catch-up vs. `skipped_missed`, AC-only wake-lock guard (skipped on battery), and 24h approval expiry.
+
+### `T-06` — Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over *(Backend)*
+- **Blockers:** `T-02`, `T-04` | **Parallel with:** `T-05`, `T-07`, `T-08`
+- **Read first:** `spec/01-sanctum-audit.md`, `spec/02-requirements.md`, `spec/04-data-model.md`, `spec/05-security-privacy.md`
+- **Scope:** Implement stdio + Streamable HTTP/SSE MCP client manager (per-bot opt-in, Job Object supervision), 3 built-in connectors using `SecretsVault` — **GitHub** (PAT), **Linear** (API key), **Gmail** (IMAP/SMTP app password) with <=4–6 curated tools each — plus carried-over Sanctum RAG/Document Vault, offline OCR/STT sidecar adapters, Plan mode, file checkpoints/diffs, non-destructive `%APPDATA%\Sanctum\` migrator, and the 40-task local-model eval harness.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/connectors_and_migration.test.ts` proves per-bot opt-in enforcement, <=6 tools per built-in app, local mock MCP stdio+HTTP calls, RAG retrieval, checkpoint diff/rewind, and non-destructive migration from a fixture `%APPDATA%\Sanctum\` folder (source untouched, permissions reset to `auto_read_only`).
+  2. `npm run eval:mock` runs the 40-task eval suite against `MockModelProvider` and exits `0`.
+
+### `T-07` — ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater *(Backend)*
+- **Blockers:** `T-02` | **Parallel with:** `T-04`, `T-05`, `T-08`
+- **Read first:** `spec/02-requirements.md`, `spec/04-data-model.md`, `spec/05-security-privacy.md`
+- **Scope:** Implement copyable ChatGPT/Claude export prompt + deterministic parser (`provenance = 'imported'`, zero auto-permissions), `.sanctumbak` exporter/restorer (`>=12`-char password enforced, PBKDF2/scrypt + AES-256-GCM, SQLite `VACUUM INTO` + `bots/*/files/`, secrets excluded by default with opt-in flag), and manual-only `UpdateVerifier` (pinned signature + SHA-256 + strict SemVer upgrade).
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/import_backup_update.test.ts` proves: ChatGPT/Claude paste parses into bot instructions + memories with zero permissions; `<12`-char backup password rejected; round-trip backup/restore into clean data dir restores bots/chats/memories/files (and excludes secrets by default); tampered or downgrade update manifests rejected.
+
+### `T-08` — Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop *(Frontend)*
+- **Blockers:** `T-02` | **Parallel with:** `T-04`, `T-05`, `T-07`
+- **Read first:** `spec/02-requirements.md`, `spec/03-architecture.md`, `spec/06-ui-design.md`, `design-preview/index.html`
+- **Reference images:** `design-inspirations/app-dark.webp`, `chat-echo.webp`, `chat-quill.webp`, `panel-overview.webp`, `logo.jpg`
+- **Scope:** Build Electron Main + sandboxed Preload (Named Pipe IPC, `session.webRequest` deny-by-default egress lock, Windows tray icon, frameless always-on-top top-center Glanceable Overlay pill, `globalShortcut` `Ctrl+Alt+S` Global Stop), Vite + React + TS renderer with locally bundled `Inter` & `JetBrains Mono` + Light/Dark/System tokens (`06-ui-design.md`), Left Contact Sidebar (all 5 states + `logo.jpg` on `Sanctum`), Center Chat (floating bot pill, user/bot bubbles, tables, code, file/diff cards, inline one-tap approval & `A/B/C/D` choice cards, floating composer), keyboard nav, and reduced-motion support.
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/core_chat.spec.ts` (Playwright Electron offline against `MockModelProvider`) proves: Light/Dark switch, create bot, send message, render table/code/file card, tap inline approval card over Named Pipe, trigger Global Stop `< 500 ms`, verify 0 outbound non-localhost requests in `session.webRequest`.
+  2. Visual check against `design-preview/index.html` and `06-ui-design.md` Do/Don't checklist (zero gradients, zero glassmorphism, zero emoji icons).
+
+### `T-09` — Right Bot Panel (Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log) *(Frontend)*
+- **Blockers:** `T-03`, `T-04`, `T-05`, `T-08` | **Parallel with:** `T-10`
+- **Read first:** `spec/02-requirements.md`, `spec/06-ui-design.md`, `design-preview/index.html`
+- **Reference images:** `design-inspirations/panel-overview.webp`, `panel-routines.webp`, `panel-memory.webp`, `panel-permissions.webp`, `work.gif`
+- **Scope:** Implement collapsible `316px` Right Bot Panel (`Overview | Computer | Settings`) with `<` drill-downs covering all 8 brief sections: `Computer` (dark bezel localhost noVNC viewport, **Take control** / **Hand back** pause/resume, Expand, Asleep empty state), `Routines` (list, toggles, edit sheet with AC keep-awake & 12h catch-up), `Memory` (toggle, `N/200` counter, add/edit/delete notes), `Permissions` (4 autonomy levels + separate "Send in my name"), `Instructions`, `Skills`, `Model` switcher (preserving chat/memory/files), `Usage` bar, and human-readable per-bot `Activity Log`.
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/bot_panel.spec.ts` proves: open/close panel, switch all 3 pills & drill-downs, toggle routine, add/edit/delete memory note, click Take Control -> bot pauses -> Hand Back resumes, switch model without losing history, inspect Activity Log entries.
+
+### `T-10` — First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer *(Frontend/Packaging)*
+- **Blockers:** `T-06`, `T-07`, `T-08` | **Parallel with:** `T-09`
+- **Read first:** `spec/02-requirements.md`, `spec/05-security-privacy.md`, `spec/06-ui-design.md`
+- **Reference images:** `design-inspirations/panel-memory.webp`, `panel-permissions.webp`, `chat-echo.webp`, `logo.jpg`
+- **Scope:** Build First-Run Onboarding wizard (hardware detection, Ollama/LM Studio check/install guide, fitting model recommendation, optional Sanctum data migration prompt, first bot creation), 2-column Settings modal (`Connect apps` for GitHub/Linear/Gmail + arbitrary MCP URL/command, DPAPI Secrets Vault + 1Password toggle, Move-In ChatGPT/Claude paste-in modal with preview, `.sanctumbak` backup/restore dialogs, Offline Mode kill-switch, manual Check for Updates), and `electron-builder` per-user NSIS installer (`%LOCALAPPDATA%\Programs\SanctumDesktop`, Windows Startup daemon shortcut, `logo.jpg` -> `.ico`).
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/onboarding_and_settings.spec.ts` proves: onboarding flow with mock hardware/runtime, paste ChatGPT export -> preview -> create bot, add/delete secret, enable MCP/GitHub per bot, export & restore `.sanctumbak` with 12-char password.
+  2. `npm run package:win` builds per-user NSIS installer cleanly; manual install on Windows 11 Home runs without UAC prompt and launches daemon on login.

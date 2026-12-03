@@ -1,0 +1,162 @@
+# Sanctum Desktop — Data Model (`04-data-model.md`)
+
+Single source of truth for SQLite persistence, filesystem layout, caps, retention, and migration mapping.
+All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQLite database (`sanctum.db`, **WAL mode**, `foreign_keys = ON`).
+
+---
+
+## 1. On-Disk Layout
+
+```text
+%APPDATA%\SanctumDesktop\
+  sanctum.db                    # Primary SQLite database (WAL mode)
+  runtime.json                  # Daemon PID, pipeName, httpPort, bearerToken (user-only ACL)
+  audit.jsonl                   # Append-only HMAC-SHA256 hash-chained audit log
+  audit_head.json               # Latest audit chain HMAC head
+  egress_ledger.jsonl           # Append-only redacted outbound domain log
+  blobs/<sha256>                # Offloaded large tool outputs (> 16 KiB, max 4 MiB)
+  bots/<botId>/
+    files/                      # Persistent /home/bot workspace volume + user attachments
+    checkpoints/                # Pre-edit file snapshots for diff/rewind
+  vault/                        # Carried-over local RAG chunks/index per bot
+```
+
+---
+
+## 2. SQLite Schema
+
+### `bots`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `bot_<nanoid>` |
+| `name` | `TEXT NOT NULL` | Display name (e.g., `Nova`) |
+| `job` | `TEXT NOT NULL` | Short plain-English role description |
+| `instructions` | `TEXT NOT NULL` | System instructions (editable in `Instructions` tab) |
+| `avatar` | `TEXT` | Icon/color token |
+| `provider_id` | `TEXT NOT NULL` | `ollama` \| `lmstudio` \| `openai-local` \| `mock` |
+| `model_id` | `TEXT NOT NULL` | e.g., `qwen3:4b` |
+| `autonomy_level` | `TEXT NOT NULL` | `ask_first` \| `auto_read_only` \| `auto_safe` \| `full_access` |
+| `allow_send_as_user` | `INTEGER NOT NULL DEFAULT 0` | Separate "Send in my name" boolean (0 = ask) |
+| `status` | `TEXT NOT NULL DEFAULT 'idle'` | `idle` \| `working` \| `needs_you` \| `failed` \| `offline` |
+| `computer_enabled` | `INTEGER NOT NULL DEFAULT 1` | Whether bot may spin up WSL2 container |
+| `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
+
+### `threads` *(supports 1:1 bot chats in MVP and multi-bot Rooms in v1.1)*
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `thr_<nanoid>` |
+| `kind` | `TEXT NOT NULL` | `direct` (MVP) \| `room` (v1.1) |
+| `title` | `TEXT NOT NULL` | Thread or Room name |
+| `primary_bot_id` | `TEXT FK(bots.id)` | Nullable for rooms |
+| `max_turns_per_msg` | `INTEGER NOT NULL DEFAULT 8` | Room turn ceiling (`LAT-001`) |
+| `max_ping_pong` | `INTEGER NOT NULL DEFAULT 2` | Consecutive pair handoff cap |
+| `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
+
+### `thread_participants` *(joins `threads` <-> `bots` for Rooms)*
+- `thread_id TEXT FK(threads.id) ON DELETE CASCADE`, `bot_id TEXT FK(bots.id) ON DELETE CASCADE`, `PRIMARY KEY (thread_id, bot_id)`.
+
+### `messages`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `msg_<nanoid>` |
+| `thread_id` | `TEXT NOT NULL FK(threads.id) ON DELETE CASCADE` | Indexed with `seq` |
+| `seq` | `INTEGER NOT NULL` | Monotonic per-thread sequence for SSE replay `?after=<seq>` |
+| `run_id` | `TEXT FK(runs.id)` | Nullable for user messages |
+| `sender_type` | `TEXT NOT NULL` | `user` \| `bot` \| `system` |
+| `sender_bot_id` | `TEXT FK(bots.id)` | Set when `sender_type = 'bot'` |
+| `content_md` | `TEXT NOT NULL` | Markdown body (redacted of secrets) |
+| `attachments_json` | `TEXT` | JSON array of file refs / diff summaries |
+| `created_at` | `TEXT NOT NULL` | ISO-8601 UTC |
+
+### `runs`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `run_<nanoid>` |
+| `thread_id` | `TEXT NOT NULL FK(threads.id)` | |
+| `bot_id` | `TEXT NOT NULL FK(bots.id)` | |
+| `trigger_kind` | `TEXT NOT NULL` | `chat` \| `routine` \| `catchup` \| `webhook` \| `handoff` |
+| `status` | `TEXT NOT NULL` | `queued` \| `running` \| `waiting_approval` \| `waiting_takeover` \| `completed` \| `stopped` \| `failed` |
+| `tainted` | `INTEGER NOT NULL DEFAULT 0` | Persistent untrusted-data taint flag ([05-security-privacy.md](./05-security-privacy.md#4-prompt-injection--taint)) |
+| `model_id` | `TEXT NOT NULL` | Model used for this run |
+| `step_count` | `INTEGER NOT NULL DEFAULT 0` | |
+| `prompt_tokens` / `completion_tokens` | `INTEGER NOT NULL DEFAULT 0` | Powers `Usage` tab |
+| `error_message` | `TEXT` | Plain-English error if `failed` |
+| `started_at` / `finished_at` | `TEXT` | ISO-8601 UTC |
+
+### `approvals`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `apr_<nanoid>` |
+| `run_id` | `TEXT NOT NULL FK(runs.id)` | |
+| `bot_id` | `TEXT NOT NULL FK(bots.id)` | |
+| `call_id` | `TEXT NOT NULL` | Tool call ID |
+| `risk_category` | `TEXT NOT NULL` | `question` \| `signin` \| `send` \| `buy` \| `delete` \| `run` \| `publish` \| `permission` \| `memory` |
+| `tool_name` | `TEXT NOT NULL` | |
+| `args_json` | `TEXT NOT NULL` | Redacted preview payload |
+| `args_sha256` | `TEXT NOT NULL` | Canonical hash bound to approval |
+| `summary_text` | `TEXT NOT NULL` | Plain-English card text |
+| `status` | `TEXT NOT NULL` | `pending` \| `approved` \| `edited_approved` \| `denied` \| `expired` |
+| `expires_at` | `TEXT` | `created_at + 24h` for unattended routines |
+| `resolved_at` | `TEXT` | ISO-8601 UTC |
+
+### `bot_memories`
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PK` | `mem_<nanoid>` |
+| `bot_id` | `TEXT NOT NULL FK(bots.id) ON DELETE CASCADE` | |
+| `category` | `TEXT NOT NULL` | `preference` \| `person` \| `fact` |
+| `content` | `TEXT NOT NULL` | Max **500 chars** |
+| `pinned` | `INTEGER NOT NULL DEFAULT 0` | Prioritized in prompt budget |
+| `provenance` | `TEXT NOT NULL` | `user` \| `bot_approved` \| `imported` \| `sanctum_migrated` |
+| `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
+
+### `routines` & `routine_runs`
+- **`routines`:** `id`, `bot_id FK`, `name`, `prompt`, `trigger_type` (`once` | `daily_weekdays` | `interval_window` | `cron` | `app_event` | `webhook`), `schedule_json` (days, window start/end, interval, cron expr, webhook token), `keep_awake_ac INTEGER DEFAULT 0`, `catchup_limit_hours INTEGER DEFAULT 12`, `enabled INTEGER DEFAULT 1`, `next_run_at`, `last_run_at`, `created_at`.
+- **`routine_runs`:** `id`, `routine_id FK`, `run_id FK(runs.id)`, `scheduled_for`, `outcome` (`completed` | `catchup_completed` | `skipped_missed` | `expired_unanswered` | `failed` | `stopped`), `created_at`.
+
+### `secrets` *(metadata only; ciphertext stored via Windows DPAPI)*
+- `id TEXT PK`, `label TEXT NOT NULL`, `kind TEXT NOT NULL` (`login` | `api_key` | `app_password` | `onepassword_ref`), `origin_domain TEXT NOT NULL` (pinned origin, e.g. `https://shop.example.com` or `github`), `username TEXT`, `dpapi_blob BLOB NOT NULL`, `created_at`, `updated_at`.
+- **`bot_secret_grants`:** `(bot_id, secret_id)` composite PK — explicit opt-in per bot.
+
+### `integrations` & `bot_integrations`
+- **`integrations`:** `id TEXT PK`, `kind` (`builtin_app` | `mcp_stdio` | `mcp_url`), `provider` (`github` | `linear` | `gmail` | `mcp`), `name`, `config_json` (non-secret config), `secret_id FK(secrets.id)`, `enabled INTEGER DEFAULT 0`, `created_at`.
+- **`bot_integrations`:** `(bot_id, integration_id, allowed_tools_json)` — per-bot opt-in.
+
+### `activity_events` & `usage_daily`
+- **`activity_events`:** `id`, `bot_id FK`, `run_id FK`, `kind` (`tool_call` | `approval` | `egress` | `takeover` | `routine` | `global_stop` | `error`), `summary` (plain English), `detail_json` (redacted), `created_at`. Indexed on `(bot_id, created_at DESC)`.
+- **`usage_daily`:** `(bot_id, date_utc, model_id)` PK, `runs_count`, `tool_calls_count`, `prompt_tokens`, `completion_tokens`, `container_seconds`.
+
+### `bot_skills` & `settings`
+- **`bot_skills`:** `(bot_id, skill_id, enabled, config_json)` — attaches reusable skills (RAG, OCR, STT, Plan mode, custom `.sanctum/skills`) per bot.
+- **`settings`:** `key TEXT PK`, `value_json TEXT NOT NULL`, `updated_at`.
+
+---
+
+## 3. Caps & Retention
+
+| Resource | Hard Cap | Enforcement |
+|---|---|---|
+| Memories per bot | **200 notes**, **500 chars/note** | Enforced on insert/update; UI shows remaining count. |
+| Memory prompt injection | **<= 1,500 tokens/turn** | Ranked: `pinned DESC`, keyword overlap, `updated_at DESC`. |
+| Active tools per turn | **<= 10 tools** | Filtered by bot's enabled skills/integrations + model tier. |
+| Tool output inline size | **16 KiB** (offloaded to `blobs/`, max **4 MiB**) | Truncated + blob link returned to model. |
+| Activity log UI retention | Last **10,000 events/bot** (older pruned from SQLite; `audit.jsonl` remains append-only) | Daily vacuum/prune job. |
+
+---
+
+## 4. Sanctum Migration Mapping (`%APPDATA%\Sanctum\` -> `sanctum.db`)
+
+Non-destructive one-time copy into a default bot named **"Sanctum"** (`autonomy_level = 'auto_read_only'`, `allow_send_as_user = 0`):
+- `sessions/*.jsonl` -> `threads` (`kind = 'direct'`) + `messages` (preserving original timestamps).
+- `memory.json` & `workspaces/*/memory.json` -> `bot_memories` (`provenance = 'sanctum_migrated'`, truncated cleanly at 500 chars if needed).
+- Workspace Document Vault items -> `vault/` linked to the "Sanctum" bot's RAG skill.
+- **Not migrated:** `runtime.json`, `permission_rules.json` (reset for safety), `feed-profile/`.
+
+---
+
+## 5. Unresolved Items & Assumptions Used
+
+| Item | Assumption Used |
+|---|---|
+| Full-text search across chats/memories | Assumed SQLite FTS5 virtual table (`messages_fts`) over `messages.content_md` and `bot_memories.content` for instant local search. |
+| Backup format internal packaging | Assumed SQLite `VACUUM INTO` clean snapshot + tar/zip of `bots/*/files/` + manifest JSON inside the encrypted `.sanctumbak` envelope. |
