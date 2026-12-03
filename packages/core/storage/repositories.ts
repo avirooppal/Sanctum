@@ -1,0 +1,979 @@
+import crypto from 'node:crypto';
+import type Database from 'better-sqlite3';
+import {
+  MAX_MEMORIES_PER_BOT,
+  MAX_MEMORY_CHARS,
+  type ActivityEvent,
+  type ActivityEventKind,
+  type Approval,
+  type ApprovalStatus,
+  type AutonomyLevel,
+  type Bot,
+  type BotMemory,
+  type BotStatus,
+  type ErrorCode,
+  type MemoryCategory,
+  type MemoryProvenance,
+  type Message,
+  type ProviderId,
+  type RiskCategory,
+  type Run,
+  type RunStatus,
+  type SenderType,
+  type Setting,
+  type Thread,
+  type ThreadKind,
+  type TriggerKind,
+  type UsageDaily,
+} from '@sanctum/contracts';
+
+export class StorageError extends Error {
+  public readonly code: ErrorCode;
+
+  constructor(code: ErrorCode, message: string) {
+    super(message);
+    this.name = 'StorageError';
+    this.code = code;
+  }
+}
+
+export function generateId(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
+}
+
+export function estimateTokens(text: string): number {
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+function tokenizeKeywords(text: string): Set<string> {
+  const tokens = text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+  return new Set(tokens);
+}
+
+// --- Row mappers ---
+
+interface BotRow {
+  id: string;
+  name: string;
+  job: string;
+  instructions: string;
+  avatar: string | null;
+  provider_id: ProviderId;
+  model_id: string;
+  autonomy_level: AutonomyLevel;
+  allow_send_as_user: number;
+  status: BotStatus;
+  computer_enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapBot(row: BotRow): Bot {
+  return {
+    id: row.id,
+    name: row.name,
+    job: row.job,
+    instructions: row.instructions,
+    avatar: row.avatar,
+    providerId: row.provider_id,
+    modelId: row.model_id,
+    autonomyLevel: row.autonomy_level,
+    allowSendAsUser: row.allow_send_as_user === 1,
+    status: row.status,
+    computerEnabled: row.computer_enabled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+interface ThreadRow {
+  id: string;
+  kind: ThreadKind;
+  title: string;
+  primary_bot_id: string | null;
+  max_turns_per_msg: number;
+  max_ping_pong: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapThread(row: ThreadRow): Thread {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    primaryBotId: row.primary_bot_id,
+    maxTurnsPerMsg: row.max_turns_per_msg,
+    maxPingPong: row.max_ping_pong,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+interface MessageRow {
+  id: string;
+  thread_id: string;
+  seq: number;
+  run_id: string | null;
+  sender_type: SenderType;
+  sender_bot_id: string | null;
+  content_md: string;
+  attachments_json: string | null;
+  created_at: string;
+}
+
+function mapMessage(row: MessageRow): Message {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    seq: row.seq,
+    runId: row.run_id,
+    senderType: row.sender_type,
+    senderBotId: row.sender_bot_id,
+    contentMd: row.content_md,
+    attachmentsJson: row.attachments_json,
+    createdAt: row.created_at,
+  };
+}
+
+interface RunRow {
+  id: string;
+  thread_id: string;
+  bot_id: string;
+  trigger_kind: TriggerKind;
+  status: RunStatus;
+  tainted: number;
+  model_id: string;
+  step_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+function mapRun(row: RunRow): Run {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    botId: row.bot_id,
+    triggerKind: row.trigger_kind,
+    status: row.status,
+    tainted: row.tainted === 1,
+    modelId: row.model_id,
+    stepCount: row.step_count,
+    promptTokens: row.prompt_tokens,
+    completionTokens: row.completion_tokens,
+    errorMessage: row.error_message,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+  };
+}
+
+interface ApprovalRow {
+  id: string;
+  run_id: string;
+  bot_id: string;
+  call_id: string;
+  risk_category: RiskCategory;
+  tool_name: string;
+  args_json: string;
+  args_sha256: string;
+  summary_text: string;
+  status: ApprovalStatus;
+  expires_at: string | null;
+  resolved_at: string | null;
+}
+
+function mapApproval(row: ApprovalRow): Approval {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    botId: row.bot_id,
+    callId: row.call_id,
+    riskCategory: row.risk_category,
+    toolName: row.tool_name,
+    argsJson: row.args_json,
+    argsSha256: row.args_sha256,
+    summaryText: row.summary_text,
+    status: row.status,
+    expiresAt: row.expires_at,
+    resolvedAt: row.resolved_at,
+  };
+}
+
+interface BotMemoryRow {
+  id: string;
+  bot_id: string;
+  category: MemoryCategory;
+  content: string;
+  pinned: number;
+  provenance: MemoryProvenance;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapMemory(row: BotMemoryRow): BotMemory {
+  return {
+    id: row.id,
+    botId: row.bot_id,
+    category: row.category,
+    content: row.content,
+    pinned: row.pinned === 1,
+    provenance: row.provenance,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+interface ActivityEventRow {
+  id: string;
+  bot_id: string;
+  run_id: string | null;
+  kind: ActivityEventKind;
+  summary: string;
+  detail_json: string | null;
+  created_at: string;
+}
+
+function mapActivityEvent(row: ActivityEventRow): ActivityEvent {
+  return {
+    id: row.id,
+    botId: row.bot_id,
+    runId: row.run_id,
+    kind: row.kind,
+    summary: row.summary,
+    detailJson: row.detail_json,
+    createdAt: row.created_at,
+  };
+}
+
+interface UsageDailyRow {
+  bot_id: string;
+  date_utc: string;
+  model_id: string;
+  runs_count: number;
+  tool_calls_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  container_seconds: number;
+}
+
+function mapUsageDaily(row: UsageDailyRow): UsageDaily {
+  return {
+    botId: row.bot_id,
+    dateUtc: row.date_utc,
+    modelId: row.model_id,
+    runsCount: row.runs_count,
+    toolCallsCount: row.tool_calls_count,
+    promptTokens: row.prompt_tokens,
+    completionTokens: row.completion_tokens,
+    containerSeconds: row.container_seconds,
+  };
+}
+
+// --- Input Types ---
+
+export interface CreateBotInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly job: string;
+  readonly instructions: string;
+  readonly avatar?: string | null;
+  readonly providerId: ProviderId;
+  readonly modelId: string;
+  readonly autonomyLevel?: AutonomyLevel;
+  readonly allowSendAsUser?: boolean;
+  readonly computerEnabled?: boolean;
+}
+
+export interface UpdateBotInput {
+  readonly name?: string;
+  readonly job?: string;
+  readonly instructions?: string;
+  readonly avatar?: string | null;
+  readonly providerId?: ProviderId;
+  readonly modelId?: string;
+  readonly autonomyLevel?: AutonomyLevel;
+  readonly allowSendAsUser?: boolean;
+  readonly status?: BotStatus;
+  readonly computerEnabled?: boolean;
+}
+
+export interface CreateThreadInput {
+  readonly id?: string;
+  readonly kind?: ThreadKind;
+  readonly title: string;
+  readonly primaryBotId?: string | null;
+  readonly maxTurnsPerMsg?: number;
+  readonly maxPingPong?: number;
+}
+
+export interface AppendMessageInput {
+  readonly id?: string;
+  readonly threadId: string;
+  readonly runId?: string | null;
+  readonly senderType: SenderType;
+  readonly senderBotId?: string | null;
+  readonly contentMd: string;
+  readonly attachmentsJson?: string | null;
+}
+
+export interface CreateRunInput {
+  readonly id?: string;
+  readonly threadId: string;
+  readonly botId: string;
+  readonly triggerKind: TriggerKind;
+  readonly modelId: string;
+  readonly status?: RunStatus;
+}
+
+export interface CreateApprovalInput {
+  readonly id?: string;
+  readonly runId: string;
+  readonly botId: string;
+  readonly callId: string;
+  readonly riskCategory: RiskCategory;
+  readonly toolName: string;
+  readonly argsJson: string;
+  readonly argsSha256: string;
+  readonly summaryText: string;
+  readonly expiresAt?: string | null;
+}
+
+export interface CreateMemoryInput {
+  readonly id?: string;
+  readonly botId: string;
+  readonly category: MemoryCategory;
+  readonly content: string;
+  readonly pinned?: boolean;
+  readonly provenance: MemoryProvenance;
+}
+
+export interface UpdateMemoryInput {
+  readonly category?: MemoryCategory;
+  readonly content?: string;
+  readonly pinned?: boolean;
+}
+
+export interface AppendActivityInput {
+  readonly id?: string;
+  readonly botId: string;
+  readonly runId?: string | null;
+  readonly kind: ActivityEventKind;
+  readonly summary: string;
+  readonly detailJson?: string | null;
+}
+
+export interface RecordUsageDeltaInput {
+  readonly botId: string;
+  readonly dateUtc?: string;
+  readonly modelId: string;
+  readonly runsCount?: number;
+  readonly toolCallsCount?: number;
+  readonly promptTokens?: number;
+  readonly completionTokens?: number;
+  readonly containerSeconds?: number;
+}
+
+// --- Repository Bundle ---
+
+export class StorageRepositories {
+  public readonly db: Database.Database;
+
+  constructor(db: Database.Database) {
+    this.db = db;
+  }
+
+  // --- Bots ---
+  public readonly bots = {
+    create: (input: CreateBotInput): Bot => {
+      const now = new Date().toISOString();
+      const id = input.id ?? generateId('bot');
+      this.db
+        .prepare(
+          `INSERT INTO bots (
+            id, name, job, instructions, avatar, provider_id, model_id,
+            autonomy_level, allow_send_as_user, status, computer_enabled, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.name,
+          input.job,
+          input.instructions,
+          input.avatar ?? null,
+          input.providerId,
+          input.modelId,
+          input.autonomyLevel ?? 'auto_read_only',
+          input.allowSendAsUser ? 1 : 0,
+          input.computerEnabled === false ? 0 : 1,
+          now,
+          now,
+        );
+      return this.bots.getById(id)!;
+    },
+
+    getById: (id: string): Bot | null => {
+      const row = this.db.prepare('SELECT * FROM bots WHERE id = ?').get(id) as BotRow | undefined;
+      return row ? mapBot(row) : null;
+    },
+
+    list: (): Bot[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bots ORDER BY created_at ASC')
+        .all() as BotRow[];
+      return rows.map(mapBot);
+    },
+
+    update: (id: string, patch: UpdateBotInput): Bot | null => {
+      const existing = this.bots.getById(id);
+      if (!existing) return null;
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE bots SET
+            name = ?, job = ?, instructions = ?, avatar = ?,
+            provider_id = ?, model_id = ?, autonomy_level = ?,
+            allow_send_as_user = ?, status = ?, computer_enabled = ?, updated_at = ?
+          WHERE id = ?`,
+        )
+        .run(
+          patch.name ?? existing.name,
+          patch.job ?? existing.job,
+          patch.instructions ?? existing.instructions,
+          patch.avatar !== undefined ? patch.avatar : (existing.avatar ?? null),
+          patch.providerId ?? existing.providerId,
+          patch.modelId ?? existing.modelId,
+          patch.autonomyLevel ?? existing.autonomyLevel,
+          (patch.allowSendAsUser ?? existing.allowSendAsUser) ? 1 : 0,
+          patch.status ?? existing.status,
+          (patch.computerEnabled ?? existing.computerEnabled) ? 1 : 0,
+          now,
+          id,
+        );
+      return this.bots.getById(id);
+    },
+
+    delete: (id: string): boolean => {
+      const info = this.db.prepare('DELETE FROM bots WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+  };
+
+  // --- Threads ---
+  public readonly threads = {
+    create: (input: CreateThreadInput): Thread => {
+      const now = new Date().toISOString();
+      const id = input.id ?? generateId('thr');
+      this.db
+        .prepare(
+          `INSERT INTO threads (
+            id, kind, title, primary_bot_id, max_turns_per_msg, max_ping_pong, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.kind ?? 'direct',
+          input.title,
+          input.primaryBotId ?? null,
+          input.maxTurnsPerMsg ?? 8,
+          input.maxPingPong ?? 2,
+          now,
+          now,
+        );
+      return this.threads.getById(id)!;
+    },
+
+    getById: (id: string): Thread | null => {
+      const row = this.db
+        .prepare('SELECT * FROM threads WHERE id = ?')
+        .get(id) as ThreadRow | undefined;
+      return row ? mapThread(row) : null;
+    },
+
+    listAll: (): Thread[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM threads ORDER BY updated_at DESC')
+        .all() as ThreadRow[];
+      return rows.map(mapThread);
+    },
+
+    listByBot: (botId: string): Thread[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM threads WHERE primary_bot_id = ? ORDER BY updated_at DESC')
+        .all(botId) as ThreadRow[];
+      return rows.map(mapThread);
+    },
+
+    getOrCreateDirectThread: (botId: string, title?: string): Thread => {
+      const existing = this.db
+        .prepare(
+          `SELECT * FROM threads WHERE kind = 'direct' AND primary_bot_id = ? ORDER BY created_at ASC LIMIT 1`,
+        )
+        .get(botId) as ThreadRow | undefined;
+      if (existing) return mapThread(existing);
+      const bot = this.bots.getById(botId);
+      return this.threads.create({
+        kind: 'direct',
+        title: title ?? bot?.name ?? 'Direct Chat',
+        primaryBotId: botId,
+      });
+    },
+  };
+
+  // --- Messages ---
+  public readonly messages = {
+    append: (input: AppendMessageInput): Message => {
+      const tx = this.db.transaction(() => {
+        const now = new Date().toISOString();
+        const id = input.id ?? generateId('msg');
+        const seqRow = this.db
+          .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM messages WHERE thread_id = ?')
+          .get(input.threadId) as { nextSeq: number };
+        const seq = seqRow.nextSeq;
+
+        this.db
+          .prepare(
+            `INSERT INTO messages (
+              id, thread_id, seq, run_id, sender_type, sender_bot_id, content_md, attachments_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.threadId,
+            seq,
+            input.runId ?? null,
+            input.senderType,
+            input.senderBotId ?? null,
+            input.contentMd,
+            input.attachmentsJson ?? null,
+            now,
+          );
+
+        this.db
+          .prepare('UPDATE threads SET updated_at = ? WHERE id = ?')
+          .run(now, input.threadId);
+
+        const row = this.db
+          .prepare('SELECT * FROM messages WHERE id = ?')
+          .get(id) as MessageRow;
+        return mapMessage(row);
+      });
+      return tx();
+    },
+
+    listByThread: (threadId: string, afterSeq = 0): Message[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM messages WHERE thread_id = ? AND seq > ? ORDER BY seq ASC')
+        .all(threadId, afterSeq) as MessageRow[];
+      return rows.map(mapMessage);
+    },
+
+    getById: (id: string): Message | null => {
+      const row = this.db
+        .prepare('SELECT * FROM messages WHERE id = ?')
+        .get(id) as MessageRow | undefined;
+      return row ? mapMessage(row) : null;
+    },
+  };
+
+  // --- Runs ---
+  public readonly runs = {
+    create: (input: CreateRunInput): Run => {
+      const id = input.id ?? generateId('run');
+      const status = input.status ?? 'queued';
+      const startedAt = status === 'running' ? new Date().toISOString() : null;
+      this.db
+        .prepare(
+          `INSERT INTO runs (
+            id, thread_id, bot_id, trigger_kind, status, tainted, model_id,
+            step_count, prompt_tokens, completion_tokens, started_at
+          ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 0, 0, ?)`,
+        )
+        .run(id, input.threadId, input.botId, input.triggerKind, status, input.modelId, startedAt);
+      return this.runs.getById(id)!;
+    },
+
+    getById: (id: string): Run | null => {
+      const row = this.db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as RunRow | undefined;
+      return row ? mapRun(row) : null;
+    },
+
+    listByThread: (threadId: string): Run[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM runs WHERE thread_id = ? ORDER BY rowid DESC')
+        .all(threadId) as RunRow[];
+      return rows.map(mapRun);
+    },
+
+    listActive: (): Run[] => {
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM runs WHERE status IN ('queued', 'running', 'waiting_approval', 'waiting_takeover')`,
+        )
+        .all() as RunRow[];
+      return rows.map(mapRun);
+    },
+
+    updateStatus: (id: string, status: RunStatus, errorMessage?: string | null): Run | null => {
+      const existing = this.runs.getById(id);
+      if (!existing) return null;
+      const now = new Date().toISOString();
+      const startedAt =
+        existing.startedAt ?? (status === 'running' ? now : null);
+      const finishedAt =
+        status === 'completed' || status === 'stopped' || status === 'failed'
+          ? now
+          : existing.finishedAt ?? null;
+
+      this.db
+        .prepare(
+          `UPDATE runs SET status = ?, error_message = ?, started_at = ?, finished_at = ? WHERE id = ?`,
+        )
+        .run(
+          status,
+          errorMessage !== undefined ? errorMessage : (existing.errorMessage ?? null),
+          startedAt,
+          finishedAt,
+          id,
+        );
+      return this.runs.getById(id);
+    },
+
+    markTainted: (id: string): void => {
+      this.db.prepare('UPDATE runs SET tainted = 1 WHERE id = ?').run(id);
+    },
+
+    incrementStep: (id: string, promptTokens: number, completionTokens: number): void => {
+      this.db
+        .prepare(
+          `UPDATE runs
+           SET step_count = step_count + 1,
+               prompt_tokens = prompt_tokens + ?,
+               completion_tokens = completion_tokens + ?
+           WHERE id = ?`,
+        )
+        .run(Math.max(0, promptTokens), Math.max(0, completionTokens), id);
+    },
+  };
+
+  // --- Approvals ---
+  public readonly approvals = {
+    create: (input: CreateApprovalInput): Approval => {
+      const id = input.id ?? generateId('apr');
+      this.db
+        .prepare(
+          `INSERT INTO approvals (
+            id, run_id, bot_id, call_id, risk_category, tool_name,
+            args_json, args_sha256, summary_text, status, expires_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+        )
+        .run(
+          id,
+          input.runId,
+          input.botId,
+          input.callId,
+          input.riskCategory,
+          input.toolName,
+          input.argsJson,
+          input.argsSha256,
+          input.summaryText,
+          input.expiresAt ?? null,
+        );
+      return this.approvals.getById(id)!;
+    },
+
+    getById: (id: string): Approval | null => {
+      const row = this.db
+        .prepare('SELECT * FROM approvals WHERE id = ?')
+        .get(id) as ApprovalRow | undefined;
+      return row ? mapApproval(row) : null;
+    },
+
+    listByRun: (runId: string): Approval[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM approvals WHERE run_id = ? ORDER BY rowid ASC')
+        .all(runId) as ApprovalRow[];
+      return rows.map(mapApproval);
+    },
+
+    listPendingByBot: (botId: string): Approval[] => {
+      const rows = this.db
+        .prepare(`SELECT * FROM approvals WHERE bot_id = ? AND status = 'pending' ORDER BY rowid ASC`)
+        .all(botId) as ApprovalRow[];
+      return rows.map(mapApproval);
+    },
+
+    resolve: (
+      id: string,
+      status: Exclude<ApprovalStatus, 'pending'>,
+      edited?: { argsJson: string; argsSha256: string },
+    ): Approval | null => {
+      const now = new Date().toISOString();
+      if (edited) {
+        this.db
+          .prepare(
+            `UPDATE approvals SET status = ?, args_json = ?, args_sha256 = ?, resolved_at = ? WHERE id = ? AND status = 'pending'`,
+          )
+          .run(status, edited.argsJson, edited.argsSha256, now, id);
+      } else {
+        this.db
+          .prepare(
+            `UPDATE approvals SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'`,
+          )
+          .run(status, now, id);
+      }
+      return this.approvals.getById(id);
+    },
+  };
+
+  // --- Bot Memories (200-note cap, 500-char cap, <=1500-token ranked prompt selection) ---
+  public readonly memories = {
+    countByBot: (botId: string): number => {
+      const row = this.db
+        .prepare('SELECT COUNT(*) AS cnt FROM bot_memories WHERE bot_id = ?')
+        .get(botId) as { cnt: number };
+      return row.cnt;
+    },
+
+    create: (input: CreateMemoryInput): BotMemory => {
+      const trimmed = input.content.trim();
+      if (!trimmed || trimmed.length > MAX_MEMORY_CHARS) {
+        throw new StorageError(
+          'validation_error',
+          `Memory content must be 1..${MAX_MEMORY_CHARS} characters (got ${trimmed.length}).`,
+        );
+      }
+      const count = this.memories.countByBot(input.botId);
+      if (count >= MAX_MEMORIES_PER_BOT) {
+        throw new StorageError(
+          'memory_cap_exceeded',
+          `Bot ${input.botId} has reached the maximum of ${MAX_MEMORIES_PER_BOT} memories.`,
+        );
+      }
+      const now = new Date().toISOString();
+      const id = input.id ?? generateId('mem');
+      this.db
+        .prepare(
+          `INSERT INTO bot_memories (
+            id, bot_id, category, content, pinned, provenance, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.botId,
+          input.category,
+          trimmed,
+          input.pinned ? 1 : 0,
+          input.provenance,
+          now,
+          now,
+        );
+      return this.memories.getById(id)!;
+    },
+
+    getById: (id: string): BotMemory | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_memories WHERE id = ?')
+        .get(id) as BotMemoryRow | undefined;
+      return row ? mapMemory(row) : null;
+    },
+
+    listByBot: (botId: string): BotMemory[] => {
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM bot_memories WHERE bot_id = ? ORDER BY pinned DESC, updated_at DESC',
+        )
+        .all(botId) as BotMemoryRow[];
+      return rows.map(mapMemory);
+    },
+
+    update: (id: string, patch: UpdateMemoryInput): BotMemory | null => {
+      const existing = this.memories.getById(id);
+      if (!existing) return null;
+      const nextContent =
+        patch.content !== undefined ? patch.content.trim() : existing.content;
+      if (!nextContent || nextContent.length > MAX_MEMORY_CHARS) {
+        throw new StorageError(
+          'validation_error',
+          `Memory content must be 1..${MAX_MEMORY_CHARS} characters (got ${nextContent.length}).`,
+        );
+      }
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE bot_memories SET category = ?, content = ?, pinned = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(
+          patch.category ?? existing.category,
+          nextContent,
+          (patch.pinned ?? existing.pinned) ? 1 : 0,
+          now,
+          id,
+        );
+      return this.memories.getById(id);
+    },
+
+    delete: (id: string): boolean => {
+      const info = this.db.prepare('DELETE FROM bot_memories WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+
+    /**
+     * Rank bot memories by `pinned DESC`, keyword overlap with `queryText`, `updated_at DESC`,
+     * and return as many as fit within `maxTokens` (default 1,500 tokens).
+     */
+    selectForPrompt: (
+      botId: string,
+      queryText: string,
+      maxTokens = 1500,
+    ): { memories: BotMemory[]; estimatedTokens: number } => {
+      const all = this.memories.listByBot(botId);
+      const queryTokens = tokenizeKeywords(queryText);
+
+      const scored = all.map((mem) => {
+        let overlap = 0;
+        if (queryTokens.size > 0) {
+          const memTokens = tokenizeKeywords(mem.content);
+          for (const t of queryTokens) {
+            if (memTokens.has(t)) overlap += 1;
+          }
+        }
+        return { mem, overlap };
+      });
+
+      scored.sort((a, b) => {
+        if (a.mem.pinned !== b.mem.pinned) return a.mem.pinned ? -1 : 1;
+        if (a.overlap !== b.overlap) return b.overlap - a.overlap;
+        return b.mem.updatedAt.localeCompare(a.mem.updatedAt);
+      });
+
+      const selected: BotMemory[] = [];
+      let usedTokens = 0;
+      for (const { mem } of scored) {
+        const line = `- [${mem.category}] ${mem.content}`;
+        const cost = estimateTokens(line);
+        if (usedTokens + cost > maxTokens) {
+          continue;
+        }
+        selected.push(mem);
+        usedTokens += cost;
+      }
+
+      return { memories: selected, estimatedTokens: usedTokens };
+    },
+  };
+
+  // --- Activity Events ---
+  public readonly activityEvents = {
+    append: (input: AppendActivityInput): ActivityEvent => {
+      const id = input.id ?? generateId('act');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO activity_events (id, bot_id, run_id, kind, summary, detail_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.botId,
+          input.runId ?? null,
+          input.kind,
+          input.summary,
+          input.detailJson ?? null,
+          now,
+        );
+      const row = this.db
+        .prepare('SELECT * FROM activity_events WHERE id = ?')
+        .get(id) as ActivityEventRow;
+      return mapActivityEvent(row);
+    },
+
+    listByBot: (botId: string, limit = 100): ActivityEvent[] => {
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM activity_events WHERE bot_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+        )
+        .all(botId, limit) as ActivityEventRow[];
+      return rows.map(mapActivityEvent);
+    },
+  };
+
+  // --- Usage Daily ---
+  public readonly usageDaily = {
+    recordDelta: (input: RecordUsageDeltaInput): void => {
+      const dateUtc = input.dateUtc ?? new Date().toISOString().slice(0, 10);
+      this.db
+        .prepare(
+          `INSERT INTO usage_daily (
+            bot_id, date_utc, model_id, runs_count, tool_calls_count,
+            prompt_tokens, completion_tokens, container_seconds
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(bot_id, date_utc, model_id) DO UPDATE SET
+            runs_count = runs_count + excluded.runs_count,
+            tool_calls_count = tool_calls_count + excluded.tool_calls_count,
+            prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+            completion_tokens = completion_tokens + excluded.completion_tokens,
+            container_seconds = container_seconds + excluded.container_seconds`,
+        )
+        .run(
+          input.botId,
+          dateUtc,
+          input.modelId,
+          Math.max(0, input.runsCount ?? 0),
+          Math.max(0, input.toolCallsCount ?? 0),
+          Math.max(0, input.promptTokens ?? 0),
+          Math.max(0, input.completionTokens ?? 0),
+          Math.max(0, input.containerSeconds ?? 0),
+        );
+    },
+
+    listByBot: (botId: string): UsageDaily[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM usage_daily WHERE bot_id = ? ORDER BY date_utc DESC')
+        .all(botId) as UsageDailyRow[];
+      return rows.map(mapUsageDaily);
+    },
+  };
+
+  // --- Settings ---
+  public readonly settings = {
+    get: (key: string): Setting | null => {
+      const row = this.db
+        .prepare('SELECT key, value_json, updated_at FROM settings WHERE key = ?')
+        .get(key) as { key: string; value_json: string; updated_at: string } | undefined;
+      if (!row) return null;
+      return { key: row.key, valueJson: row.value_json, updatedAt: row.updated_at };
+    },
+
+    set: (key: string, value: unknown): Setting => {
+      const now = new Date().toISOString();
+      const valueJson = JSON.stringify(value);
+      this.db
+        .prepare(
+          `INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+        )
+        .run(key, valueJson, now);
+      return { key, valueJson, updatedAt: now };
+    },
+
+    getBoolean: (key: string, defaultValue = false): boolean => {
+      const setting = this.settings.get(key);
+      if (!setting) return defaultValue;
+      try {
+        return JSON.parse(setting.valueJson) === true;
+      } catch {
+        return defaultValue;
+      }
+    },
+  };
+}
+
+export function createRepositories(db: Database.Database): StorageRepositories {
+  return new StorageRepositories(db);
+}

@@ -10,7 +10,8 @@
     "paths": {
       "@sanctum/contracts": ["./packages/contracts/index.ts"],
       "@sanctum/core": ["./packages/core/index.ts"],
-      "@sanctum/core/*": ["./packages/core/*/index.ts"]
+      "@sanctum/core/*": ["./packages/core/*/index.ts"],
+      "@sanctum/daemon": ["./apps/daemon/index.ts"]
     }
   },
   "include": [

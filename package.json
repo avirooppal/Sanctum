@@ -15,6 +15,7 @@
     "lint": "eslint . && node scripts/check-boundaries.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:live-ollama": "node scripts/test-live-ollama.mjs",
     "test:e2e": "node -e \"console.log('E2E suite wired in T-08'); process.exit(0);\"",
     "eval:mock": "node -e \"console.log('40-task mock eval suite wired in T-06'); process.exit(0);\"",
     "verify:container": "node scripts/verify-container.mjs",
