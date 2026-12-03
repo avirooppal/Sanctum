@@ -181,7 +181,7 @@ export function ContactSidebar({
 
         <button
           type="button"
-          className="icon-circle icon-circle-danger"
+          className={hasActiveRuns ? 'icon-circle icon-circle-danger' : 'icon-circle'}
           data-testid="global-stop-btn"
           aria-label="Stop all bots (Ctrl+Alt+S)"
           title="Stop all bots (Ctrl+Alt+S)"

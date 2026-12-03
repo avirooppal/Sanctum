@@ -80,7 +80,7 @@ export function RightPanelShell({ bot, theme, open, onClose }: RightPanelShellPr
             <div className="panel-row">
               <div>
                 <div className="row-title">Routines, Memory &amp; Usage</div>
-                <div className="row-sub">Full controls arrive in T-09.</div>
+                <div className="row-sub">No routines or saved notes yet.</div>
               </div>
             </div>
           </div>
@@ -92,7 +92,7 @@ export function RightPanelShell({ bot, theme, open, onClose }: RightPanelShellPr
               <div>
                 <div className="row-title">{bot.name}&apos;s computer</div>
                 <div className="row-sub">
-                  Starts automatically when needed. Live view &amp; Take Control wired in T-09.
+                  Starts automatically when needed. Currently asleep.
                 </div>
               </div>
             </div>

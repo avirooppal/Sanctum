@@ -34,6 +34,18 @@ function formatPreview(args: Record<string, unknown>): string {
     .join('\n');
 }
 
+function humanizeSummary(summaryText: string): string {
+  const runMatch = /^Run\s+([a-z0-9_]+)(.*)$/i.exec(summaryText.trim());
+  if (runMatch) {
+    const words = (runMatch[1] ?? '').replace(/_/g, ' ').trim();
+    const rest = runMatch[2] ?? '';
+    if (words.length > 0) {
+      return `${words[0]!.toUpperCase()}${words.slice(1)}${rest}`;
+    }
+  }
+  return summaryText.replace(/\b([a-z]+_[a-z0-9_]+)\b/g, (m) => m.replace(/_/g, ' '));
+}
+
 function formatReceiptTime(iso?: string | null): string {
   const d = iso ? new Date(iso) : new Date();
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -104,7 +116,7 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
   if (approval.riskCategory === 'question' && choices && choices.length > 0) {
     return (
       <div className="approval-card" data-testid={`approval-card-${approval.id}`}>
-        <div className="approval-title">{approval.summaryText}</div>
+        <div className="approval-title">{humanizeSummary(approval.summaryText)}</div>
         <div className="choice-list">
           {choices.map((choice, idx) => (
             <button
@@ -137,7 +149,7 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
 
   return (
     <div className="approval-card" data-testid={`approval-card-${approval.id}`}>
-      <div className="approval-title">{approval.summaryText}</div>
+      <div className="approval-title">{humanizeSummary(approval.summaryText)}</div>
 
       {tainted && (
         <div className="taint-note">

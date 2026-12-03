@@ -185,9 +185,15 @@ export function App() {
           setMessagesByThread((prev) => ({ ...prev, [threadId!]: msgs }));
           const lastMsg = msgs[msgs.length - 1];
           if (lastMsg) {
+            const plain = lastMsg.contentMd
+              .replace(/^#+\s+/gm, '')
+              .replace(/[`*_~>#]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 72);
             setBotPreviews((prev) => ({
               ...prev,
-              [selectedBot.id]: lastMsg.contentMd.replace(/\s+/g, ' ').slice(0, 72),
+              [selectedBot.id]: plain,
             }));
           }
         }
@@ -233,9 +239,15 @@ export function App() {
             setStepProgressByThread((prev) => ({ ...prev, [msg.threadId]: '' }));
           }
           if (msg.senderBotId) {
+            const plain = msg.contentMd
+              .replace(/^#+\s+/gm, '')
+              .replace(/[`*_~>#]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 72);
             setBotPreviews((prev) => ({
               ...prev,
-              [msg.senderBotId!]: msg.contentMd.replace(/\s+/g, ' ').slice(0, 72),
+              [msg.senderBotId!]: plain,
             }));
           }
           break;
@@ -553,7 +565,6 @@ export function App() {
               {selectedBot.status === 'needs_you' && (
                 <span className="status-dot amber" aria-label="Needs you" />
               )}
-              <span className="header-model-badge">{selectedBot.modelId}</span>
             </button>
           </div>
         )}
