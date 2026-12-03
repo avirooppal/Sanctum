@@ -98,8 +98,15 @@ async function executeAction(action) {
     case 'fill_secret': {
       const value = typeof action.resolvedValue === 'string' ? action.resolvedValue : '';
       await page.fill(action.selector, value, { timeout: 10_000 });
-      const [title, domSnapshot] = await Promise.all([page.title(), page.content()]);
-      return { ok: true, url: page.url(), title, domSnapshot };
+      await page.evaluate((sel) => {
+        for (const el of document.querySelectorAll(sel)) {
+          if (el instanceof HTMLElement) {
+            el.dataset.sanctumSecretFilled = 'true';
+          }
+        }
+      }, action.selector);
+      const title = await page.title();
+      return { ok: true, url: page.url(), title };
     }
 
     case 'snapshot_dom': {
@@ -121,6 +128,7 @@ async function executeAction(action) {
     case 'screenshot': {
       const selectors = [
         'input[type="password"]',
+        '[data-sanctum-secret-filled="true"]',
         ...(Array.isArray(action.maskSelectors) ? action.maskSelectors : []),
       ];
       await page.evaluate((maskList) => {
