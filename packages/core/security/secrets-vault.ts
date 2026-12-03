@@ -52,7 +52,7 @@ export interface OpCliOnePasswordAdapterOptions {
   readonly timeoutMs?: number;
 }
 
-const OP_REFERENCE_PATTERN = /^op:\/\/[A-Za-z0-9._\-\s]+\/[A-Za-z0-9._\-\s]+(?:\/[A-Za-z0-9._\-\s]+)+$/;
+const OP_REFERENCE_PATTERN = /^op:\/\/[A-Za-z0-9._\- ]+\/[A-Za-z0-9._\- ]+(?:\/[A-Za-z0-9._\- ]+)+$/;
 
 export class OpCliOnePasswordAdapter implements IOnePasswordAdapter {
   private readonly enabled: boolean;
@@ -79,11 +79,15 @@ export class OpCliOnePasswordAdapter implements IOnePasswordAdapter {
       );
     }
 
-    if (this.confirmApproval) {
-      const approved = await this.confirmApproval(trimmed);
-      if (!approved) {
-        throw new SecretVaultError('forbidden', '1Password CLI execution was not approved by user.');
-      }
+    if (!this.confirmApproval) {
+      throw new SecretVaultError(
+        'forbidden',
+        '1Password CLI execution requires an explicit user approval callback.',
+      );
+    }
+    const approved = await this.confirmApproval(trimmed);
+    if (!approved) {
+      throw new SecretVaultError('forbidden', '1Password CLI execution was not approved by user.');
     }
 
     return new Promise<string>((resolve, reject) => {
