@@ -20,20 +20,18 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-01` | Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks | `done` | None | `02`, `03`, `04`, `07` | `feat/t01-scaffold` |
 | `T-02` | Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon | `done` | `T-01` | `01`, `02`, `03`, `04`, `05`, `07` | `feat/t02-harness` |
 | `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `done` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
-| `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `todo` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
-| `T-05` | Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) | `todo` | `T-02` | `02`, `03`, `04`, `07` | `feat/t05-routines` |
+| `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `done` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
+| `T-05` | Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) | `done` | `T-02` | `02`, `03`, `04`, `07` | `feat/t05-routines` |
 | `T-06` | Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over | `todo` | `T-02`, `T-04` | `01`, `02`, `04`, `05`, `07` | `feat/t06-apps-mcp` |
-| `T-07` | ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater | `todo` | `T-02` | `02`, `04`, `05`, `07` | `feat/t07-import-backup` |
-| `T-08` | Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop | `todo` | `T-02` | `02`, `03`, `06`, `07` | `feat/t08-core-ui` |
+| `T-07` | ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater | `done` | `T-02` | `02`, `04`, `05`, `07` | `feat/t07-import-backup` |
+| `T-08` | Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop | `done` | `T-02` | `02`, `03`, `06`, `07` | `feat/t08-core-ui` |
 | `T-09` | Right Bot Panel (Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log) | `todo` | `T-03`, `T-04`, `T-05`, `T-08` | `02`, `06`, `07` | `feat/t09-bot-panel-ui` |
 | `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `todo` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
 
 ## Next Unblocked Tickets
-- **Wave 2 (Parallel — non-overlapping files):**
-  - **`T-04`** (DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing — `feat/t04-secrets`, Risk #3)
-  - **`T-05`** (Routines Engine: Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks — `feat/t05-routines`)
-  - **`T-07`** (ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater — `feat/t07-import-backup`)
-  - **`T-08`** (Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop — `feat/t08-core-ui`, Frontend)
+- **Wave 3 / Parallel (non-overlapping Backend + Frontend):**
+  - **`T-06`** (Opt-In MCP Client, Curated Apps — GitHub, Linear, Gmail — & Sanctum Carry-Over — `feat/t06-apps-mcp`, Backend; unlocks `T-10`)
+  - **`T-09`** (Right Bot Panel: Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log — `feat/t09-bot-panel-ui`, Frontend)
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
@@ -54,3 +52,9 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
   - `T-03`: Built rootless `container/bot-image/` (`Dockerfile`, `entrypoint.sh`, `bridge.mjs`), `PodmanWslRuntime` & `DockerWslRuntime`, `browser-policy.ts`, `EgressProxy`, `EgressLedger`, and `verify:container`. Independent Test Agent caught 2 real security bugs (blocked ports `11434`/`1234` only gated on local candidates; Offline Mode did not sever active in-flight HTTP sockets) — both fixed & verified (60/60 pass); Acceptance Agent returned PASS.
   - `T-02`: Built `OllamaProvider`, `LmStudioProvider`, `LoopbackOpenAiProvider`, SQLite repositories, `taint.ts`, `SecurityGate`, HMAC `AuditLog`, `ToolCallParser`, `AgentHarness`, and Protocol v1 `DaemonServer` (Named Pipe + `127.0.0.1` HTTP/SSE). Independent Test Agent added 29 adversarial tests (all pass) and flagged `POST /v1/bots` `auto_safe` HTTP gating (tightened); Acceptance Agent returned PASS including live `npm run test:live-ollama` on local `qwen3:4b`.
   - Merged both into `main` (`bfcfcc8`); full combined suite passes (`typecheck`, `lint`, `test` 11 files / 104/104, `build`). Unlocks Wave 2 (`T-04`, `T-05`, `T-07`, `T-08`).
+- **2026-12-03:** Completed parallel Wave 2: `T-04`, `T-05`, `T-07`, and `T-08`.
+  - `T-04` (`feat/t04-secrets`): DPAPI `WindowsDpapiCipher`/`TestDpapiCipher`, `SecretsVault` (exact origin pinning, per-bot grants, 1Password `op` adapter), `SecretScrubber` (raw/URL/Base64/JSON), `BlindSecretInjector`, and `AgentHarness` scrubbing. Test Agent caught fail-open `OpCliOnePasswordAdapter` approval & `\n` in `op://` regex (both fixed); Acceptance Agent returned PASS.
+  - `T-05` (`feat/t05-routines`): 6 routine trigger types, AC-only Windows `SetThreadExecutionState` wake-lock, 12h coalesced `[Catch-up]` vs `skipped_missed`, 24h approval expiry, localhost bearer-token webhook server, `create_routine` tool. Test Agent caught HIGH-severity webhook/event taint race condition (fixed by persisting `initialTainted` atomically at run creation); Acceptance Agent returned PASS.
+  - `T-07` (`feat/t07-import-backup`): ChatGPT/Claude paste importer (`provenance = 'imported'`, zero auto-permissions), `.sanctumbak` PBKDF2-600k + AES-256-GCM backup/restore (`>=12` char password, secrets excluded & `VACUUM`ed by default), manual-only Ed25519/RSA signed `UpdateVerifier`. Test Agent (11 adversarial tests) + Acceptance Agent returned PASS.
+  - `T-08` (`feat/t08-core-ui`): Electron main (`session.webRequest` deny-by-default egress lock, Named Pipe IPC, tray, frameless overlay pill, `Ctrl+Alt+S` Global Stop), sandboxed preload, Vite+React+TS renderer (`06-ui-design.md` Light/Dark tokens, local Inter & JetBrains Mono, `logo.jpg`, Markdown tables/code/diffs/files, inline approvals). Test Agent passed 5 adversarial E2E tests; Design Agent caught 2 spec + 2 polish items (header model badge, `"T-09"` copy, snake_case approval titles, idle stop color) + fixed streaming-buffer clear on terminal status; Design Re-Verification (7 Light/Dark screenshots) + Acceptance Agent returned PASS.
+  - Merged all 4 into `main`; full combined suite passes (`typecheck`, `lint`, `test` 17 files / 153/153, `build`, `test:e2e` 6/6 in 5.6s). Unlocks parallel `T-06` and `T-09`.
