@@ -319,9 +319,7 @@ export function App() {
             } else {
               setActiveRunByThread((prev) => ({ ...prev, [ev.threadId!]: null }));
               setStepProgressByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
-              if (ev.status === 'stopped') {
-                setStreamingByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
-              }
+              setStreamingByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
               if (ev.status === 'failed' && ev.errorMessage) {
                 setErrorBanner(ev.errorMessage);
               }
