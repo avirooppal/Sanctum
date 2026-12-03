@@ -17,7 +17,7 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 
 | ID | Title | Status | Blockers | Spec Files | Branch |
 |---|---|---|---|---|---|
-| `T-01` | Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks | `todo` | None | `02`, `03`, `04`, `07` | `feat/t01-scaffold` |
+| `T-01` | Monorepo Scaffolding, Boundary Lint, SQLite Schema & Deterministic Mocks | `done` | None | `02`, `03`, `04`, `07` | `feat/t01-scaffold` |
 | `T-02` | Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon | `todo` | `T-01` | `01`, `02`, `03`, `04`, `05`, `07` | `feat/t02-harness` |
 | `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `todo` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
 | `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `todo` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
@@ -29,17 +29,18 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `todo` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
 
 ## Next Unblocked Tickets
-- **`T-01`** (start immediately; unlocks parallel `T-02` and `T-03`).
+- **`T-02`** (Local Model Providers, Tool-Call Reliability, Agent Harness & Protocol v1 Daemon — `feat/t02-harness`) and **`T-03`** (Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover — `feat/t03-computer`) — **parallel** (non-overlapping files, Risk #1 & #2).
 
 ## Locked Decisions
-- **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
+- **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
 - **Baseline Hardware:** 16 GB RAM, CPU-only (i5-1334U), 1 active inference, 1 container (2 GB / 2 vCPU), default `qwen3:4b` (`02-requirements.md`).
 - **UI:** Calm messenger per `spec/06-ui-design.md` (approved), 3-pill Bot Panel + drill-downs, 6 curated flat WCAG-AA bot accents, Light/Dark/System, official logo `design-inspirations/logo.jpg`.
 - **Security:** Daemon is sole enforcement point; Named Pipe trusted channel for high-risk mutations; 4 autonomy levels + Always-Ask floor + separate `allow_send_as_user`; delimiter wrapping + persistent taint; rootless containers + host egress proxy (`05-security-privacy.md`).
 - **Deferred to v1.1/v1.2:** Multi-bot Rooms (`LAT-001`), remaining 10 app connectors (`LAT-002`), OpenClaw/Hermes/Grok importers (`LAT-003`), local voice (`LAT-004`), Composio & local MCP server exposure (`LAT-005`).
 
 ## Known Issues
-- None yet (pre-scaffolding).
+- `npm ci` reports 4 transitive vulnerabilities in dev/tooling dependencies (`eslint@9` / `prebuild-install` deprecation warnings); non-blocking for offline dev, monitor when upgrading tooling.
 
 ## Session Log
 - **2026-12-03:** Completed brief (`00`), Sanctum audit (`01`), requirements (`02`), architecture (`03`), data model (`04`), security/privacy (`05`), approved UI design (`06`) + offline preview (`design-preview/index.html`) with Sanctum `logo.jpg`, implementation plan (`07`), `state.md`, and `AGENTS.md`. Ready to start `T-01`.
+- **2026-12-03:** Completed `T-01` (`feat/t01-scaffold`) — initialized git repo, monorepo workspaces (`packages/contracts`, `packages/core`, `apps/daemon`, `apps/desktop`), strict TS/ESLint + automated layer-boundary linter (`scripts/check-boundaries.mjs`), SQLite WAL schema + migrations (all 17 tables + FTS5), and `MockModelProvider` / `MockContainerRuntime`. Independent Test Agent uncovered a side-effect import regex bug in `scripts/check-boundaries.mjs` (fixed & covered); Acceptance Agent returned PASS. Merged to `main` and re-verified (`typecheck`, `lint`, `test` 33/33, `build` all exit 0). Unlocks parallel `T-02` and `T-03`.
