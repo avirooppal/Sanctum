@@ -74,3 +74,41 @@ export {
   type InstallerInput,
   type UpdateVerifierOptions,
 } from './update-verifier.js';
+
+export {
+  WindowsDpapiCipher,
+  TestDpapiCipher,
+  type IDpapiCipher,
+  type SafeStorageBridge,
+  type WindowsDpapiCipherOptions,
+  type TestDpapiCipherOptions,
+} from './dpapi.js';
+
+export {
+  SecretsVault,
+  SecretVaultError,
+  OpCliOnePasswordAdapter,
+  normalizePinnedOrigin,
+  extractExactOrigin,
+  originsMatchExact,
+  type BotSecretHandle,
+  type CreateSecretInput,
+  type ResolvedSecret,
+  type IOnePasswordAdapter,
+  type OpCliOnePasswordAdapterOptions,
+  type SecretsVaultOptions,
+} from './secrets-vault.js';
+
+export {
+  SecretScrubber,
+  REDACTED_SECRET_PLACEHOLDER,
+  buildSecretVariants,
+  type SecretScrubberOptions,
+} from './secret-scrubber.js';
+
+export {
+  BlindSecretInjector,
+  scrubActionResult,
+  type BlindFillResult,
+  type BlindSecretInjectorOptions,
+} from './blind-fill.js';

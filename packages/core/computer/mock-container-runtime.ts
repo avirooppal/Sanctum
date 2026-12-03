@@ -26,6 +26,9 @@ interface InternalBotState {
   currentTitle: string;
   currentDom: string;
   inputs: Map<string, string>;
+  secretFilledSelectors: Set<string>;
+  secretFilledValues: Set<string>;
+  lastScreenshotMaskSelectors: string[];
 }
 
 const DEFAULT_BLANK_PAGE: MockPageFixture = {
@@ -34,6 +37,10 @@ const DEFAULT_BLANK_PAGE: MockPageFixture = {
   dom: '<html><body><main>Blank Page</main></body></html>',
   screenshotBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 };
+
+// Solid black 1x1 PNG representing a DOM-masked screenshot when password/secret inputs are masked
+const MASKED_SCREENSHOT_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 export class MockContainerRuntime implements IContainerRuntime {
   private readonly now: () => number;
@@ -65,6 +72,41 @@ export class MockContainerRuntime implements IContainerRuntime {
     const state = this.containers.get(botId);
     if (!state || state.session.status === 'stopped') return undefined;
     return Math.max(0, this.now() - state.lastActivityMs);
+  }
+
+  public getCurrentOrigin(botId: string): string | undefined {
+    const state = this.containers.get(botId);
+    if (!state || state.session.status === 'stopped') return undefined;
+    try {
+      const parsed = new URL(state.currentUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin.toLowerCase();
+      }
+    } catch {
+      // Fall through to raw URL (e.g. about:blank)
+    }
+    return state.currentUrl;
+  }
+
+  public getMaskedSelectors(botId: string): string[] {
+    const state = this.containers.get(botId);
+    if (!state) return ['input[type="password"]', '[data-sanctum-secret-filled="true"]'];
+    return [
+      ...new Set([
+        'input[type="password"]',
+        '[data-sanctum-secret-filled="true"]',
+        ...state.secretFilledSelectors,
+      ]),
+    ];
+  }
+
+  public getLastScreenshotMaskSelectors(botId: string): string[] {
+    const state = this.containers.get(botId);
+    return state ? [...state.lastScreenshotMaskSelectors] : [];
+  }
+
+  public getInputValue(botId: string, selector: string): string | undefined {
+    return this.containers.get(botId)?.inputs.get(selector);
   }
 
   public async ensureRunning(botId: string): Promise<ComputerSession> {
@@ -100,13 +142,21 @@ export class MockContainerRuntime implements IContainerRuntime {
       currentTitle: DEFAULT_BLANK_PAGE.title,
       currentDom: DEFAULT_BLANK_PAGE.dom,
       inputs: new Map(),
+      secretFilledSelectors: new Set(),
+      secretFilledValues: new Set(),
+      lastScreenshotMaskSelectors: [],
     });
 
     return { ...session };
   }
 
   public async execBrowserAction(botId: string, action: BrowserAction): Promise<ActionResult> {
-    this.recordedActions.push({ botId, action });
+    // Never store plaintext resolvedValue in recordedActions
+    const recordedAction: BrowserAction =
+      action.type === 'fill_secret'
+        ? { type: 'fill_secret', selector: action.selector, secretId: action.secretId }
+        : action;
+    this.recordedActions.push({ botId, action: recordedAction });
 
     const state = this.containers.get(botId);
     if (!state || state.session.status === 'stopped') {
@@ -144,6 +194,9 @@ export class MockContainerRuntime implements IContainerRuntime {
         state.currentUrl = fixture.url;
         state.currentTitle = fixture.title;
         state.currentDom = fixture.dom;
+        state.inputs.clear();
+        state.secretFilledSelectors.clear();
+        state.secretFilledValues.clear();
         return {
           ok: true,
           url: state.currentUrl,
@@ -168,11 +221,35 @@ export class MockContainerRuntime implements IContainerRuntime {
 
       case 'screenshot': {
         const fixture = this.pages.get(state.currentUrl);
+        const appliedMasks = [
+          ...new Set([
+            'input[type="password"]',
+            '[data-sanctum-secret-filled="true"]',
+            ...state.secretFilledSelectors,
+            ...(action.maskSelectors ?? []),
+          ]),
+        ];
+        state.lastScreenshotMaskSelectors = appliedMasks;
+
+        let screenshotBase64 = fixture?.screenshotBase64 ?? DEFAULT_BLANK_PAGE.screenshotBase64!;
+        // If any secret-filled inputs exist on the page, return masked PNG so secret pixels never appear
+        if (state.secretFilledSelectors.size > 0) {
+          screenshotBase64 = MASKED_SCREENSHOT_PNG_BASE64;
+        } else if (state.secretFilledValues.size > 0) {
+          const decoded = Buffer.from(screenshotBase64, 'base64').toString('utf8');
+          for (const val of state.secretFilledValues) {
+            if (screenshotBase64.includes(val) || decoded.includes(val)) {
+              screenshotBase64 = MASKED_SCREENSHOT_PNG_BASE64;
+              break;
+            }
+          }
+        }
+
         return {
           ok: true,
           url: state.currentUrl,
           title: state.currentTitle,
-          screenshotBase64: fixture?.screenshotBase64 ?? DEFAULT_BLANK_PAGE.screenshotBase64,
+          screenshotBase64,
         };
       }
 
@@ -187,12 +264,16 @@ export class MockContainerRuntime implements IContainerRuntime {
       }
 
       case 'fill_secret': {
-        state.inputs.set(action.selector, action.resolvedValue ?? `[secret:${action.secretId}]`);
+        // Store masked marker only; never echo plaintext in ActionResult or inputs
+        state.inputs.set(action.selector, '[MASKED_SECRET]');
+        state.secretFilledSelectors.add(action.selector);
+        if (typeof action.resolvedValue === 'string' && action.resolvedValue.length > 0) {
+          state.secretFilledValues.add(action.resolvedValue);
+        }
         return {
           ok: true,
           url: state.currentUrl,
           title: state.currentTitle,
-          domSnapshot: state.currentDom,
         };
       }
 

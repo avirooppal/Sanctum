@@ -29,6 +29,7 @@ import {
 } from '../storage/index.js';
 import {
   type AuditLog,
+  type SecretScrubber,
   SecurityGate,
   canonicalArgsSha256,
   wrapUntrustedContent,
@@ -72,6 +73,7 @@ export interface AgentHarnessOptions {
   readonly containerRuntime?: IContainerRuntime;
   readonly tools?: HarnessTool[];
   readonly securityGate?: SecurityGate;
+  readonly secretScrubber?: SecretScrubber;
   readonly maxToolRepairRetries?: number;
   readonly memoryPromptBudgetTokens?: number;
   readonly maxConcurrentInferences?: number;
@@ -103,6 +105,7 @@ export class AgentHarness {
 
   private readonly providers: Map<ProviderId, IModelProvider>;
   private readonly containerRuntime?: IContainerRuntime;
+  private readonly secretScrubber?: SecretScrubber;
   private readonly tools = new Map<string, HarnessTool>();
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
@@ -134,6 +137,10 @@ export class AgentHarness {
     this.auditLog = options.auditLog;
     this.containerRuntime = options.containerRuntime;
     this.securityGate = options.securityGate ?? new SecurityGate();
+    this.secretScrubber = options.secretScrubber;
+    if (this.secretScrubber) {
+      this.auditLog.setRedactor(this.secretScrubber.createRedactor());
+    }
     this.maxToolRepairRetries = options.maxToolRepairRetries ?? 2;
     this.memoryPromptBudgetTokens = options.memoryPromptBudgetTokens ?? 1500;
     this.maxConcurrentInferences = options.maxConcurrentInferences ?? 1;
@@ -153,6 +160,30 @@ export class AgentHarness {
 
   public setProvider(provider: IModelProvider): void {
     this.providers.set(provider.providerId, provider);
+  }
+
+  private scrubText(text: string): string {
+    return this.secretScrubber ? this.secretScrubber.scrubText(text) : text;
+  }
+
+  private scrubChatMessages(msgs: readonly ChatMessage[]): ChatMessage[] {
+    if (!this.secretScrubber) return [...msgs];
+    const scrubber = this.secretScrubber;
+    return msgs.map((m) => ({
+      ...m,
+      content: scrubber.scrubText(m.content),
+      ...(m.toolCalls
+        ? {
+            toolCalls: m.toolCalls.map((tc) => ({
+              ...tc,
+              arguments: scrubber.scrubObject(tc.arguments),
+              ...(tc.rawArguments !== undefined
+                ? { rawArguments: scrubber.scrubText(tc.rawArguments) }
+                : {}),
+            })),
+          }
+        : {}),
+    }));
   }
 
   // --- Bot CRUD & Model Switching (REQ-001, REQ-002) ---
@@ -352,10 +383,11 @@ export class AgentHarness {
       throw new StorageError('not_found', `Bot ${botId} not found.`);
     }
 
+    const safeContentMd = this.scrubText(contentMd);
     const message = this.repos.messages.append({
       threadId,
       senderType: 'user',
-      contentMd,
+      contentMd: safeContentMd,
     });
 
     this.emitThreadEvent(threadId, {
@@ -368,7 +400,7 @@ export class AgentHarness {
     const runHandle = await this.startRun(
       botId,
       threadId,
-      contentMd,
+      safeContentMd,
       options?.triggerKind ?? 'chat',
       { initialTainted: options?.initialTainted },
     );
@@ -846,10 +878,11 @@ export class AgentHarness {
           return this.finishStopped(runId, botId, threadId);
         }
 
+        const scrubbedPromptMessages = this.scrubChatMessages(messages);
         const turn = await provider.streamChat(
           {
             model: bot.modelId,
-            messages,
+            messages: scrubbedPromptMessages,
             tools: toolDefs.length > 0 ? toolDefs : undefined,
           },
           (delta) => {
@@ -859,7 +892,7 @@ export class AgentHarness {
                 threadId,
                 botId,
                 runId,
-                text: delta.text,
+                text: this.scrubText(delta.text),
               });
             }
           },
@@ -884,7 +917,7 @@ export class AgentHarness {
 
         // No tool calls -> final assistant reply
         if (turn.toolCalls.length === 0) {
-          const finalText = turn.content.trim() || 'Done.';
+          const finalText = this.scrubText(turn.content.trim() || 'Done.');
           const botMsg = this.repos.messages.append({
             threadId,
             runId,
@@ -1069,9 +1102,9 @@ export class AgentHarness {
           let finalArgs = parsed.arguments;
 
           if (decision.decision === 'ask') {
-            const summaryText = tool.summarize
-              ? tool.summarize(parsed.arguments)
-              : `Run ${tool.name}`;
+            const summaryText = this.scrubText(
+              tool.summarize ? tool.summarize(parsed.arguments) : `Run ${tool.name}`,
+            );
 
             const approval = this.repos.approvals.create({
               runId,
@@ -1079,7 +1112,7 @@ export class AgentHarness {
               callId: tc.id,
               riskCategory: decision.riskCategory,
               toolName: tool.name,
-              argsJson: JSON.stringify(parsed.arguments),
+              argsJson: this.scrubText(JSON.stringify(parsed.arguments)),
               argsSha256: decision.argsSha256,
               summaryText,
             });
@@ -1177,7 +1210,9 @@ export class AgentHarness {
           }
 
           // 4. Execute Tool
-          const summary = tool.summarize ? tool.summarize(finalArgs) : `Called ${tool.name}`;
+          const summary = this.scrubText(
+            tool.summarize ? tool.summarize(finalArgs) : `Called ${tool.name}`,
+          );
           this.emitThreadEvent(threadId, {
             type: 'tool_call_started',
             threadId,
@@ -1205,6 +1240,9 @@ export class AgentHarness {
             }`;
           }
 
+          // 4b. Scrub any active secret leaks (raw, URL-encoded, Base64, JSON-escaped)
+          toolOutput = this.scrubText(toolOutput);
+
           // 5. Untrusted content wrapping & persistent run taint
           if (tool.untrustedOutput) {
             this.repos.runs.markTainted(runId);
@@ -1226,12 +1264,14 @@ export class AgentHarness {
             runId,
             kind: 'tool_call',
             summary,
-            detailJson: JSON.stringify({
-              toolName: tool.name,
-              ok: toolOk,
-              repaired: parsed.repaired,
-              tainted: Boolean(tool.untrustedOutput),
-            }),
+            detailJson: this.scrubText(
+              JSON.stringify({
+                toolName: tool.name,
+                ok: toolOk,
+                repaired: parsed.repaired,
+                tainted: Boolean(tool.untrustedOutput),
+              }),
+            ),
           });
           this.auditLog.append(
             'tool_call',
@@ -1299,7 +1339,7 @@ export class AgentHarness {
       if (signal.aborted) {
         return this.finishStopped(runId, botId, threadId);
       }
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = this.scrubText(err instanceof Error ? err.message : String(err));
       this.repos.activityEvents.append({
         botId,
         runId,
