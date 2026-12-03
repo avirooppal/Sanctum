@@ -25,9 +25,10 @@ export function extractImports(sourceText) {
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 
-  const specifiers = [];
+  const specifiers = new Set();
   const patterns = [
-    /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+    /\bimport\s+['"]([^'"]+)['"]/g,
+    /\b(?:import|export)\s+(?:type\s+)?[^;]*?\s+from\s+['"]([^'"]+)['"]/g,
     /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
     /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   ];
@@ -36,11 +37,11 @@ export function extractImports(sourceText) {
     let match;
     while ((match = regex.exec(withoutComments)) !== null) {
       if (match[1]) {
-        specifiers.push(match[1]);
+        specifiers.add(match[1]);
       }
     }
   }
-  return specifiers;
+  return Array.from(specifiers);
 }
 
 function toPosix(filePath) {
