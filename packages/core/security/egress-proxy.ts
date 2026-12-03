@@ -284,6 +284,14 @@ export class EgressProxy {
     forwardHeaders.host = parsed.host;
 
     const dialer = this.upstreamDialer;
+    const clientSocket = req.socket;
+    this.activeSockets.add(clientSocket);
+    const cleanupClientSocket = () => {
+      this.activeSockets.delete(clientSocket);
+    };
+    res.once('close', cleanupClientSocket);
+    clientSocket.once('close', cleanupClientSocket);
+
     const upstreamReq = http.request(
       {
         host: parsed.hostname,
@@ -291,7 +299,14 @@ export class EgressProxy {
         method: req.method ?? 'GET',
         path: `${parsed.pathname}${parsed.search}`,
         headers: forwardHeaders,
-        createConnection: () => dialer(pinnedIp, upstreamPort),
+        createConnection: () => {
+          const upstreamSocket = dialer(pinnedIp, upstreamPort);
+          this.activeSockets.add(upstreamSocket);
+          upstreamSocket.once('close', () => {
+            this.activeSockets.delete(upstreamSocket);
+          });
+          return upstreamSocket;
+        },
       },
       (upstreamRes) => {
         void this.handleUpstreamResponse(

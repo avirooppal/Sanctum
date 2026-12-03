@@ -281,20 +281,14 @@ export async function validateEgressUrl(
 
   const isLiteralLoopbackName = hostname === 'localhost' || hostname.endsWith('.localhost');
 
-  // Never allow local daemon or local inference engine ports on any local candidate
+  // Never allow local daemon or local inference engine ports on any host
   if (blockedPorts.has(effectivePort)) {
-    const isLocalCandidate =
-      isLiteralLoopbackName ||
-      hostname === '0.0.0.0' ||
-      (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname).isPrivate);
-    if (isLocalCandidate) {
-      return {
-        allowed: false,
-        code: 'HARD_BLOCKED_HOST',
-        domain: hostname,
-        reason: `Access to local service port ${effectivePort} is unconditionally hard-blocked.`,
-      };
-    }
+    return {
+      allowed: false,
+      code: 'HARD_BLOCKED_HOST',
+      domain: hostname,
+      reason: `Access to local service port ${effectivePort} is unconditionally hard-blocked.`,
+    };
   }
 
   const allowedLocalPorts = new Set(
