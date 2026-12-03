@@ -1,2 +1,25 @@
-// Harness service layer scaffold (implemented in T-02).
 export const HARNESS_MODULE = 'harness' as const;
+
+export {
+  MAX_ACTIVE_TOOLS_PER_TURN,
+  TIER_CONFIGS,
+  selectModelTier,
+  type ModelTier,
+  type TierConfig,
+} from './model-tiering.js';
+
+export {
+  repairJsonString,
+  parseAndValidateToolCall,
+  buildSchemaHint,
+  type ToolSchemaSpec,
+  type ToolCallParseResult,
+} from './tool-call-parser.js';
+
+export {
+  AgentHarness,
+  type AgentHarnessOptions,
+  type HarnessTool,
+  type ToolExecutionContext,
+  type RunHandle,
+} from './agent-harness.js';

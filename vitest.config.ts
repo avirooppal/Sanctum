@@ -19,6 +19,10 @@ export default defineConfig({
         find: '@sanctum/core',
         replacement: path.join(rootDir, 'packages/core/index.ts'),
       },
+      {
+        find: '@sanctum/daemon',
+        replacement: path.join(rootDir, 'apps/daemon/index.ts'),
+      },
     ],
   },
   test: {
