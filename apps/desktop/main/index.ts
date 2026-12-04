@@ -272,6 +272,41 @@ function registerIpcHandlers(): void {
     return requireDaemon().pipeRequest('DELETE', `/v1/bots/${encodeURIComponent(botId)}`);
   });
 
+  ipcMain.handle('sanctum:get-bot-delete-preview', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/delete-preview`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:transfer-bot-data',
+    async (_event, sourceBotId: string, targetBotId: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(sourceBotId)}/transfer`,
+        { targetBotId },
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:set-window-theme', (_event, theme: 'light' | 'dark') => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        if (typeof mainWindow.setTitleBarOverlay === 'function') {
+          mainWindow.setTitleBarOverlay(
+            theme === 'dark'
+              ? { color: '#1C1C1E', symbolColor: '#F2F2F5', height: 40 }
+              : { color: '#FFFFFF', symbolColor: '#1D1D1F', height: 40 },
+          );
+        }
+      } catch {
+        // Ignore on platforms/environments where setTitleBarOverlay is unsupported
+      }
+    }
+    return { ok: true };
+  });
+
   ipcMain.handle('sanctum:list-threads', async (_event, botId?: string) => {
     const query = botId ? `?botId=${encodeURIComponent(botId)}` : '';
     return requireDaemon().httpRequest('GET', `/v1/threads${query}`);

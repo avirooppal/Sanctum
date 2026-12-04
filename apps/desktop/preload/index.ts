@@ -4,6 +4,7 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotDeletePreview,
   BotIntegration,
   BotMemory,
   BotSkill,
@@ -68,6 +69,15 @@ export interface CreateBotInput {
   readonly autonomyLevel?: AutonomyLevel;
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
+}
+
+export interface TransferBotDataResult {
+  readonly sourceBotId: string;
+  readonly targetBotId: string;
+  readonly movedThreads: number;
+  readonly movedMemories: number;
+  readonly droppedMemories: number;
+  readonly copiedFiles: number;
 }
 
 export interface ComputerStatusPayload {
@@ -313,6 +323,14 @@ export interface SanctumBridgeApi {
     patch: Partial<CreateBotInput>,
   ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
   readonly deleteBot: (botId: string) => Promise<DaemonIpcResponse<{ ok?: boolean }>>;
+  readonly getBotDeletePreview: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ preview?: BotDeletePreview; message?: string }>>;
+  readonly transferBotData: (
+    sourceBotId: string,
+    targetBotId: string,
+  ) => Promise<DaemonIpcResponse<TransferBotDataResult & { message?: string }>>;
+  readonly setWindowTheme: (theme: 'light' | 'dark') => Promise<{ ok: boolean }>;
   readonly listThreads: (botId?: string) => Promise<DaemonIpcResponse<{ threads?: Thread[] }>>;
   readonly createThread: (input: {
     title: string;
@@ -433,6 +451,10 @@ const sanctumApi: SanctumBridgeApi = {
   createBot: (input) => ipcRenderer.invoke('sanctum:create-bot', input),
   updateBot: (botId, patch) => ipcRenderer.invoke('sanctum:update-bot', botId, patch),
   deleteBot: (botId) => ipcRenderer.invoke('sanctum:delete-bot', botId),
+  getBotDeletePreview: (botId) => ipcRenderer.invoke('sanctum:get-bot-delete-preview', botId),
+  transferBotData: (sourceBotId, targetBotId) =>
+    ipcRenderer.invoke('sanctum:transfer-bot-data', sourceBotId, targetBotId),
+  setWindowTheme: (theme) => ipcRenderer.invoke('sanctum:set-window-theme', theme),
   listThreads: (botId) => ipcRenderer.invoke('sanctum:list-threads', botId),
   createThread: (input) => ipcRenderer.invoke('sanctum:create-thread', input),
   listMessages: (threadId, afterSeq = 0) =>

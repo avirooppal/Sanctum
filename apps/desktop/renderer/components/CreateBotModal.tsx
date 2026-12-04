@@ -1,23 +1,27 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { ProviderId } from '@sanctum/contracts';
+import type { Bot, ProviderId } from '@sanctum/contracts';
 import {
   BOT_ACCENTS,
   BOT_AVATARS,
   encodeBotAvatar,
+  getBotAccent,
+  getBotAvatarId,
   type BotAccentName,
   type BotAvatarId,
   type CreateBotInput,
   type ThemeMode,
 } from '../types.js';
-import { BOT_AVATAR_SRC } from './BotAvatar.js';
+import { AnimatedAvatar, BOT_AVATAR_SRC } from './BotAvatar.js';
 
 interface CreateBotModalProps {
   readonly theme: ThemeMode;
   readonly defaultProviderId: ProviderId;
   readonly defaultModelId: string;
+  readonly initialBot?: Bot | null;
   readonly onClose: () => void;
   readonly onCreate: (input: CreateBotInput) => Promise<void>;
+  readonly onUpdate?: (botId: string, patch: Partial<CreateBotInput>) => Promise<void>;
 }
 
 function parseQuickDescribe(input: string): { name: string; job: string; instructions: string } | null {
@@ -40,16 +44,23 @@ export function CreateBotModal({
   theme,
   defaultProviderId,
   defaultModelId,
+  initialBot = null,
   onClose,
   onCreate,
+  onUpdate,
 }: CreateBotModalProps) {
+  const isEdit = Boolean(initialBot);
   const [quickPrompt, setQuickPrompt] = useState('');
-  const [name, setName] = useState('');
-  const [job, setJob] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [accent, setAccent] = useState<BotAccentName>('cobalt');
-  const [avatarId, setAvatarId] = useState<BotAvatarId>('cat-playing');
-  const [modelId, setModelId] = useState(defaultModelId);
+  const [name, setName] = useState(initialBot?.name ?? '');
+  const [job, setJob] = useState(initialBot?.job ?? '');
+  const [instructions, setInstructions] = useState(initialBot?.instructions ?? '');
+  const [accent, setAccent] = useState<BotAccentName>(() =>
+    initialBot ? getBotAccent(initialBot) : 'cobalt',
+  );
+  const [avatarId, setAvatarId] = useState<BotAvatarId>(() =>
+    initialBot ? getBotAvatarId(initialBot) : 'cat-playing',
+  );
+  const [modelId, setModelId] = useState(initialBot?.modelId ?? defaultModelId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,22 +84,37 @@ export function CreateBotModal({
     setSubmitting(true);
     setError(null);
     try {
-      await onCreate({
-        name: finalName,
-        job: job.trim() || 'General assistant',
-        instructions:
-          instructions.trim() ||
-          `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
-        avatar: encodeBotAvatar(accent, avatarId),
-        providerId: defaultProviderId,
-        modelId: modelId.trim() || defaultModelId,
-        autonomyLevel: 'auto_read_only',
-        allowSendAsUser: false,
-        computerEnabled: true,
-      });
+      if (isEdit && initialBot && onUpdate) {
+        await onUpdate(initialBot.id, {
+          name: finalName,
+          job: job.trim() || 'General assistant',
+          instructions:
+            instructions.trim() ||
+            `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
+          avatar: encodeBotAvatar(accent, avatarId),
+          providerId: initialBot.providerId,
+          modelId: modelId.trim() || initialBot.modelId || defaultModelId,
+        });
+      } else {
+        await onCreate({
+          name: finalName,
+          job: job.trim() || 'General assistant',
+          instructions:
+            instructions.trim() ||
+            `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
+          avatar: encodeBotAvatar(accent, avatarId),
+          providerId: defaultProviderId,
+          modelId: modelId.trim() || defaultModelId,
+          autonomyLevel: 'auto_read_only',
+          allowSendAsUser: false,
+          computerEnabled: true,
+        });
+      }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create bot.');
+      setError(
+        err instanceof Error ? err.message : isEdit ? 'Could not update bot.' : 'Could not create bot.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -100,6 +126,7 @@ export function CreateBotModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-bot-title"
+      data-testid="bot-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -107,7 +134,7 @@ export function CreateBotModal({
       <form className="modal-card" onSubmit={(e) => void handleSubmit(e)}>
         <div className="modal-header">
           <h2 id="create-bot-title" className="modal-title">
-            New bot
+            {isEdit ? 'Edit bot' : 'New bot'}
           </h2>
           <button
             type="button"
@@ -119,18 +146,20 @@ export function CreateBotModal({
           </button>
         </div>
 
-        <div className="form-field">
-          <label htmlFor="quick-describe" className="form-label">
-            Describe in plain English (optional)
-          </label>
-          <input
-            id="quick-describe"
-            className="form-input"
-            placeholder="e.g. Make Nova, who tracks competitor prices"
-            value={quickPrompt}
-            onChange={(e) => handleQuickApply(e.target.value)}
-          />
-        </div>
+        {!isEdit && (
+          <div className="form-field">
+            <label htmlFor="quick-describe" className="form-label">
+              Describe in plain English (optional)
+            </label>
+            <input
+              id="quick-describe"
+              className="form-input"
+              placeholder="e.g. Make Nova, who tracks competitor prices"
+              value={quickPrompt}
+              onChange={(e) => handleQuickApply(e.target.value)}
+            />
+          </div>
+        )}
 
         <div className="form-field">
           <label htmlFor="bot-name-input" className="form-label">
@@ -167,6 +196,7 @@ export function CreateBotModal({
           </label>
           <textarea
             id="bot-instructions-input"
+            data-testid="create-bot-instructions"
             className="form-textarea"
             placeholder="How this bot should write, check sources, or format replies..."
             value={instructions}
@@ -176,7 +206,12 @@ export function CreateBotModal({
 
         <div className="form-field">
           <span className="form-label">Avatar</span>
-          <div className="avatar-picker" role="radiogroup" aria-label="Bot avatar">
+          <div
+            className="avatar-picker"
+            role="radiogroup"
+            aria-label="Bot avatar"
+            data-testid="bot-avatar-picker"
+          >
             {BOT_AVATARS.map((item) => (
               <button
                 key={item.id}
@@ -185,10 +220,18 @@ export function CreateBotModal({
                 aria-checked={avatarId === item.id}
                 aria-label={item.label}
                 title={item.label}
+                data-testid={`avatar-choice-${item.id}`}
                 className={`avatar-choice ${avatarId === item.id ? 'active' : ''}`}
                 onClick={() => setAvatarId(item.id)}
               >
-                <img src={BOT_AVATAR_SRC[item.id]} alt={item.label} />
+                <AnimatedAvatar
+                  src={BOT_AVATAR_SRC[item.id]}
+                  alt={item.label}
+                  size={40}
+                  borderRadius={9}
+                  className="bot-avatar bot-avatar-picker-item"
+                  avatarId={item.id}
+                />
               </button>
             ))}
           </div>
@@ -206,6 +249,7 @@ export function CreateBotModal({
                   role="radio"
                   aria-checked={accent === item.id}
                   aria-label={item.label}
+                  data-testid={`accent-swatch-${item.id}`}
                   className={`accent-swatch ${accent === item.id ? 'active' : ''}`}
                   style={{ background: color }}
                   onClick={() => setAccent(item.id)}
@@ -221,6 +265,7 @@ export function CreateBotModal({
           </label>
           <input
             id="bot-model-input"
+            data-testid="create-bot-model"
             className="form-input"
             value={modelId}
             onChange={(e) => setModelId(e.target.value)}
@@ -241,7 +286,13 @@ export function CreateBotModal({
             data-testid="create-bot-submit"
             disabled={submitting}
           >
-            {submitting ? 'Creating...' : 'Create bot'}
+            {submitting
+              ? isEdit
+                ? 'Saving...'
+                : 'Creating...'
+              : isEdit
+                ? 'Save changes'
+                : 'Create bot'}
           </button>
         </div>
       </form>

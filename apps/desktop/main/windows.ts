@@ -32,6 +32,12 @@ export function createMainWindow(paths: WindowPaths): BrowserWindow {
     minWidth: 820,
     minHeight: 580,
     title: 'Sanctum Desktop',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#FFFFFF',
+      symbolColor: '#1D1D1F',
+      height: 40,
+    },
     backgroundColor: '#FFFFFF',
     autoHideMenuBar: true,
     ...(icon ? { icon } : {}),

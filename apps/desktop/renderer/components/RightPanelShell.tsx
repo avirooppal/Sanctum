@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, Clock, X } from 'lucide-react';
+import { ChevronLeft, Clock, Pencil, X } from 'lucide-react';
 import type {
   ActivityEvent,
   AutonomyLevel,
@@ -37,6 +37,7 @@ interface RightPanelShellProps {
   readonly theme: ThemeMode;
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onEditBot: (bot: Bot) => void;
   readonly onBotUpdated: (updated: Bot) => void;
 }
 
@@ -83,6 +84,7 @@ export function RightPanelShell({
   theme,
   open,
   onClose,
+  onEditBot,
   onBotUpdated,
 }: RightPanelShellProps) {
   const [tab, setTab] = useState<PanelTab>('overview');
@@ -410,7 +412,19 @@ export function RightPanelShell({
           <>
             <div className="panel-hero">
               <BotAvatar bot={bot} theme={theme} size={48} />
-              <div className="panel-bot-name">{bot.name}</div>
+              <div className="panel-bot-name-row">
+                <div className="panel-bot-name">{bot.name}</div>
+                <button
+                  type="button"
+                  className="icon-mini"
+                  data-testid="panel-edit-bot-btn"
+                  aria-label={`Edit ${bot.name}`}
+                  title={`Edit ${bot.name}`}
+                  onClick={() => onEditBot(bot)}
+                >
+                  <Pencil size={13} strokeWidth={1.7} />
+                </button>
+              </div>
               {bot.job && <div className="panel-bot-job">{bot.job}</div>}
               <span className="panel-status-pill" data-testid="panel-bot-status">
                 {botStatusLabel(bot.status)}

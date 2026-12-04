@@ -3,6 +3,7 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotDeletePreview,
   BotIntegration,
   BotMemory,
   BotSkill,
@@ -140,6 +141,15 @@ export interface CreateBotInput {
   readonly autonomyLevel?: AutonomyLevel;
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
+}
+
+export interface TransferBotDataResult {
+  readonly sourceBotId: string;
+  readonly targetBotId: string;
+  readonly movedThreads: number;
+  readonly movedMemories: number;
+  readonly droppedMemories: number;
+  readonly copiedFiles: number;
 }
 
 export interface ComputerStatusPayload {
@@ -396,6 +406,14 @@ export interface SanctumBridgeApi {
     patch: Partial<CreateBotInput>,
   ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
   readonly deleteBot: (botId: string) => Promise<DaemonIpcResponse<{ ok?: boolean }>>;
+  readonly getBotDeletePreview: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ preview?: BotDeletePreview; message?: string }>>;
+  readonly transferBotData: (
+    sourceBotId: string,
+    targetBotId: string,
+  ) => Promise<DaemonIpcResponse<TransferBotDataResult & { message?: string }>>;
+  readonly setWindowTheme: (theme: ThemeMode) => Promise<{ ok: boolean }>;
   readonly listThreads: (botId?: string) => Promise<DaemonIpcResponse<{ threads?: Thread[] }>>;
   readonly createThread: (input: {
     title: string;
