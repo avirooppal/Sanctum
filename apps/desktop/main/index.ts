@@ -316,12 +316,143 @@ function registerIpcHandlers(): void {
     return requireDaemon().httpRequest('POST', '/v1/threads', payload);
   });
 
+  ipcMain.handle(
+    'sanctum:update-thread',
+    async (_event, threadId: string, patch: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/threads/${encodeURIComponent(threadId)}`,
+        patch,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:reorder-threads',
+    async (_event, botId: string, orderedThreadIds: string[]) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/threads/reorder`,
+        { orderedThreadIds },
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:delete-thread', async (_event, threadId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/threads/${encodeURIComponent(threadId)}`);
+  });
+
   ipcMain.handle('sanctum:list-messages', async (_event, threadId: string, afterSeq = 0) => {
     return requireDaemon().httpRequest(
       'GET',
       `/v1/threads/${encodeURIComponent(threadId)}/messages?after=${Math.max(0, Math.floor(afterSeq))}`,
     );
   });
+
+  ipcMain.handle(
+    'sanctum:edit-user-message',
+    async (_event, threadId: string, messageId: string, contentMd: string) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
+        { contentMd },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:delete-user-message',
+    async (_event, threadId: string, messageId: string) => {
+      return requireDaemon().pipeRequest(
+        'DELETE',
+        `/v1/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:rerun-from-message',
+    async (_event, threadId: string, messageId: string, contentMd?: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/rerun`,
+        contentMd !== undefined ? { contentMd } : {},
+      );
+    },
+  );
+
+  // --- Chat Backgrounds (Global, Per-Bot & Local Images) ---
+  ipcMain.handle('sanctum:get-global-background', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/settings/background');
+  });
+
+  ipcMain.handle(
+    'sanctum:set-global-background',
+    async (_event, background: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest('PUT', '/v1/settings/background', { background });
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:set-bot-background',
+    async (_event, botId: string, background: Record<string, unknown> | null) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/background`,
+        background === null ? { reset: true } : { background },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:upload-background-image',
+    async (_event, filename: string, dataBase64: string) => {
+      return requireDaemon().pipeRequest('POST', '/v1/backgrounds/upload', {
+        filename,
+        dataBase64,
+      });
+    },
+  );
+
+  ipcMain.handle('sanctum:get-background-image-url', async (_event, filename: string) => {
+    const res = await requireDaemon().httpBinaryRequest(
+      `/v1/backgrounds/${encodeURIComponent(filename)}`,
+    );
+    if (!res.ok) {
+      let message = 'Could not load background image.';
+      try {
+        const parsed = JSON.parse(res.buffer.toString('utf8')) as { message?: string };
+        if (typeof parsed.message === 'string') message = parsed.message;
+      } catch {
+        // ignore JSON parse failure
+      }
+      return { status: res.status, ok: false, data: { message } };
+    }
+    const dataUrl = `data:${res.mimeType};base64,${res.buffer.toString('base64')}`;
+    return {
+      status: res.status,
+      ok: true,
+      data: { dataUrl, mimeType: res.mimeType },
+    };
+  });
+
+  // --- Universal Local Search ---
+  ipcMain.handle(
+    'sanctum:search-messages',
+    async (
+      _event,
+      params: { query: string; sender?: 'all' | 'user'; botId?: string | null; limit?: number },
+    ) => {
+      const sp = new URLSearchParams();
+      sp.set('q', params?.query ?? '');
+      if (params?.sender === 'user') sp.set('sender', 'user');
+      if (params?.botId) sp.set('botId', params.botId);
+      if (typeof params?.limit === 'number' && Number.isFinite(params.limit)) {
+        sp.set('limit', String(Math.min(200, Math.max(1, Math.floor(params.limit)))));
+      }
+      return requireDaemon().httpRequest('GET', `/v1/search?${sp.toString()}`);
+    },
+  );
 
   ipcMain.handle(
     'sanctum:send-message',

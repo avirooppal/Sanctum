@@ -19,7 +19,8 @@ export type PanelDrillView =
   | 'activity'
   | 'instructions'
   | 'skills'
-  | 'model';
+  | 'model'
+  | 'background';
 
 export function formatAutonomyLabel(level: AutonomyLevel): string {
   switch (level) {

@@ -157,6 +157,48 @@ export class DaemonClient {
   }
 
   /**
+   * Fetches raw binary bytes (e.g. local background images) over loopback HTTP with Bearer auth.
+   */
+  public httpBinaryRequest(
+    urlPath: string,
+  ): Promise<{ status: number; ok: boolean; mimeType: string; buffer: Buffer }> {
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: this.httpBase.hostname,
+          port: Number(this.httpBase.port || 80),
+          path: urlPath,
+          method: 'GET',
+          headers: {
+            authorization: `Bearer ${this.bearerToken}`,
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk) => {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          });
+          res.on('end', () => {
+            const status = res.statusCode ?? 0;
+            const rawMime = typeof res.headers['content-type'] === 'string'
+              ? res.headers['content-type']
+              : 'application/octet-stream';
+            const mimeType = rawMime.split(';')[0]?.trim() || 'application/octet-stream';
+            resolve({
+              status,
+              ok: status >= 200 && status < 300,
+              mimeType,
+              buffer: Buffer.concat(chunks),
+            });
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  /**
    * Subscribes to thread SSE stream over loopback HTTP with Bearer auth.
    * Returns a teardown callback that closes the underlying HTTP stream.
    */
