@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
   AutonomyLevelSchema,
+  ChatBackgroundSchema,
   IntegrationKindSchema,
   IntegrationProviderSchema,
   MemoryCategorySchema,
@@ -14,6 +15,7 @@ import {
   ProviderIdSchema,
   RoutineTriggerTypeSchema,
   SecretKindSchema,
+  type ChatBackground,
   type ComputerSession,
   type ErrorCode,
   type IContainerRuntime,
@@ -31,10 +33,13 @@ import type { RoutineEngine } from '@sanctum/core/routines';
 import { SecretVaultError, type SecretsVault } from '@sanctum/core/security';
 import {
   BackupError,
+  MAX_BACKGROUND_IMAGE_BYTES,
   StorageError,
   exportBackup,
   migrateSanctumData,
+  readBackgroundImage,
   restoreBackup,
+  saveBackgroundImage,
 } from '@sanctum/core/storage';
 
 export type RequestChannel = 'trusted_pipe' | 'http_stream';
@@ -92,21 +97,25 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+async function readRawBody(req: http.IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let total = 0;
-  const maxBytes = 2 * 1024 * 1024; // 2 MiB body cap
 
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
     if (total > maxBytes) {
-      throw new StorageError('validation_error', 'Request body exceeds 2 MiB limit.');
+      throw new StorageError('validation_error', `Request body exceeds ${maxBytes} byte limit.`);
     }
     chunks.push(buf);
   }
 
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const maxBytes = 2 * 1024 * 1024; // 2 MiB body cap
+  const raw = (await readRawBody(req, maxBytes)).toString('utf8').trim();
   if (!raw) return {};
 
   let parsed: unknown;
@@ -120,6 +129,29 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
     throw new StorageError('validation_error', 'Request body must be a JSON object.');
   }
   return parsed as Record<string, unknown>;
+}
+
+const DEFAULT_CHAT_BACKGROUND: ChatBackground = {
+  kind: 'none',
+  presetId: null,
+  imageFilename: null,
+  dim: 0,
+};
+
+const BACKGROUND_FILENAME_RE = /^[a-f0-9]{64}\.(png|jpg|jpeg|webp)$/;
+
+function parseBackgroundInput(raw: unknown): ChatBackground {
+  const parsed = ChatBackgroundSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new StorageError('validation_error', 'Invalid chat background configuration.');
+  }
+  if (parsed.data.kind === 'image') {
+    const filename = parsed.data.imageFilename ?? '';
+    if (!BACKGROUND_FILENAME_RE.test(filename)) {
+      throw new StorageError('validation_error', 'Invalid background image filename.');
+    }
+  }
+  return parsed.data;
 }
 
 function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
@@ -346,6 +378,112 @@ export class DaemonServer {
         }
         this.harness.setOfflineMode(body.enabled);
         sendJson(res, 200, { ok: true, offlineMode: body.enabled });
+        return;
+      }
+
+      // --- Chat Backgrounds (Global, Per-Bot & Local Image Storage) ---
+      if (pathname === '/v1/settings/background') {
+        if (method === 'GET') {
+          const setting = this.harness.repos.settings.get('chat_background_global');
+          let background: ChatBackground = DEFAULT_CHAT_BACKGROUND;
+          if (setting) {
+            try {
+              const parsed = ChatBackgroundSchema.safeParse(JSON.parse(setting.valueJson));
+              if (parsed.success) background = parsed.data;
+            } catch {
+              // ignore malformed setting and fall back to default
+            }
+          }
+          sendJson(res, 200, { background });
+          return;
+        }
+        if (method === 'PUT') {
+          if (!requireTrustedChannel(channel, res, 'settings.background.update')) return;
+          const body = await readJsonBody(req);
+          const candidate = body.background !== undefined ? body.background : body;
+          const background = parseBackgroundInput(candidate);
+          this.harness.repos.settings.set('chat_background_global', background);
+          sendJson(res, 200, { background });
+          return;
+        }
+      }
+
+      if (method === 'POST' && pathname === '/v1/backgrounds/upload') {
+        if (!requireTrustedChannel(channel, res, 'backgrounds.upload')) return;
+        if (!this.dataDir) {
+          sendError(res, 503, 'internal_error', 'Data directory is not configured.');
+          return;
+        }
+        const maxUploadEnvelopeBytes = Math.ceil(MAX_BACKGROUND_IMAGE_BYTES * 1.5) + 4096;
+        const rawBuf = await readRawBody(req, maxUploadEnvelopeBytes);
+        const contentType = (req.headers['content-type'] ?? '').toLowerCase();
+
+        let imageBuffer: Buffer;
+        let originalFilename: string | undefined =
+          typeof req.headers['x-filename'] === 'string' ? req.headers['x-filename'] : undefined;
+
+        if (contentType.includes('application/json')) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(rawBuf.toString('utf8'));
+          } catch {
+            sendError(res, 400, 'validation_error', 'Malformed JSON request body.');
+            return;
+          }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            sendError(res, 400, 'validation_error', 'Request body must be a JSON object.');
+            return;
+          }
+          const rec = parsed as Record<string, unknown>;
+          const b64 = typeof rec.dataBase64 === 'string' ? rec.dataBase64 : '';
+          if (!b64) {
+            sendError(res, 400, 'validation_error', 'Field "dataBase64" is required.');
+            return;
+          }
+          const cleanedB64 = b64.replace(/^data:[^;]+;base64,/i, '');
+          imageBuffer = Buffer.from(cleanedB64, 'base64');
+          if (typeof rec.filename === 'string') {
+            originalFilename = rec.filename;
+          }
+        } else {
+          imageBuffer = rawBuf;
+        }
+
+        const saved = saveBackgroundImage(this.dataDir, imageBuffer, originalFilename);
+        sendJson(res, 201, saved);
+        return;
+      }
+
+      const bgFileMatch = pathname.match(/^\/v1\/backgrounds\/([^/]+)$/);
+      if (method === 'GET' && bgFileMatch?.[1]) {
+        if (!this.dataDir) {
+          sendError(res, 503, 'internal_error', 'Data directory is not configured.');
+          return;
+        }
+        const filename = decodeURIComponent(bgFileMatch[1]);
+        const img = readBackgroundImage(this.dataDir, filename);
+        res.writeHead(200, {
+          'content-type': img.mimeType,
+          'content-length': img.buffer.length,
+          'cache-control': 'private, max-age=31536000, immutable',
+        });
+        res.end(img.buffer);
+        return;
+      }
+
+      // --- Universal Local FTS5 Search ---
+      if (method === 'GET' && pathname === '/v1/search') {
+        const query = url.searchParams.get('q') ?? '';
+        const sender = url.searchParams.get('sender') === 'user' ? 'user' : 'all';
+        const botId = url.searchParams.get('botId');
+        const limitRaw = Number(url.searchParams.get('limit') ?? '50');
+        const results = this.harness.searchMessages({
+          query,
+          sender,
+          botId,
+          limit: Number.isFinite(limitRaw) ? limitRaw : 50,
+        });
+        sendJson(res, 200, { results });
         return;
       }
 
@@ -1015,8 +1153,89 @@ export class DaemonServer {
           autonomyLevel: autonomyParsed.data,
           allowSendAsUser: body.allowSendAsUser === true,
           computerEnabled: body.computerEnabled !== false,
+          backgroundJson: typeof body.backgroundJson === 'string' ? body.backgroundJson : null,
         });
         sendJson(res, 201, { bot });
+        return;
+      }
+
+      const botBackgroundMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/background$/);
+      if (method === 'PUT' && botBackgroundMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.background.update')) return;
+        const botId = decodeURIComponent(botBackgroundMatch[1]);
+        const body = await readJsonBody(req);
+        if (body.reset === true || body.background === null) {
+          const updated = this.harness.updateBot(botId, { backgroundJson: null });
+          if (!updated) {
+            sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { bot: updated, background: null });
+          return;
+        }
+        const candidate = body.background !== undefined ? body.background : body;
+        const background = parseBackgroundInput(candidate);
+        const updated = this.harness.updateBot(botId, {
+          backgroundJson: JSON.stringify(background),
+        });
+        if (!updated) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { bot: updated, background });
+        return;
+      }
+
+      const botDeletePreviewMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/delete-preview$/);
+      if (method === 'GET' && botDeletePreviewMatch?.[1]) {
+        const botId = decodeURIComponent(botDeletePreviewMatch[1]);
+        const preview = this.harness.getBotDeletePreview(botId);
+        if (!preview) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { preview });
+        return;
+      }
+
+      const botTransferMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/transfer$/);
+      if (method === 'POST' && botTransferMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.transfer')) return;
+        const sourceBotId = decodeURIComponent(botTransferMatch[1]);
+        const body = await readJsonBody(req);
+        const targetBotId = typeof body.targetBotId === 'string' ? body.targetBotId.trim() : '';
+        if (!targetBotId) {
+          sendError(res, 400, 'validation_error', 'Field "targetBotId" is required.');
+          return;
+        }
+        const result = await this.harness.transferBotData(sourceBotId, targetBotId, this.dataDir);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const botThreadsReorderMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/threads\/reorder$/);
+      if (method === 'POST' && botThreadsReorderMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'threads.reorder')) return;
+        const botId = decodeURIComponent(botThreadsReorderMatch[1]);
+        if (!this.harness.getBot(botId)) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        if (
+          !Array.isArray(body.orderedThreadIds) ||
+          body.orderedThreadIds.some((id) => typeof id !== 'string')
+        ) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "orderedThreadIds" (string[]) is required.',
+          );
+          return;
+        }
+        const threads = this.harness.reorderThreads(botId, body.orderedThreadIds as string[]);
+        sendJson(res, 200, { threads });
         return;
       }
 
@@ -1049,6 +1268,9 @@ export class DaemonServer {
             ...(typeof body.name === 'string' ? { name: body.name } : {}),
             ...(typeof body.job === 'string' ? { job: body.job } : {}),
             ...(typeof body.instructions === 'string' ? { instructions: body.instructions } : {}),
+            ...(body.avatar !== undefined
+              ? { avatar: typeof body.avatar === 'string' ? body.avatar : null }
+              : {}),
             ...(providerId ? { providerId } : {}),
             ...(typeof body.modelId === 'string' ? { modelId: body.modelId } : {}),
             ...(autonomy ? { autonomyLevel: autonomy } : {}),
@@ -1057,6 +1279,12 @@ export class DaemonServer {
               : {}),
             ...(typeof body.computerEnabled === 'boolean'
               ? { computerEnabled: body.computerEnabled }
+              : {}),
+            ...(body.backgroundJson !== undefined
+              ? {
+                  backgroundJson:
+                    typeof body.backgroundJson === 'string' ? body.backgroundJson : null,
+                }
               : {}),
           });
           if (!updated) {
@@ -1068,7 +1296,8 @@ export class DaemonServer {
         }
 
         if (method === 'DELETE') {
-          const deleted = this.harness.deleteBot(botId);
+          if (!requireTrustedChannel(channel, res, 'bots.delete')) return;
+          const deleted = await this.harness.deleteBot(botId);
           if (!deleted) {
             sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
             return;
@@ -1193,9 +1422,132 @@ export class DaemonServer {
           kind: body.kind === 'room' ? 'room' : 'direct',
           title,
           primaryBotId,
+          ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
+          ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
+          ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
         });
         sendJson(res, 201, { thread });
         return;
+      }
+
+      const threadIdMatch = pathname.match(/^\/v1\/threads\/([^/]+)$/);
+      if (threadIdMatch?.[1]) {
+        const threadId = decodeURIComponent(threadIdMatch[1]);
+        if (method === 'GET') {
+          const thread = this.harness.getThread(threadId);
+          if (!thread) {
+            sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { thread });
+          return;
+        }
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'threads.update')) return;
+          const body = await readJsonBody(req);
+          if (body.title !== undefined && typeof body.title !== 'string') {
+            sendError(res, 400, 'validation_error', 'Field "title" must be a string.');
+            return;
+          }
+          if (body.tabOpen !== undefined && typeof body.tabOpen !== 'boolean') {
+            sendError(res, 400, 'validation_error', 'Field "tabOpen" must be a boolean.');
+            return;
+          }
+          if (body.tabOrder !== undefined && typeof body.tabOrder !== 'number') {
+            sendError(res, 400, 'validation_error', 'Field "tabOrder" must be a number.');
+            return;
+          }
+          if (body.isActiveTab !== undefined && typeof body.isActiveTab !== 'boolean') {
+            sendError(res, 400, 'validation_error', 'Field "isActiveTab" must be a boolean.');
+            return;
+          }
+          const updated = this.harness.updateThread(threadId, {
+            ...(typeof body.title === 'string' ? { title: body.title } : {}),
+            ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
+            ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
+            ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
+          });
+          if (!updated) {
+            sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { thread: updated });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'threads.delete')) return;
+          const deleted = await this.harness.deleteThread(threadId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      const threadMsgRerunMatch = pathname.match(
+        /^\/v1\/threads\/([^/]+)\/messages\/([^/]+)\/rerun$/,
+      );
+      if (method === 'POST' && threadMsgRerunMatch?.[1] && threadMsgRerunMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'messages.rerun')) return;
+        const threadId = decodeURIComponent(threadMsgRerunMatch[1]);
+        const msgId = decodeURIComponent(threadMsgRerunMatch[2]);
+        const body = await readJsonBody(req);
+        if (body.contentMd !== undefined && typeof body.contentMd !== 'string') {
+          sendError(res, 400, 'validation_error', 'Field "contentMd" must be a string.');
+          return;
+        }
+        const result = await this.harness.rerunFromUserMessage(
+          threadId,
+          msgId,
+          typeof body.contentMd === 'string' ? body.contentMd : undefined,
+        );
+        sendJson(res, 202, {
+          message: result.message,
+          run: result.runHandle.run,
+          deletedMessages: result.deletedMessages,
+          priorSideEffectsCount: result.priorSideEffectsCount,
+        });
+        return;
+      }
+
+      const threadMsgItemMatch = pathname.match(/^\/v1\/threads\/([^/]+)\/messages\/([^/]+)$/);
+      if (threadMsgItemMatch?.[1] && threadMsgItemMatch?.[2]) {
+        const threadId = decodeURIComponent(threadMsgItemMatch[1]);
+        const msgId = decodeURIComponent(threadMsgItemMatch[2]);
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'messages.update')) return;
+          const body = await readJsonBody(req);
+          const contentMd = typeof body.contentMd === 'string' ? body.contentMd : '';
+          if (!contentMd.trim()) {
+            sendError(res, 400, 'validation_error', 'Field "contentMd" is required.');
+            return;
+          }
+          if (body.rerun === true) {
+            const result = await this.harness.rerunFromUserMessage(threadId, msgId, contentMd);
+            sendJson(res, 202, {
+              message: result.message,
+              run: result.runHandle.run,
+              deletedMessages: result.deletedMessages,
+              priorSideEffectsCount: result.priorSideEffectsCount,
+            });
+            return;
+          }
+          const message = await this.harness.editUserMessage(threadId, msgId, contentMd);
+          sendJson(res, 200, { message });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'messages.delete')) return;
+          const deleted = await this.harness.deleteUserMessage(threadId, msgId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Message ${msgId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
       }
 
       const threadMsgsMatch = pathname.match(/^\/v1\/threads\/([^/]+)\/messages$/);
@@ -1324,6 +1676,10 @@ export class DaemonServer {
       }
       if (err instanceof BackupError) {
         sendError(res, 400, 'validation_error', err.message, { backupCode: err.code });
+        return;
+      }
+      if (err instanceof URIError) {
+        sendError(res, 400, 'validation_error', 'Malformed URL path encoding.');
         return;
       }
       sendError(

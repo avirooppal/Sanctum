@@ -22,4 +22,5 @@ export {
   type HarnessTool,
   type ToolExecutionContext,
   type RunHandle,
+  type RerunResult,
 } from './agent-harness.js';

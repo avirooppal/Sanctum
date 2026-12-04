@@ -23,6 +23,17 @@ export const BotStatusSchema = z.enum([
 ]);
 export type BotStatus = z.infer<typeof BotStatusSchema>;
 
+export const ChatBackgroundKindSchema = z.enum(['none', 'preset', 'image']);
+export type ChatBackgroundKind = z.infer<typeof ChatBackgroundKindSchema>;
+
+export const ChatBackgroundSchema = z.object({
+  kind: ChatBackgroundKindSchema,
+  presetId: z.string().nullable().optional(),
+  imageFilename: z.string().nullable().optional(),
+  dim: z.number().min(0).max(80).default(0),
+});
+export type ChatBackground = z.infer<typeof ChatBackgroundSchema>;
+
 export const BotSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -35,6 +46,7 @@ export const BotSchema = z.object({
   allowSendAsUser: z.boolean(),
   status: BotStatusSchema,
   computerEnabled: z.boolean(),
+  backgroundJson: z.string().nullable().optional(),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -49,6 +61,9 @@ export const ThreadSchema = z.object({
   kind: ThreadKindSchema,
   title: z.string().min(1),
   primaryBotId: z.string().nullable().optional(),
+  tabOpen: z.boolean().default(true),
+  tabOrder: z.number().int().nonnegative().default(0),
+  isActiveTab: z.boolean().default(false),
   maxTurnsPerMsg: z.number().int().positive().default(8),
   maxPingPong: z.number().int().positive().default(2),
   createdAt: IsoTimestampSchema,
@@ -320,3 +335,39 @@ export const SettingSchema = z.object({
   updatedAt: IsoTimestampSchema,
 });
 export type Setting = z.infer<typeof SettingSchema>;
+
+// --- Executed Side Effects (Safe Rerun Guard) ---
+export const ExecutedSideEffectSchema = z.object({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+  runId: z.string().min(1),
+  messageSeq: z.number().int().nonnegative(),
+  toolName: z.string().min(1),
+  riskClass: z.string().min(1),
+  argsSha256: z.string().min(1),
+  createdAt: IsoTimestampSchema,
+});
+export type ExecutedSideEffect = z.infer<typeof ExecutedSideEffectSchema>;
+
+// --- Universal Search & Bot Delete Preview ---
+export const SearchResultSchema = z.object({
+  messageId: z.string().min(1),
+  threadId: z.string().min(1),
+  threadTitle: z.string().min(1),
+  botId: z.string().min(1),
+  botName: z.string().min(1),
+  botAvatar: z.string().nullable().optional(),
+  senderType: SenderTypeSchema,
+  snippet: z.string(),
+  createdAt: IsoTimestampSchema,
+});
+export type SearchResult = z.infer<typeof SearchResultSchema>;
+
+export const BotDeletePreviewSchema = z.object({
+  botId: z.string().min(1),
+  threadCount: z.number().int().nonnegative(),
+  messageCount: z.number().int().nonnegative(),
+  memoryCount: z.number().int().nonnegative(),
+  routineCount: z.number().int().nonnegative(),
+});
+export type BotDeletePreview = z.infer<typeof BotDeletePreviewSchema>;

@@ -39,6 +39,7 @@ export {
 
 export {
   SecurityGate,
+  EXTERNAL_SIDE_EFFECT_RISK_CLASSES,
   canonicalizeJson,
   canonicalArgsSha256,
   type ToolRiskClass,
