@@ -9,9 +9,14 @@ import {
   type ApprovalStatus,
   type AutonomyLevel,
   type Bot,
+  type BotIntegration,
   type BotMemory,
+  type BotSkill,
   type BotStatus,
   type ErrorCode,
+  type Integration,
+  type IntegrationKind,
+  type IntegrationProvider,
   type MemoryCategory,
   type MemoryProvenance,
   type Message,
@@ -331,6 +336,60 @@ function mapRoutineRun(row: RoutineRunRow): RoutineRun {
   };
 }
 
+interface IntegrationRow {
+  id: string;
+  kind: IntegrationKind;
+  provider: IntegrationProvider;
+  name: string;
+  config_json: string;
+  secret_id: string | null;
+  enabled: number;
+  created_at: string;
+}
+
+function mapIntegration(row: IntegrationRow): Integration {
+  return {
+    id: row.id,
+    kind: row.kind,
+    provider: row.provider,
+    name: row.name,
+    configJson: row.config_json,
+    secretId: row.secret_id,
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+  };
+}
+
+interface BotIntegrationRow {
+  bot_id: string;
+  integration_id: string;
+  allowed_tools_json: string | null;
+}
+
+function mapBotIntegration(row: BotIntegrationRow): BotIntegration {
+  return {
+    botId: row.bot_id,
+    integrationId: row.integration_id,
+    allowedToolsJson: row.allowed_tools_json,
+  };
+}
+
+interface BotSkillRow {
+  bot_id: string;
+  skill_id: string;
+  enabled: number;
+  config_json: string | null;
+}
+
+function mapBotSkill(row: BotSkillRow): BotSkill {
+  return {
+    botId: row.bot_id,
+    skillId: row.skill_id,
+    enabled: row.enabled === 1,
+    configJson: row.config_json,
+  };
+}
+
 // --- Input Types ---
 
 export interface CreateBotInput {
@@ -366,6 +425,7 @@ export interface CreateThreadInput {
   readonly primaryBotId?: string | null;
   readonly maxTurnsPerMsg?: number;
   readonly maxPingPong?: number;
+  readonly createdAt?: string;
 }
 
 export interface AppendMessageInput {
@@ -376,6 +436,7 @@ export interface AppendMessageInput {
   readonly senderBotId?: string | null;
   readonly contentMd: string;
   readonly attachmentsJson?: string | null;
+  readonly createdAt?: string;
 }
 
 export interface CreateRunInput {
@@ -408,6 +469,7 @@ export interface CreateMemoryInput {
   readonly content: string;
   readonly pinned?: boolean;
   readonly provenance: MemoryProvenance;
+  readonly createdAt?: string;
 }
 
 export interface UpdateMemoryInput {
@@ -458,6 +520,37 @@ export interface RecordUsageDeltaInput {
   readonly promptTokens?: number;
   readonly completionTokens?: number;
   readonly containerSeconds?: number;
+}
+
+export interface CreateIntegrationInput {
+  readonly id?: string;
+  readonly kind: IntegrationKind;
+  readonly provider: IntegrationProvider;
+  readonly name: string;
+  readonly configJson?: string;
+  readonly secretId?: string | null;
+  readonly enabled?: boolean;
+}
+
+export interface UpdateIntegrationInput {
+  readonly name?: string;
+  readonly configJson?: string;
+  readonly secretId?: string | null;
+  readonly enabled?: boolean;
+}
+
+export interface UpsertBotIntegrationInput {
+  readonly botId: string;
+  readonly integrationId: string;
+  readonly allowedTools?: readonly string[] | null;
+  readonly allowedToolsJson?: string | null;
+}
+
+export interface UpsertBotSkillInput {
+  readonly botId: string;
+  readonly skillId: string;
+  readonly enabled?: boolean;
+  readonly configJson?: string | null;
 }
 
 // --- Repository Bundle ---
@@ -548,7 +641,7 @@ export class StorageRepositories {
   // --- Threads ---
   public readonly threads = {
     create: (input: CreateThreadInput): Thread => {
-      const now = new Date().toISOString();
+      const now = input.createdAt ?? new Date().toISOString();
       const id = input.id ?? generateId('thr');
       this.db
         .prepare(
@@ -610,7 +703,7 @@ export class StorageRepositories {
   public readonly messages = {
     append: (input: AppendMessageInput): Message => {
       const tx = this.db.transaction(() => {
-        const now = new Date().toISOString();
+        const now = input.createdAt ?? new Date().toISOString();
         const id = input.id ?? generateId('msg');
         const seqRow = this.db
           .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM messages WHERE thread_id = ?')
@@ -873,7 +966,7 @@ export class StorageRepositories {
           `Bot ${input.botId} has reached the maximum of ${MAX_MEMORIES_PER_BOT} memories.`,
         );
       }
-      const now = new Date().toISOString();
+      const now = input.createdAt ?? new Date().toISOString();
       const id = input.id ?? generateId('mem');
       this.db
         .prepare(
@@ -1241,6 +1334,180 @@ export class StorageRepositories {
     updateOutcomeByRunId: (runId: string, outcome: RoutineRunOutcome): RoutineRun | null => {
       this.db.prepare('UPDATE routine_runs SET outcome = ? WHERE run_id = ?').run(outcome, runId);
       return this.routineRuns.getByRunId(runId);
+    },
+  };
+
+  // --- Integrations ---
+  public readonly integrations = {
+    create: (input: CreateIntegrationInput): Integration => {
+      const id = input.id ?? generateId('int');
+      const now = new Date().toISOString();
+      const configJson = input.configJson ?? '{}';
+      this.db
+        .prepare(
+          `INSERT INTO integrations (
+            id, kind, provider, name, config_json, secret_id, enabled, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.kind,
+          input.provider,
+          input.name,
+          configJson,
+          input.secretId ?? null,
+          input.enabled ? 1 : 0,
+          now,
+        );
+      return this.integrations.getById(id)!;
+    },
+
+    getById: (id: string): Integration | null => {
+      const row = this.db
+        .prepare('SELECT * FROM integrations WHERE id = ?')
+        .get(id) as IntegrationRow | undefined;
+      return row ? mapIntegration(row) : null;
+    },
+
+    listAll: (): Integration[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM integrations ORDER BY created_at ASC')
+        .all() as IntegrationRow[];
+      return rows.map(mapIntegration);
+    },
+
+    listByProvider: (provider: IntegrationProvider): Integration[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM integrations WHERE provider = ? ORDER BY created_at ASC')
+        .all(provider) as IntegrationRow[];
+      return rows.map(mapIntegration);
+    },
+
+    update: (id: string, patch: UpdateIntegrationInput): Integration | null => {
+      const existing = this.integrations.getById(id);
+      if (!existing) return null;
+      this.db
+        .prepare(
+          `UPDATE integrations SET name = ?, config_json = ?, secret_id = ?, enabled = ? WHERE id = ?`,
+        )
+        .run(
+          patch.name ?? existing.name,
+          patch.configJson ?? existing.configJson,
+          patch.secretId !== undefined ? patch.secretId : (existing.secretId ?? null),
+          (patch.enabled ?? existing.enabled) ? 1 : 0,
+          id,
+        );
+      return this.integrations.getById(id);
+    },
+
+    setEnabled: (id: string, enabled: boolean): Integration | null => {
+      return this.integrations.update(id, { enabled });
+    },
+
+    delete: (id: string): boolean => {
+      const info = this.db.prepare('DELETE FROM integrations WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+  };
+
+  // --- Bot Integrations (per-bot opt-in & tool allowlist) ---
+  public readonly botIntegrations = {
+    upsert: (input: UpsertBotIntegrationInput): BotIntegration => {
+      const allowedToolsJson =
+        input.allowedTools !== undefined
+          ? input.allowedTools === null
+            ? null
+            : JSON.stringify(input.allowedTools)
+          : (input.allowedToolsJson ?? null);
+      this.db
+        .prepare(
+          `INSERT INTO bot_integrations (bot_id, integration_id, allowed_tools_json)
+           VALUES (?, ?, ?)
+           ON CONFLICT(bot_id, integration_id) DO UPDATE SET
+             allowed_tools_json = excluded.allowed_tools_json`,
+        )
+        .run(input.botId, input.integrationId, allowedToolsJson);
+      return this.botIntegrations.get(input.botId, input.integrationId)!;
+    },
+
+    get: (botId: string, integrationId: string): BotIntegration | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_integrations WHERE bot_id = ? AND integration_id = ?')
+        .get(botId, integrationId) as BotIntegrationRow | undefined;
+      return row ? mapBotIntegration(row) : null;
+    },
+
+    listByBot: (botId: string): BotIntegration[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_integrations WHERE bot_id = ? ORDER BY integration_id ASC')
+        .all(botId) as BotIntegrationRow[];
+      return rows.map(mapBotIntegration);
+    },
+
+    listByIntegration: (integrationId: string): BotIntegration[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_integrations WHERE integration_id = ? ORDER BY bot_id ASC')
+        .all(integrationId) as BotIntegrationRow[];
+      return rows.map(mapBotIntegration);
+    },
+
+    remove: (botId: string, integrationId: string): boolean => {
+      const info = this.db
+        .prepare('DELETE FROM bot_integrations WHERE bot_id = ? AND integration_id = ?')
+        .run(botId, integrationId);
+      return info.changes > 0;
+    },
+  };
+
+  // --- Bot Skills ---
+  public readonly botSkills = {
+    upsert: (input: UpsertBotSkillInput): BotSkill => {
+      const existing = this.botSkills.get(input.botId, input.skillId);
+      const enabled = input.enabled ?? existing?.enabled ?? true;
+      const configJson =
+        input.configJson !== undefined ? input.configJson : (existing?.configJson ?? null);
+      this.db
+        .prepare(
+          `INSERT INTO bot_skills (bot_id, skill_id, enabled, config_json)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(bot_id, skill_id) DO UPDATE SET
+             enabled = excluded.enabled,
+             config_json = excluded.config_json`,
+        )
+        .run(input.botId, input.skillId, enabled ? 1 : 0, configJson);
+      return this.botSkills.get(input.botId, input.skillId)!;
+    },
+
+    get: (botId: string, skillId: string): BotSkill | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_skills WHERE bot_id = ? AND skill_id = ?')
+        .get(botId, skillId) as BotSkillRow | undefined;
+      return row ? mapBotSkill(row) : null;
+    },
+
+    listByBot: (botId: string): BotSkill[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_skills WHERE bot_id = ? ORDER BY skill_id ASC')
+        .all(botId) as BotSkillRow[];
+      return rows.map(mapBotSkill);
+    },
+
+    setEnabled: (botId: string, skillId: string, enabled: boolean): BotSkill | null => {
+      const existing = this.botSkills.get(botId, skillId);
+      if (!existing) return null;
+      return this.botSkills.upsert({
+        botId,
+        skillId,
+        enabled,
+        configJson: existing.configJson ?? null,
+      });
+    },
+
+    remove: (botId: string, skillId: string): boolean => {
+      const info = this.db
+        .prepare('DELETE FROM bot_skills WHERE bot_id = ? AND skill_id = ?')
+        .run(botId, skillId);
+      return info.changes > 0;
     },
   };
 }

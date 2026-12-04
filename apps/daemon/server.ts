@@ -6,20 +6,47 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
   AutonomyLevelSchema,
+  IntegrationKindSchema,
+  IntegrationProviderSchema,
   MemoryCategorySchema,
   MemoryProvenanceSchema,
   PROTOCOL_VERSION,
   ProviderIdSchema,
+  RoutineTriggerTypeSchema,
+  SecretKindSchema,
+  type ComputerSession,
   type ErrorCode,
+  type IContainerRuntime,
   type ProtocolEvent,
 } from '@sanctum/contracts';
 import type { AgentHarness } from '@sanctum/core/harness';
-import { StorageError } from '@sanctum/core/storage';
+import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
+import {
+  MOVE_IN_EXPORT_PROMPT,
+  commitMoveInImport,
+  parseMoveInExport,
+  type MoveInPreview,
+} from '@sanctum/core/importers';
+import type { RoutineEngine } from '@sanctum/core/routines';
+import { SecretVaultError, type SecretsVault } from '@sanctum/core/security';
+import {
+  BackupError,
+  StorageError,
+  exportBackup,
+  migrateSanctumData,
+  restoreBackup,
+} from '@sanctum/core/storage';
 
 export type RequestChannel = 'trusted_pipe' | 'http_stream';
 
 export interface DaemonServerOptions {
   readonly harness: AgentHarness;
+  readonly containerRuntime?: IContainerRuntime;
+  readonly routineEngine?: RoutineEngine;
+  readonly secretsVault?: SecretsVault;
+  readonly connectorRegistry?: ConnectorRegistry;
+  readonly mcpManager?: McpClientManager;
+  readonly dataDir?: string;
   readonly httpPort?: number;
   readonly pipePath?: string;
   readonly bearerToken?: string;
@@ -150,6 +177,12 @@ function requireTrustedChannel(
  */
 export class DaemonServer {
   private readonly harness: AgentHarness;
+  private readonly containerRuntime?: IContainerRuntime;
+  private readonly routineEngine?: RoutineEngine;
+  private readonly secretsVault?: SecretsVault;
+  private readonly connectorRegistry?: ConnectorRegistry;
+  private readonly mcpManager?: McpClientManager;
+  private readonly dataDir?: string;
   private readonly requestedHttpPort: number;
   private readonly pipePath: string;
   private readonly bearerToken: string;
@@ -158,9 +191,16 @@ export class DaemonServer {
   private pipeServer: http.Server | null = null;
   private boundHttpPort = 0;
   private readonly sseResponses = new Set<http.ServerResponse>();
+  private readonly computerSessions = new Map<string, ComputerSession>();
 
   constructor(options: DaemonServerOptions) {
     this.harness = options.harness;
+    this.containerRuntime = options.containerRuntime;
+    this.routineEngine = options.routineEngine;
+    this.secretsVault = options.secretsVault;
+    this.connectorRegistry = options.connectorRegistry;
+    this.mcpManager = options.mcpManager;
+    this.dataDir = options.dataDir;
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
     this.bearerToken = options.bearerToken ?? crypto.randomBytes(32).toString('hex');
@@ -309,15 +349,592 @@ export class DaemonServer {
         return;
       }
 
-      // --- Reserved High-Risk Mutation Routes (Trusted Channel ONLY) ---
-      if (
-        (pathname.startsWith('/v1/secrets') ||
-          pathname.startsWith('/v1/integrations') ||
-          pathname.startsWith('/v1/routines')) &&
-        (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')
-      ) {
-        if (!requireTrustedChannel(channel, res, `${method} ${pathname}`)) return;
-        sendError(res, 404, 'not_found', `Route ${method} ${pathname} not yet wired.`);
+      // --- Models & Hardware Info ---
+      if (method === 'GET' && pathname === '/v1/models') {
+        const models = await this.harness.listModels();
+        sendJson(res, 200, { models });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/v1/system/hardware') {
+        const cpuCores = os.cpus().length;
+        const totalRamGb = Number((os.totalmem() / 1024 ** 3).toFixed(2));
+        const freeRamGb = Number((os.freemem() / 1024 ** 3).toFixed(2));
+        const recommendedTier = totalRamGb >= 30 ? 'recommended' : 'minimum';
+        const recommendedModel = recommendedTier === 'recommended' ? 'qwen2.5:14b' : 'qwen3:4b';
+        sendJson(res, 200, {
+          cpuCores,
+          totalRamGb,
+          freeRamGb,
+          recommendedTier,
+          recommendedModel,
+          containerRuntimeAvailable: Boolean(this.containerRuntime),
+          platform: process.platform,
+          arch: process.arch,
+        });
+        return;
+      }
+
+      // --- Bot Computer (Live View & Takeover) ---
+      const computerGetMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/computer$/);
+      if (method === 'GET' && computerGetMatch?.[1]) {
+        const botId = decodeURIComponent(computerGetMatch[1]);
+        const session = this.computerSessions.get(botId) ?? null;
+        sendJson(res, 200, {
+          available: Boolean(this.containerRuntime),
+          session,
+          status: session?.status ?? 'stopped',
+        });
+        return;
+      }
+
+      const computerActionMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/computer\/(start|takeover|handback|stop)$/,
+      );
+      if (method === 'POST' && computerActionMatch?.[1] && computerActionMatch?.[2]) {
+        const botId = decodeURIComponent(computerActionMatch[1]);
+        const action = computerActionMatch[2];
+        if (!requireTrustedChannel(channel, res, `computer.${action}`)) return;
+        if (!this.containerRuntime) {
+          sendError(res, 503, 'provider_unavailable', 'Container runtime is not configured.');
+          return;
+        }
+        if (action === 'start') {
+          const session = await this.containerRuntime.ensureRunning(botId);
+          this.computerSessions.set(botId, session);
+          sendJson(res, 200, { session });
+          return;
+        }
+        if (action === 'takeover') {
+          await this.containerRuntime.pauseForHuman(botId);
+          const existing = this.computerSessions.get(botId);
+          if (existing) {
+            this.computerSessions.set(botId, { ...existing, status: 'paused_for_human' });
+          }
+          sendJson(res, 200, { ok: true, status: 'paused_for_human' });
+          return;
+        }
+        if (action === 'handback') {
+          await this.containerRuntime.resumeFromHuman(botId);
+          const existing = this.computerSessions.get(botId);
+          if (existing) {
+            this.computerSessions.set(botId, { ...existing, status: 'running' });
+          }
+          sendJson(res, 200, { ok: true, status: 'running' });
+          return;
+        }
+        if (action === 'stop') {
+          await this.containerRuntime.stop(botId);
+          this.computerSessions.delete(botId);
+          sendJson(res, 200, { ok: true, status: 'stopped' });
+          return;
+        }
+      }
+
+      // --- Routines ---
+      const botRoutinesMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/routines$/);
+      if (method === 'GET' && botRoutinesMatch?.[1]) {
+        const botId = decodeURIComponent(botRoutinesMatch[1]);
+        const routines = this.routineEngine
+          ? this.routineEngine.listForBot(botId)
+          : this.harness.repos.routines.listByBot(botId);
+        sendJson(res, 200, { routines });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/routines') {
+        if (!requireTrustedChannel(channel, res, 'routines.create')) return;
+        const body = await readJsonBody(req);
+        const botId = typeof body.botId === 'string' ? body.botId.trim() : '';
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+        const triggerParsed = RoutineTriggerTypeSchema.safeParse(body.triggerType);
+        if (!botId || !name || !prompt || !triggerParsed.success) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Valid botId, name, prompt, and triggerType are required.',
+          );
+          return;
+        }
+        const scheduleObj =
+          body.schedule && typeof body.schedule === 'object' && !Array.isArray(body.schedule)
+            ? (body.schedule as Record<string, unknown>)
+            : undefined;
+        const scheduleJson =
+          typeof body.scheduleJson === 'string'
+            ? body.scheduleJson
+            : JSON.stringify(scheduleObj ?? {});
+        const routine = this.routineEngine
+          ? this.routineEngine.upsert({
+              botId,
+              name,
+              prompt,
+              triggerType: triggerParsed.data,
+              schedule: scheduleObj,
+              scheduleJson,
+              keepAwakeAc: body.keepAwakeAc === true,
+              catchupLimitHours:
+                typeof body.catchupLimitHours === 'number' ? body.catchupLimitHours : 12,
+              enabled: body.enabled !== false,
+            })
+          : this.harness.repos.routines.upsert({
+              botId,
+              name,
+              prompt,
+              triggerType: triggerParsed.data,
+              scheduleJson,
+              keepAwakeAc: body.keepAwakeAc === true,
+              catchupLimitHours:
+                typeof body.catchupLimitHours === 'number' ? body.catchupLimitHours : 12,
+              enabled: body.enabled !== false,
+            });
+        sendJson(res, 201, { routine });
+        return;
+      }
+
+      const routineIdMatch = pathname.match(/^\/v1\/routines\/([^/]+)$/);
+      if (routineIdMatch?.[1]) {
+        const routineId = decodeURIComponent(routineIdMatch[1]);
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'routines.update')) return;
+          const existing = this.routineEngine
+            ? this.routineEngine.getById(routineId)
+            : this.harness.repos.routines.getById(routineId);
+          if (!existing) {
+            sendError(res, 404, 'not_found', `Routine ${routineId} not found.`);
+            return;
+          }
+          const body = await readJsonBody(req);
+          const triggerType =
+            body.triggerType !== undefined
+              ? RoutineTriggerTypeSchema.parse(body.triggerType)
+              : existing.triggerType;
+          const scheduleObj =
+            body.schedule && typeof body.schedule === 'object' && !Array.isArray(body.schedule)
+              ? (body.schedule as Record<string, unknown>)
+              : undefined;
+          const scheduleJson =
+            typeof body.scheduleJson === 'string'
+              ? body.scheduleJson
+              : scheduleObj
+                ? JSON.stringify(scheduleObj)
+                : existing.scheduleJson;
+          const routine = this.routineEngine
+            ? this.routineEngine.upsert({
+                id: existing.id,
+                botId: existing.botId,
+                name: typeof body.name === 'string' ? body.name : existing.name,
+                prompt: typeof body.prompt === 'string' ? body.prompt : existing.prompt,
+                triggerType,
+                schedule: scheduleObj,
+                scheduleJson,
+                keepAwakeAc:
+                  typeof body.keepAwakeAc === 'boolean' ? body.keepAwakeAc : existing.keepAwakeAc,
+                catchupLimitHours:
+                  typeof body.catchupLimitHours === 'number'
+                    ? body.catchupLimitHours
+                    : existing.catchupLimitHours,
+                enabled: typeof body.enabled === 'boolean' ? body.enabled : existing.enabled,
+              })
+            : this.harness.repos.routines.upsert({
+                id: existing.id,
+                botId: existing.botId,
+                name: typeof body.name === 'string' ? body.name : existing.name,
+                prompt: typeof body.prompt === 'string' ? body.prompt : existing.prompt,
+                triggerType,
+                scheduleJson,
+                keepAwakeAc:
+                  typeof body.keepAwakeAc === 'boolean' ? body.keepAwakeAc : existing.keepAwakeAc,
+                catchupLimitHours:
+                  typeof body.catchupLimitHours === 'number'
+                    ? body.catchupLimitHours
+                    : existing.catchupLimitHours,
+                enabled: typeof body.enabled === 'boolean' ? body.enabled : existing.enabled,
+              });
+          sendJson(res, 200, { routine });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'routines.delete')) return;
+          const deleted = this.routineEngine
+            ? this.routineEngine.delete(routineId)
+            : this.harness.repos.routines.delete(routineId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Routine ${routineId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      // --- Bot Skills ---
+      const botSkillsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/skills$/);
+      if (method === 'GET' && botSkillsMatch?.[1]) {
+        const botId = decodeURIComponent(botSkillsMatch[1]);
+        sendJson(res, 200, { skills: this.harness.repos.botSkills.listByBot(botId) });
+        return;
+      }
+
+      const botSkillItemMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/skills\/([^/]+)$/);
+      if (method === 'PUT' && botSkillItemMatch?.[1] && botSkillItemMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'bots.skills.upsert')) return;
+        const botId = decodeURIComponent(botSkillItemMatch[1]);
+        const skillId = decodeURIComponent(botSkillItemMatch[2]);
+        const body = await readJsonBody(req);
+        const skill = this.harness.repos.botSkills.upsert({
+          botId,
+          skillId,
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : true,
+          configJson:
+            body.configJson !== undefined
+              ? typeof body.configJson === 'string'
+                ? body.configJson
+                : JSON.stringify(body.configJson)
+              : undefined,
+        });
+        sendJson(res, 200, { skill });
+        return;
+      }
+
+      // --- Secrets (Metadata Only on GET; Trusted Channel ONLY on mutations) ---
+      if (method === 'GET' && pathname === '/v1/secrets') {
+        if (!this.secretsVault) {
+          sendJson(res, 200, { secrets: [] });
+          return;
+        }
+        sendJson(res, 200, { secrets: this.secretsVault.listSecretsForUser() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/secrets') {
+        if (!requireTrustedChannel(channel, res, 'secrets.create')) return;
+        if (!this.secretsVault) {
+          sendError(res, 503, 'internal_error', 'SecretsVault is not configured.');
+          return;
+        }
+        const body = await readJsonBody(req);
+        const kindParsed = SecretKindSchema.safeParse(body.kind);
+        const label = typeof body.label === 'string' ? body.label : '';
+        const originDomain = typeof body.originDomain === 'string' ? body.originDomain : '';
+        const value = typeof body.value === 'string' ? body.value : '';
+        if (!kindParsed.success || !label.trim() || !originDomain.trim() || !value) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Valid label, kind, originDomain, and value are required.',
+          );
+          return;
+        }
+        const secret = this.secretsVault.createSecret({
+          label,
+          kind: kindParsed.data,
+          originDomain,
+          username: typeof body.username === 'string' ? body.username : null,
+          value,
+        });
+        sendJson(res, 201, { secret });
+        return;
+      }
+
+      const secretIdMatch = pathname.match(/^\/v1\/secrets\/([^/]+)$/);
+      if (method === 'DELETE' && secretIdMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'secrets.delete')) return;
+        if (!this.secretsVault) {
+          sendError(res, 503, 'internal_error', 'SecretsVault is not configured.');
+          return;
+        }
+        const secretId = decodeURIComponent(secretIdMatch[1]);
+        const ok = this.secretsVault.deleteSecret(secretId);
+        if (!ok) {
+          sendError(res, 404, 'not_found', `Secret ${secretId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const botSecretMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/secrets\/([^/]+)$/);
+      if (botSecretMatch?.[1] && botSecretMatch?.[2]) {
+        const botId = decodeURIComponent(botSecretMatch[1]);
+        const secretId = decodeURIComponent(botSecretMatch[2]);
+        if (method === 'POST') {
+          if (!requireTrustedChannel(channel, res, 'bots.secrets.grant')) return;
+          if (!this.secretsVault) {
+            sendError(res, 503, 'internal_error', 'SecretsVault is not configured.');
+            return;
+          }
+          this.secretsVault.grantToBot(botId, secretId);
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'bots.secrets.revoke')) return;
+          if (!this.secretsVault) {
+            sendError(res, 503, 'internal_error', 'SecretsVault is not configured.');
+            return;
+          }
+          const ok = this.secretsVault.revokeFromBot(botId, secretId);
+          sendJson(res, 200, { ok });
+          return;
+        }
+      }
+
+      // --- Integrations & Per-Bot Opt-In ---
+      if (method === 'GET' && pathname === '/v1/integrations') {
+        const botId = url.searchParams.get('botId');
+        const integrations = this.harness.repos.integrations.listAll();
+        const botIntegrations = botId
+          ? this.harness.repos.botIntegrations.listByBot(botId)
+          : undefined;
+        sendJson(res, 200, {
+          integrations,
+          ...(botIntegrations !== undefined ? { botIntegrations } : {}),
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/integrations') {
+        if (!requireTrustedChannel(channel, res, 'integrations.create')) return;
+        const body = await readJsonBody(req);
+        const kindParsed = IntegrationKindSchema.safeParse(body.kind);
+        const providerParsed = IntegrationProviderSchema.safeParse(body.provider);
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        if (!kindParsed.success || !providerParsed.success || !name) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Valid kind, provider, and name are required.',
+          );
+          return;
+        }
+        const configJson =
+          typeof body.configJson === 'string'
+            ? body.configJson
+            : JSON.stringify(body.config ?? {});
+        const integration = this.harness.repos.integrations.create({
+          kind: kindParsed.data,
+          provider: providerParsed.data,
+          name,
+          configJson,
+          secretId: typeof body.secretId === 'string' ? body.secretId : null,
+          enabled: body.enabled !== false,
+        });
+        sendJson(res, 201, { integration });
+        return;
+      }
+
+      const integrationIdMatch = pathname.match(/^\/v1\/integrations\/([^/]+)$/);
+      if (integrationIdMatch?.[1]) {
+        const integrationId = decodeURIComponent(integrationIdMatch[1]);
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'integrations.update')) return;
+          const body = await readJsonBody(req);
+          const updated = this.harness.repos.integrations.update(integrationId, {
+            ...(typeof body.name === 'string' ? { name: body.name } : {}),
+            ...(typeof body.configJson === 'string'
+              ? { configJson: body.configJson }
+              : body.config && typeof body.config === 'object'
+                ? { configJson: JSON.stringify(body.config) }
+                : {}),
+            ...(body.secretId !== undefined
+              ? { secretId: typeof body.secretId === 'string' ? body.secretId : null }
+              : {}),
+            ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+          });
+          if (!updated) {
+            sendError(res, 404, 'not_found', `Integration ${integrationId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { integration: updated });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'integrations.delete')) return;
+          const deleted = this.mcpManager
+            ? this.mcpManager.removeServer(integrationId)
+            : this.harness.repos.integrations.delete(integrationId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Integration ${integrationId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+      }
+
+      const botIntegrationMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/integrations\/([^/]+)$/);
+      if (method === 'PUT' && botIntegrationMatch?.[1] && botIntegrationMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'bots.integrations.upsert')) return;
+        const botId = decodeURIComponent(botIntegrationMatch[1]);
+        const integrationId = decodeURIComponent(botIntegrationMatch[2]);
+        const body = await readJsonBody(req);
+        if (body.enabled === false) {
+          this.harness.repos.botIntegrations.remove(botId, integrationId);
+          sendJson(res, 200, { ok: true, enabled: false });
+          return;
+        }
+        const allowedTools = Array.isArray(body.allowedTools)
+          ? body.allowedTools.filter((t): t is string => typeof t === 'string')
+          : null;
+        const grant = this.harness.repos.botIntegrations.upsert({
+          botId,
+          integrationId,
+          allowedTools,
+        });
+        sendJson(res, 200, { botIntegration: grant, enabled: true });
+        return;
+      }
+
+      const botToolsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/tools$/);
+      if (method === 'GET' && botToolsMatch?.[1]) {
+        const botId = decodeURIComponent(botToolsMatch[1]);
+        const connectorTools = this.connectorRegistry
+          ? await this.connectorRegistry.resolveToolsForBot(botId)
+          : [];
+        sendJson(res, 200, {
+          tools: connectorTools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            riskClass: t.riskClass,
+          })),
+        });
+        return;
+      }
+
+      // --- ChatGPT / Claude Move-In Importer ---
+      if (method === 'POST' && pathname === '/v1/import/preview') {
+        const body = await readJsonBody(req);
+        const source = body.source === 'claude' ? 'claude' : 'chatgpt';
+        const rawText = typeof body.rawText === 'string' ? body.rawText : '';
+        if (!rawText.trim()) {
+          sendJson(res, 200, { exportPrompt: MOVE_IN_EXPORT_PROMPT });
+          return;
+        }
+        const preview = parseMoveInExport(rawText, source);
+        sendJson(res, 200, { preview, exportPrompt: MOVE_IN_EXPORT_PROMPT });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/import/commit') {
+        if (!requireTrustedChannel(channel, res, 'import.commit')) return;
+        const body = await readJsonBody(req);
+        const providerParsed = ProviderIdSchema.safeParse(body.providerId ?? 'ollama');
+        const modelId = typeof body.modelId === 'string' && body.modelId.trim()
+          ? body.modelId.trim()
+          : 'qwen3:4b';
+        if (!providerParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid providerId.');
+          return;
+        }
+        let preview: MoveInPreview;
+        if (body.preview && typeof body.preview === 'object' && !Array.isArray(body.preview)) {
+          preview = body.preview as MoveInPreview;
+        } else if (typeof body.rawText === 'string' && body.rawText.trim()) {
+          const source = body.source === 'claude' ? 'claude' : 'chatgpt';
+          preview = parseMoveInExport(body.rawText, source);
+        } else {
+          sendError(res, 400, 'validation_error', 'Either "preview" or "rawText" is required.');
+          return;
+        }
+        const result = commitMoveInImport(this.harness.repos.db, preview, {
+          providerId: providerParsed.data,
+          modelId,
+          avatar: typeof body.avatar === 'string' ? body.avatar : null,
+        });
+        sendJson(res, 201, result);
+        return;
+      }
+
+      // --- Encrypted Backup & Restore (Trusted Channel ONLY) ---
+      if (method === 'POST' && pathname === '/v1/backup/export') {
+        if (!requireTrustedChannel(channel, res, 'backup.export')) return;
+        const body = await readJsonBody(req);
+        const outputPath = typeof body.outputPath === 'string' ? body.outputPath.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const dataDir =
+          typeof body.dataDir === 'string' && body.dataDir.trim()
+            ? body.dataDir.trim()
+            : this.dataDir;
+        if (!dataDir || !outputPath || !password) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'dataDir, outputPath, and password (>= 12 chars) are required.',
+          );
+          return;
+        }
+        const result = await exportBackup({
+          dataDir,
+          outputPath,
+          password,
+          includeSecrets: body.includeSecrets === true,
+          db: this.harness.repos.db,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/backup/restore') {
+        if (!requireTrustedChannel(channel, res, 'backup.restore')) return;
+        const body = await readJsonBody(req);
+        const backupPath = typeof body.backupPath === 'string' ? body.backupPath.trim() : '';
+        const targetDataDir =
+          typeof body.targetDataDir === 'string' && body.targetDataDir.trim()
+            ? body.targetDataDir.trim()
+            : this.dataDir;
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!backupPath || !targetDataDir || !password) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'backupPath, targetDataDir, and password are required.',
+          );
+          return;
+        }
+        const result = await restoreBackup({
+          backupPath,
+          targetDataDir,
+          password,
+          overwrite: body.overwrite === true,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      // --- Non-Destructive Legacy Sanctum Migration (Trusted Channel ONLY) ---
+      if (method === 'POST' && pathname === '/v1/migrate/sanctum') {
+        if (!requireTrustedChannel(channel, res, 'migrate.sanctum')) return;
+        const body = await readJsonBody(req);
+        const sourceDir = typeof body.sourceDir === 'string' ? body.sourceDir.trim() : '';
+        const targetDataDir =
+          typeof body.targetDataDir === 'string' && body.targetDataDir.trim()
+            ? body.targetDataDir.trim()
+            : this.dataDir;
+        if (!sourceDir || !targetDataDir) {
+          sendError(res, 400, 'validation_error', 'sourceDir and targetDataDir are required.');
+          return;
+        }
+        const providerParsed =
+          body.providerId !== undefined ? ProviderIdSchema.safeParse(body.providerId) : null;
+        if (providerParsed && !providerParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid providerId.');
+          return;
+        }
+        const result = migrateSanctumData({
+          db: this.harness.repos.db,
+          sourceDir,
+          targetDataDir,
+          providerId: providerParsed?.data,
+          modelId: typeof body.modelId === 'string' ? body.modelId : undefined,
+        });
+        sendJson(res, 200, result);
         return;
       }
 
@@ -685,10 +1302,28 @@ export class DaemonServer {
         const status =
           err.code === 'not_found'
             ? 404
-            : err.code === 'conflict' || err.code === 'memory_cap_exceeded'
-              ? 409
+            : err.code === 'forbidden'
+              ? 403
+              : err.code === 'conflict' || err.code === 'memory_cap_exceeded'
+                ? 409
+                : 400;
+        sendError(res, status, err.code, err.message);
+        return;
+      }
+      if (err instanceof SecretVaultError) {
+        const status =
+          err.code === 'not_found'
+            ? 404
+            : err.code === 'forbidden' ||
+                err.code === 'secret_grant_required' ||
+                err.code === 'secret_origin_mismatch'
+              ? 403
               : 400;
         sendError(res, status, err.code, err.message);
+        return;
+      }
+      if (err instanceof BackupError) {
+        sendError(res, 400, 'validation_error', err.message, { backupCode: err.code });
         return;
       }
       sendError(

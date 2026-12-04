@@ -23,7 +23,16 @@ export {
   type UpdateMemoryInput,
   type AppendActivityInput,
   type RecordUsageDeltaInput,
+  type CreateIntegrationInput,
+  type UpdateIntegrationInput,
+  type UpsertBotIntegrationInput,
+  type UpsertBotSkillInput,
 } from './repositories.js';
+export {
+  migrateSanctumData,
+  type MigrateSanctumOptions,
+  type MigrateSanctumResult,
+} from './sanctum-migrator.js';
 export {
   BACKUP_MAGIC,
   MIN_BACKUP_PASSWORD_LENGTH,
