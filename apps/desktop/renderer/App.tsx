@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, PanelLeft, Plus, Square } from 'lucide-react';
+import { ArrowUp, PanelLeft, Plus, Square, WifiOff } from 'lucide-react';
 import type { Approval, Bot, Message, ProtocolEvent, ProviderId } from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
 import { CreateBotModal } from './components/CreateBotModal.js';
 import { MarkdownMessage } from './components/MarkdownMessage.js';
+import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
-import { getBotAccent, type CreateBotInput, type ThemeMode } from './types.js';
+import { SettingsModal } from './components/SettingsModal.js';
+import {
+  getBotAccent,
+  type CreateBotInput,
+  type SettingsTabId,
+  type ThemeMode,
+} from './types.js';
 
 function getInitialTheme(): ThemeMode {
   try {
@@ -39,6 +46,11 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('apps');
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingChecked, setOnboardingChecked] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -126,7 +138,13 @@ export function App() {
       return;
     }
     try {
-      const res = await window.sanctum.listBots();
+      const [res, healthRes] = await Promise.all([
+        window.sanctum.listBots(),
+        window.sanctum.getHealth(),
+      ]);
+      if (healthRes.ok && typeof healthRes.data.offlineMode === 'boolean') {
+        setOfflineMode(healthRes.data.offlineMode);
+      }
       if (res.ok && Array.isArray(res.data.bots)) {
         const list = res.data.bots;
         setBots(list);
@@ -134,6 +152,12 @@ export function App() {
           if (prev && list.some((b) => b.id === prev)) return prev;
           return list[0]?.id ?? null;
         });
+        if (!onboardingChecked) {
+          setOnboardingChecked(true);
+          if (list.length === 0) {
+            setOnboardingOpen(true);
+          }
+        }
         setErrorBanner(null);
       } else {
         setErrorBanner('Could not reach the local Sanctum daemon.');
@@ -143,7 +167,7 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onboardingChecked]);
 
   useEffect(() => {
     void loadBots();
@@ -404,8 +428,12 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (createModalOpen) {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+        } else if (createModalOpen) {
           setCreateModalOpen(false);
+        } else if (onboardingOpen && bots.length > 0) {
+          setOnboardingOpen(false);
         } else if (searchOpen) {
           setSearchOpen(false);
           setSearchQuery('');
@@ -416,7 +444,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [createModalOpen, searchOpen, panelOpen, handleGlobalStop]);
+  }, [settingsOpen, createModalOpen, onboardingOpen, bots.length, searchOpen, panelOpen, handleGlobalStop]);
 
   const handleCreateBot = async (input: CreateBotInput) => {
     if (!window.sanctum) return;
@@ -528,6 +556,10 @@ export function App() {
           setErrorBanner(null);
         }}
         onOpenCreateBot={() => setCreateModalOpen(true)}
+        onOpenSettings={(tab) => {
+          setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
         onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         onGlobalStop={() => void handleGlobalStop()}
       />
@@ -564,6 +596,21 @@ export function App() {
                 <span className="status-dot amber" aria-label="Needs you" />
               )}
             </button>
+            {offlineMode && (
+              <button
+                type="button"
+                className="offline-pill"
+                data-testid="header-offline-pill"
+                title="Offline Mode is active — click to open Privacy settings"
+                onClick={() => {
+                  setSettingsTab('privacy');
+                  setSettingsOpen(true);
+                }}
+              >
+                <WifiOff size={13} strokeWidth={1.8} />
+                <span>Offline</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -734,6 +781,35 @@ export function App() {
           defaultModelId={defaultModelId}
           onClose={() => setCreateModalOpen(false)}
           onCreate={handleCreateBot}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          initialTab={settingsTab}
+          bots={bots}
+          offlineMode={offlineMode}
+          defaultProviderId={defaultProviderId}
+          defaultModelId={defaultModelId}
+          onClose={() => setSettingsOpen(false)}
+          onOfflineModeChanged={setOfflineMode}
+          onBotCreated={(created) => {
+            setBots((prev) => (prev.some((b) => b.id === created.id) ? prev : [...prev, created]));
+            setSelectedBotId(created.id);
+          }}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+        />
+      )}
+
+      {onboardingOpen && (
+        <OnboardingWizard
+          allowDismiss={bots.length > 0}
+          onClose={() => setOnboardingOpen(false)}
+          onBotCreated={(created) => {
+            setBots((prev) => (prev.some((b) => b.id === created.id) ? prev : [...prev, created]));
+            setSelectedBotId(created.id);
+            setSystemBanner(null);
+          }}
         />
       )}
     </div>

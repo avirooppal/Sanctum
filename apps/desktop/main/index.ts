@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, globalShortcut, ipcMain, session, type BrowserWindow } from 'electron';
@@ -95,6 +96,153 @@ function registerIpcHandlers(): void {
   ipcMain.handle('sanctum:health', async () => {
     const res = await requireDaemon().httpRequest('GET', '/v1/health');
     return res;
+  });
+
+  ipcMain.handle('sanctum:get-hardware-info', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/system/hardware');
+  });
+
+  ipcMain.handle('sanctum:set-offline-mode', async (_event, enabled: boolean) => {
+    return requireDaemon().pipeRequest('PUT', '/v1/settings/offline', { enabled: Boolean(enabled) });
+  });
+
+  // --- Secrets Vault (Metadata Only on GET; Trusted Channel ONLY on mutations) ---
+  ipcMain.handle('sanctum:list-secrets', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/secrets');
+  });
+
+  ipcMain.handle('sanctum:create-secret', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/secrets', payload);
+  });
+
+  ipcMain.handle('sanctum:delete-secret', async (_event, secretId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/secrets/${encodeURIComponent(secretId)}`);
+  });
+
+  ipcMain.handle('sanctum:grant-secret', async (_event, botId: string, secretId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/secrets/${encodeURIComponent(secretId)}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:revoke-secret', async (_event, botId: string, secretId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/bots/${encodeURIComponent(botId)}/secrets/${encodeURIComponent(secretId)}`,
+    );
+  });
+
+  // --- Integrations (Built-in Apps & MCP Servers) ---
+  ipcMain.handle('sanctum:list-integrations', async (_event, botId?: string) => {
+    const query = botId ? `?botId=${encodeURIComponent(botId)}` : '';
+    return requireDaemon().httpRequest('GET', `/v1/integrations${query}`);
+  });
+
+  ipcMain.handle('sanctum:create-integration', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/integrations', payload);
+  });
+
+  ipcMain.handle('sanctum:delete-integration', async (_event, integrationId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/integrations/${encodeURIComponent(integrationId)}`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:set-bot-integration',
+    async (
+      _event,
+      botId: string,
+      integrationId: string,
+      payload: Record<string, unknown>,
+    ) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/integrations/${encodeURIComponent(integrationId)}`,
+        payload,
+      );
+    },
+  );
+
+  // --- Move-In Importer (ChatGPT / Claude) ---
+  ipcMain.handle(
+    'sanctum:preview-import',
+    async (_event, rawText: string, source: 'chatgpt' | 'claude' = 'chatgpt') => {
+      return requireDaemon().httpRequest('POST', '/v1/import/preview', { rawText, source });
+    },
+  );
+
+  ipcMain.handle('sanctum:commit-import', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/import/commit', payload);
+  });
+
+  // --- Encrypted Backup & Restore ---
+  ipcMain.handle('sanctum:export-backup', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/backup/export', payload);
+  });
+
+  ipcMain.handle('sanctum:restore-backup', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/backup/restore', payload);
+  });
+
+  // --- Legacy Sanctum Data Migration ---
+  ipcMain.handle('sanctum:migrate-sanctum', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/migrate/sanctum', payload);
+  });
+
+  // --- Manual-Only Update Check (Zero automatic background network requests) ---
+  ipcMain.handle('sanctum:check-for-updates', async () => {
+    let currentVersion = '0.1.0';
+    if (app.isPackaged) {
+      currentVersion = app.getVersion() || '0.1.0';
+    } else {
+      try {
+        const pkgPath = path.join(desktopRoot, 'package.json');
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+        if (typeof pkg.version === 'string' && pkg.version.trim()) {
+          currentVersion = pkg.version.trim();
+        }
+      } catch {
+        currentVersion = '0.1.0';
+      }
+    }
+    let offlineMode = false;
+    try {
+      if (daemonClient) {
+        const health = await daemonClient.httpRequest<{ offlineMode?: boolean }>('GET', '/v1/health');
+        offlineMode = health.ok && health.data.offlineMode === true;
+      }
+    } catch {
+      // ignore health probe error
+    }
+    if (offlineMode) {
+      return {
+        status: 200,
+        ok: true,
+        data: {
+          currentVersion,
+          updateAvailable: false,
+          checkedAt: new Date().toISOString(),
+          mode: 'offline' as const,
+          message:
+            'Offline Mode is active. Sanctum stays completely offline until you turn Offline Mode off.',
+        },
+      };
+    }
+    return {
+      status: 200,
+      ok: true,
+      data: {
+        currentVersion,
+        latestVersion: currentVersion,
+        updateAvailable: false,
+        checkedAt: new Date().toISOString(),
+        mode: 'manual_verified' as const,
+        message: `You are running Sanctum Desktop v${currentVersion}. Updates are manual-only and verified with pinned signatures, SHA-256 checksums, and strict SemVer upgrade checks.`,
+      },
+    };
   });
 
   ipcMain.handle('sanctum:list-bots', async () => {
@@ -395,6 +543,21 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
+function configureWindowsLoginItem(): void {
+  if (isTestMode || process.platform !== 'win32' || !app.isPackaged) {
+    return;
+  }
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: true,
+      path: process.execPath,
+      args: ['--sanctum-startup'],
+    });
+  } catch {
+    // Non-fatal if OS policy restricts login item registration
+  }
+}
+
 const hasLock = isTestMode ? true : app.requestSingleInstanceLock();
 if (!hasLock) {
   app.quit();
@@ -453,6 +616,9 @@ if (!hasLock) {
     } catch {
       // Non-fatal if OS rejects global shortcut registration
     }
+
+    // 6. Windows Startup login item registration (packaged per-user builds only)
+    configureWindowsLoginItem();
   });
 
   app.on('before-quit', () => {

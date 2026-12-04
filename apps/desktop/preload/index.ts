@@ -4,9 +4,13 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotIntegration,
   BotMemory,
   BotSkill,
   ComputerSession,
+  Integration,
+  IntegrationKind,
+  IntegrationProvider,
   MemoryCategory,
   MemoryProvenance,
   Message,
@@ -16,6 +20,8 @@ import type {
   Routine,
   RoutineTriggerType,
   Run,
+  SecretKind,
+  SecretMetadata,
   Thread,
   UsageDaily,
 } from '@sanctum/contracts';
@@ -107,6 +113,95 @@ export interface UpdateMemoryInput {
   readonly pinned?: boolean;
 }
 
+export interface HardwareInfoPayload {
+  readonly cpuCores: number;
+  readonly totalRamGb: number;
+  readonly freeRamGb: number;
+  readonly recommendedTier: 'minimum' | 'recommended';
+  readonly recommendedModel: string;
+  readonly containerRuntimeAvailable: boolean;
+  readonly platform: string;
+  readonly arch: string;
+}
+
+export interface CreateSecretInput {
+  readonly label: string;
+  readonly kind: SecretKind;
+  readonly originDomain: string;
+  readonly username?: string | null;
+  readonly value: string;
+}
+
+export interface CreateIntegrationInput {
+  readonly kind: IntegrationKind;
+  readonly provider: IntegrationProvider;
+  readonly name: string;
+  readonly config?: Record<string, unknown>;
+  readonly configJson?: string;
+  readonly secretId?: string | null;
+  readonly enabled?: boolean;
+}
+
+export interface SetBotIntegrationInput {
+  readonly enabled: boolean;
+  readonly allowedTools?: string[] | null;
+}
+
+export type MoveInSource = 'chatgpt' | 'claude';
+
+export interface MoveInMemoryItem {
+  readonly category: MemoryCategory;
+  readonly content: string;
+}
+
+export interface MoveInPreviewPayload {
+  readonly source: MoveInSource;
+  readonly name: string;
+  readonly job: string;
+  readonly instructions: string;
+  readonly memories: MoveInMemoryItem[];
+  readonly warnings: string[];
+}
+
+export interface CommitImportInput {
+  readonly preview?: MoveInPreviewPayload;
+  readonly rawText?: string;
+  readonly source?: MoveInSource;
+  readonly providerId?: ProviderId;
+  readonly modelId?: string;
+  readonly avatar?: string | null;
+}
+
+export interface ExportBackupInput {
+  readonly outputPath: string;
+  readonly password: string;
+  readonly includeSecrets?: boolean;
+  readonly dataDir?: string;
+}
+
+export interface RestoreBackupInput {
+  readonly backupPath: string;
+  readonly targetDataDir?: string;
+  readonly password: string;
+  readonly overwrite?: boolean;
+}
+
+export interface MigrateSanctumInput {
+  readonly sourceDir: string;
+  readonly targetDataDir?: string;
+  readonly providerId?: ProviderId;
+  readonly modelId?: string;
+}
+
+export interface UpdateCheckResult {
+  readonly currentVersion: string;
+  readonly latestVersion?: string;
+  readonly updateAvailable: boolean;
+  readonly checkedAt: string;
+  readonly mode: 'offline' | 'manual_verified';
+  readonly message: string;
+}
+
 export interface SanctumBridgeApi {
   readonly getConfig: () => Promise<{
     protocolVersion: string;
@@ -115,6 +210,102 @@ export interface SanctumBridgeApi {
   }>;
   readonly getEgressStats: () => Promise<EgressStatsSnapshot>;
   readonly getHealth: () => Promise<DaemonIpcResponse<{ ok?: boolean; offlineMode?: boolean }>>;
+  readonly getHardwareInfo: () => Promise<DaemonIpcResponse<HardwareInfoPayload & { message?: string }>>;
+  readonly setOfflineMode: (
+    enabled: boolean,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; offlineMode?: boolean; message?: string }>>;
+  readonly listSecrets: () => Promise<
+    DaemonIpcResponse<{ secrets?: SecretMetadata[]; message?: string }>
+  >;
+  readonly createSecret: (
+    payload: CreateSecretInput,
+  ) => Promise<DaemonIpcResponse<{ secret?: SecretMetadata; message?: string }>>;
+  readonly deleteSecret: (
+    secretId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly grantSecret: (
+    botId: string,
+    secretId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly revokeSecret: (
+    botId: string,
+    secretId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly listIntegrations: (botId?: string) => Promise<
+    DaemonIpcResponse<{
+      integrations?: Integration[];
+      botIntegrations?: BotIntegration[];
+      message?: string;
+    }>
+  >;
+  readonly createIntegration: (
+    payload: CreateIntegrationInput,
+  ) => Promise<DaemonIpcResponse<{ integration?: Integration; message?: string }>>;
+  readonly deleteIntegration: (
+    integrationId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly setBotIntegration: (
+    botId: string,
+    integrationId: string,
+    payload: SetBotIntegrationInput,
+  ) => Promise<
+    DaemonIpcResponse<{ botIntegration?: BotIntegration; enabled?: boolean; ok?: boolean; message?: string }>
+  >;
+  readonly previewImport: (
+    rawText: string,
+    source?: MoveInSource,
+  ) => Promise<
+    DaemonIpcResponse<{
+      preview?: MoveInPreviewPayload;
+      exportPrompt?: string;
+      message?: string;
+    }>
+  >;
+  readonly commitImport: (
+    payload: CommitImportInput,
+  ) => Promise<
+    DaemonIpcResponse<{
+      bot?: Bot;
+      memories?: BotMemory[];
+      skippedMemories?: number;
+      message?: string;
+    }>
+  >;
+  readonly exportBackup: (
+    payload: ExportBackupInput,
+  ) => Promise<
+    DaemonIpcResponse<{
+      outputPath?: string;
+      fileCount?: number;
+      totalBytes?: number;
+      includeSecrets?: boolean;
+      message?: string;
+    }>
+  >;
+  readonly restoreBackup: (
+    payload: RestoreBackupInput,
+  ) => Promise<
+    DaemonIpcResponse<{
+      targetDataDir?: string;
+      restoredFiles?: string[];
+      includeSecrets?: boolean;
+      message?: string;
+    }>
+  >;
+  readonly migrateSanctum: (
+    payload: MigrateSanctumInput,
+  ) => Promise<
+    DaemonIpcResponse<{
+      bot?: Bot;
+      migratedThreads?: number;
+      migratedMessages?: number;
+      migratedMemories?: number;
+      migratedVaultFiles?: string[];
+      warnings?: string[];
+      message?: string;
+    }>
+  >;
+  readonly checkForUpdates: () => Promise<DaemonIpcResponse<UpdateCheckResult>>;
   readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
   readonly createBot: (input: CreateBotInput) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
   readonly updateBot: (
@@ -218,6 +409,26 @@ const sanctumApi: SanctumBridgeApi = {
   getConfig: () => ipcRenderer.invoke('sanctum:get-config'),
   getEgressStats: () => ipcRenderer.invoke('sanctum:get-egress-stats'),
   getHealth: () => ipcRenderer.invoke('sanctum:health'),
+  getHardwareInfo: () => ipcRenderer.invoke('sanctum:get-hardware-info'),
+  setOfflineMode: (enabled) => ipcRenderer.invoke('sanctum:set-offline-mode', enabled),
+  listSecrets: () => ipcRenderer.invoke('sanctum:list-secrets'),
+  createSecret: (payload) => ipcRenderer.invoke('sanctum:create-secret', payload),
+  deleteSecret: (secretId) => ipcRenderer.invoke('sanctum:delete-secret', secretId),
+  grantSecret: (botId, secretId) => ipcRenderer.invoke('sanctum:grant-secret', botId, secretId),
+  revokeSecret: (botId, secretId) => ipcRenderer.invoke('sanctum:revoke-secret', botId, secretId),
+  listIntegrations: (botId) => ipcRenderer.invoke('sanctum:list-integrations', botId),
+  createIntegration: (payload) => ipcRenderer.invoke('sanctum:create-integration', payload),
+  deleteIntegration: (integrationId) =>
+    ipcRenderer.invoke('sanctum:delete-integration', integrationId),
+  setBotIntegration: (botId, integrationId, payload) =>
+    ipcRenderer.invoke('sanctum:set-bot-integration', botId, integrationId, payload),
+  previewImport: (rawText, source = 'chatgpt') =>
+    ipcRenderer.invoke('sanctum:preview-import', rawText, source),
+  commitImport: (payload) => ipcRenderer.invoke('sanctum:commit-import', payload),
+  exportBackup: (payload) => ipcRenderer.invoke('sanctum:export-backup', payload),
+  restoreBackup: (payload) => ipcRenderer.invoke('sanctum:restore-backup', payload),
+  migrateSanctum: (payload) => ipcRenderer.invoke('sanctum:migrate-sanctum', payload),
+  checkForUpdates: () => ipcRenderer.invoke('sanctum:check-for-updates'),
   listBots: () => ipcRenderer.invoke('sanctum:list-bots'),
   createBot: (input) => ipcRenderer.invoke('sanctum:create-bot', input),
   updateBot: (botId, patch) => ipcRenderer.invoke('sanctum:update-bot', botId, patch),

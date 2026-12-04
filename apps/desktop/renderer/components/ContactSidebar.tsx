@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import { Moon, Plus, Plug, Search, Square, Sun } from 'lucide-react';
+import { Moon, Plus, Plug, Search, Settings, Square, Sun } from 'lucide-react';
 import type { Bot } from '@sanctum/contracts';
-import type { ThemeMode } from '../types.js';
+import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BotAvatar } from './BotAvatar.js';
 
 interface ContactSidebarProps {
@@ -16,6 +16,7 @@ interface ContactSidebarProps {
   readonly onSearchChange: (value: string) => void;
   readonly onSelectBot: (botId: string) => void;
   readonly onOpenCreateBot: () => void;
+  readonly onOpenSettings: (tab: SettingsTabId) => void;
   readonly onToggleTheme: () => void;
   readonly onGlobalStop: () => void;
 }
@@ -48,6 +49,7 @@ export function ContactSidebar({
   onSearchChange,
   onSelectBot,
   onOpenCreateBot,
+  onOpenSettings,
   onToggleTheme,
   onGlobalStop,
 }: ContactSidebarProps) {
@@ -193,9 +195,21 @@ export function ContactSidebar({
 
         <button
           type="button"
+          className="icon-circle"
+          data-testid="open-settings-btn"
+          aria-label="Open Settings"
+          title="Settings"
+          onClick={() => onOpenSettings('apps')}
+        >
+          <Settings size={16} strokeWidth={1.6} />
+        </button>
+
+        <button
+          type="button"
           className="footer-pill"
-          title="Connect apps (available in Settings)"
-          onClick={onOpenCreateBot}
+          data-testid="connect-apps-btn"
+          title="Connect apps & MCP servers"
+          onClick={() => onOpenSettings('apps')}
         >
           <span>Connect apps</span>
           <Plug size={15} strokeWidth={1.6} />
