@@ -2,8 +2,11 @@
 node_modules/
 dist/
 build/
+!apps/desktop/build/
+!apps/desktop/build/icon.ico
 out/
 release/
+apps/desktop/release/
 *.tsbuildinfo
 
 # Environment & secrets
