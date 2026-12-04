@@ -503,14 +503,14 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (settingsOpen) {
-          setSettingsOpen(false);
-        } else if (transferModalOpen) {
-          setTransferModalOpen(false);
-        } else if (editingBot) {
+        if (editingBot) {
           setEditingBot(null);
         } else if (createModalOpen) {
           setCreateModalOpen(false);
+        } else if (transferModalOpen) {
+          setTransferModalOpen(false);
+        } else if (settingsOpen) {
+          setSettingsOpen(false);
         } else if (onboardingOpen && bots.length > 0) {
           setOnboardingOpen(false);
         } else if (searchOpen) {

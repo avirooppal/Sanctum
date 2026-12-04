@@ -296,7 +296,7 @@ function registerIpcHandlers(): void {
         if (typeof mainWindow.setTitleBarOverlay === 'function') {
           mainWindow.setTitleBarOverlay(
             theme === 'dark'
-              ? { color: '#18181A', symbolColor: '#F2F2F5', height: 40 }
+              ? { color: '#1C1C1E', symbolColor: '#F2F2F5', height: 40 }
               : { color: '#FFFFFF', symbolColor: '#1D1D1F', height: 40 },
           );
         }

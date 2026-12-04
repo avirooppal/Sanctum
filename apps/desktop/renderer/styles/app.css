@@ -1836,6 +1836,9 @@ select:focus-visible {
   .app-shell.sidebar-collapsed.panel-open {
     grid-template-columns: 0px 1fr 0px;
   }
+  .app-shell.panel-open .chat-header-bar {
+    padding-right: 332px;
+  }
   .app-shell.panel-open .bot-panel {
     position: fixed;
     top: 0;
