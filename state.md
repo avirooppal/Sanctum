@@ -22,16 +22,16 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-03` | Per-Bot WSL2 Container Runtime, Local Egress Proxy & Human Takeover | `done` | `T-01` | `02`, `03`, `05`, `07` | `feat/t03-computer` |
 | `T-04` | DPAPI Secrets Vault, Blind `fill_secret` & Leak Scrubbing | `done` | `T-02`, `T-03` | `02`, `04`, `05`, `07` | `feat/t04-secrets` |
 | `T-05` | Routines Engine (Schedules, AC Wake-Lock, 12h Catch-Up & Local Webhooks) | `done` | `T-02` | `02`, `03`, `04`, `07` | `feat/t05-routines` |
-| `T-06` | Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over | `todo` | `T-02`, `T-04` | `01`, `02`, `04`, `05`, `07` | `feat/t06-apps-mcp` |
+| `T-06` | Opt-In MCP Client, Curated Apps (GitHub, Linear, Gmail) & Sanctum Carry-Over | `done` | `T-02`, `T-04` | `01`, `02`, `04`, `05`, `07` | `feat/t06-apps-mcp` |
 | `T-07` | ChatGPT/Claude Importer, Encrypted `.sanctumbak` Backup/Restore & Manual Signed Updater | `done` | `T-02` | `02`, `04`, `05`, `07` | `feat/t07-import-backup` |
 | `T-08` | Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop | `done` | `T-02` | `02`, `03`, `06`, `07` | `feat/t08-core-ui` |
 | `T-09` | Right Bot Panel (Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log) | `todo` | `T-03`, `T-04`, `T-05`, `T-08` | `02`, `06`, `07` | `feat/t09-bot-panel-ui` |
 | `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `todo` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
 
 ## Next Unblocked Tickets
-- **Wave 3 / Parallel (non-overlapping Backend + Frontend):**
-  - **`T-06`** (Opt-In MCP Client, Curated Apps — GitHub, Linear, Gmail — & Sanctum Carry-Over — `feat/t06-apps-mcp`, Backend; unlocks `T-10`)
-  - **`T-09`** (Right Bot Panel: Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log — `feat/t09-bot-panel-ui`, Frontend)
+- **Wave 4 (Final — Parallel Frontend & Packaging):**
+  - **`T-09`** (Right Bot Panel: Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log — `feat/t09-bot-panel-ui`)
+  - **`T-10`** (First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer — `feat/t10-onboarding-installer`)
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
@@ -58,3 +58,4 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
   - `T-07` (`feat/t07-import-backup`): ChatGPT/Claude paste importer (`provenance = 'imported'`, zero auto-permissions), `.sanctumbak` PBKDF2-600k + AES-256-GCM backup/restore (`>=12` char password, secrets excluded & `VACUUM`ed by default), manual-only Ed25519/RSA signed `UpdateVerifier`. Test Agent (11 adversarial tests) + Acceptance Agent returned PASS.
   - `T-08` (`feat/t08-core-ui`): Electron main (`session.webRequest` deny-by-default egress lock, Named Pipe IPC, tray, frameless overlay pill, `Ctrl+Alt+S` Global Stop), sandboxed preload, Vite+React+TS renderer (`06-ui-design.md` Light/Dark tokens, local Inter & JetBrains Mono, `logo.jpg`, Markdown tables/code/diffs/files, inline approvals). Test Agent passed 5 adversarial E2E tests; Design Agent caught 2 spec + 2 polish items (header model badge, `"T-09"` copy, snake_case approval titles, idle stop color) + fixed streaming-buffer clear on terminal status; Design Re-Verification (7 Light/Dark screenshots) + Acceptance Agent returned PASS.
   - Merged all 4 into `main`; full combined suite passes (`typecheck`, `lint`, `test` 17 files / 153/153, `build`, `test:e2e` 6/6 in 5.6s). Unlocks parallel `T-06` and `T-09`.
+- **2026-12-04:** Completed Wave 3 `T-06` (`feat/t06-apps-mcp`) — opt-in MCP client (stdio with secret-env stripping + Streamable HTTP/SSE with SSRF/Offline blocks), curated GitHub (5 tools), Linear (4 tools), Gmail (4 tools) connectors via `SecretsVault`, `RagVault`, loopback OCR/STT sidecar adapters, `PlanModeManager`, `CheckpointStore`, non-destructive `%APPDATA%\Sanctum\` migrator, 40-task local-model eval suite (`npm run eval:mock`), and remaining Protocol v1 daemon routes (all high-risk mutations gated `403 trusted_channel_required` over HTTP). Independent Test Agent (11 adversarial tests, 0 bugs) + Acceptance Agent returned PASS. Merged to `main`; full combined suite passes (`typecheck`, `lint`, `test` 19 files / 172/172, `eval:mock` 40/40, `build`, `test:e2e` 6/6). Unlocks final Wave 4 (`T-09` & `T-10`).
