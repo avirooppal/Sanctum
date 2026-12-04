@@ -722,6 +722,9 @@ export function App() {
         theme={theme}
         open={panelOpen}
         onClose={() => setPanelOpen(false)}
+        onBotUpdated={(updated) => {
+          setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        }}
       />
 
       {createModalOpen && (

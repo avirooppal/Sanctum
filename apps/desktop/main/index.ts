@@ -219,6 +219,149 @@ function registerIpcHandlers(): void {
     return triggerGlobalStop();
   });
 
+  // --- Models ---
+  ipcMain.handle('sanctum:list-models', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/models');
+  });
+
+  // --- Bot Computer (Live View & Takeover) ---
+  ipcMain.handle('sanctum:get-computer-status', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/computer`,
+    );
+  });
+
+  ipcMain.handle('sanctum:start-computer', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/computer/start`,
+    );
+  });
+
+  ipcMain.handle('sanctum:takeover-computer', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/computer/takeover`,
+    );
+  });
+
+  ipcMain.handle('sanctum:handback-computer', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/computer/handback`,
+    );
+  });
+
+  ipcMain.handle('sanctum:stop-computer', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/computer/stop`,
+    );
+  });
+
+  // --- Routines ---
+  ipcMain.handle('sanctum:list-routines', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/routines`,
+    );
+  });
+
+  ipcMain.handle('sanctum:create-routine', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/routines', payload);
+  });
+
+  ipcMain.handle(
+    'sanctum:update-routine',
+    async (_event, routineId: string, patch: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/routines/${encodeURIComponent(routineId)}`,
+        patch,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:delete-routine', async (_event, routineId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/routines/${encodeURIComponent(routineId)}`);
+  });
+
+  // --- Bot Memories ---
+  ipcMain.handle('sanctum:list-memories', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/memories`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:create-memory',
+    async (_event, botId: string, payload: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/memories`,
+        payload,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:update-memory',
+    async (_event, botId: string, memId: string, patch: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/bots/${encodeURIComponent(botId)}/memories/${encodeURIComponent(memId)}`,
+        patch,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:delete-memory', async (_event, botId: string, memId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/bots/${encodeURIComponent(botId)}/memories/${encodeURIComponent(memId)}`,
+    );
+  });
+
+  // --- Bot Skills ---
+  ipcMain.handle('sanctum:list-skills', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/skills`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:set-skill',
+    async (
+      _event,
+      botId: string,
+      skillId: string,
+      enabled: boolean,
+      configJson?: string | Record<string, unknown>,
+    ) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/skills/${encodeURIComponent(skillId)}`,
+        { enabled, ...(configJson !== undefined ? { configJson } : {}) },
+      );
+    },
+  );
+
+  // --- Usage & Activity Log ---
+  ipcMain.handle('sanctum:list-usage', async (_event, botId: string) => {
+    return requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/usage`);
+  });
+
+  ipcMain.handle('sanctum:list-activity', async (_event, botId: string, limit = 100) => {
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(500, Math.floor(limit)) : 100;
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/activity?limit=${safeLimit}`,
+    );
+  });
+
   ipcMain.handle('sanctum:overlay-update', (_event, payload: OverlayStatePayload) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.webContents.send('sanctum:overlay-state', payload);
