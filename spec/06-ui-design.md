@@ -171,10 +171,15 @@ All foreground/background pairs verified >= 4.5:1 (normal text).
 
 ## 9. Logo, Icons, Bot Emblems & Decoration
 
-- **Official Sanctum Logo (`./design-inspirations/logo.jpg`):** Bundled locally for the Windows app icon (`.ico`), system tray icon, first-run onboarding hero, and the default **"Sanctum"** bot avatar. Render inside a `9px`-radius rounded square (or `50%` circle in small badges) with `1px solid var(--border-hairline)` so its white ground frames cleanly in both Light and Dark themes.
+- **Official Sanctum Logo (`./design-inspirations/logo.jpg`):** Bundled locally for the Windows app icon (`.ico`), system tray icon, sidebar brand mark, and first-run onboarding hero. Render inside a `9px`-radius rounded square with `1px solid var(--border-hairline)` so its white ground frames cleanly in both Light and Dark themes. *(No default bot named "Sanctum" is created.)*
 - **Icons:** `1.5px` stroke monochrome outline icons (`lucide-react`, `16px` in rows/buttons, `18px` in sidebar/nav). **Never use emoji as UI icons.**
-- **Bot Avatars:** Original geometric minimal emblems (simple rounded-square / circle / hexagon / diamond SVG silhouettes with 2 crisp eyes/dots in the bot's curated accent color) — inspired by the charming minimalist spirit of `chat-echo.webp` without copying any DuskBot character artwork or logos.
-- **Zero Decorative Clutter:** No background wallpapers, no radial glows, no gradients, no confetti/sparkles.
+- **Animated Bot Avatars (`./design-inspirations/avatars/`):** Bundled animated `.webp` avatars selectable when creating or editing any bot (`cat-playing`, `cat-sleeping`, `golden-retriever`, `toad`), framed in a rounded square with a subtle accent border. Animations play while visible in the viewport, **pause automatically when off-screen or window-hidden**, and render a **static first frame** when `@media (prefers-reduced-motion: reduce)` is active.
+- **Unified Frameless Top Header:** Remove the native `"Sanctum Desktop"` titlebar text (`titleBarStyle: 'hidden'` + native window controls overlay) and lift the `"Sanctum"` brand row flush to the top of the window with zero empty gap.
+- **Browser-Style Chat Tabs, Typing Indicator & Universal Search (`Ctrl+K`):**
+  - Compact horizontal tab strip at the top of the center chat pane (new, rename, reorder, close keeping history, reopen closed tabs, separate delete with confirmation, horizontal overflow handling, live background working/needs-you status dot on inactive tabs).
+  - Immediate inline typing indicator bubble (`--bg-surface-subtle`, 3 subtle pulsing dots; static dots under reduced motion) right after sending a prompt.
+  - Universal `Ctrl+K` local search modal across all bots & tabs with `"My prompts only"` filter, showing bot, tab, date, and highlighted match; click jumps directly to the message.
+- **Custom Chat Backgrounds (Global + Per-Bot Override):** Calm monochrome local SVG presets or locally stored user images with a dim/scrim overlay (`0%–80%`) guaranteeing >= 4.5:1 text contrast in both Light and Dark themes, live preview, and Reset. *(No purple/rainbow gradients or glassmorphism.)*
 
 ---
 

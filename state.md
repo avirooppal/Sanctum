@@ -27,10 +27,12 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-08` | Electron Shell, Design Tokens, Contact List, Core Chat, Overlay & Global Stop | `done` | `T-02` | `02`, `03`, `06`, `07` | `feat/t08-core-ui` |
 | `T-09` | Right Bot Panel (Overview, Computer Take Control, Routines, Memory, Permissions, Usage & Activity Log) | `done` | `T-03`, `T-04`, `T-05`, `T-08` | `02`, `06`, `07` | `feat/t09-bot-panel-ui` |
 | `T-10` | First-Run Onboarding, Connect Apps/MCP, Secrets UI, Move-In Importer, Backup/Restore & NSIS Installer | `done` | `T-06`, `T-07`, `T-08` | `02`, `05`, `06`, `07` | `feat/t10-onboarding-installer` |
+| `T-11` | Chat Tabs Persistence, Message Edit/Delete/Safe Rerun, Bot Transfer, Backgrounds Storage & Universal FTS5 Search | `todo` | `T-10` | `02`, `04`, `05`, `07` | `feat/t11-v11-backend` |
+| `T-12` | Unified Frameless Header, Animated Avatars (Pause & Reduced Motion), Bot Transfer UI & Typing Indicator | `todo` | `T-11` | `02`, `06`, `07` | `feat/t12-header-avatars-typing` |
+| `T-13` | Browser-Style Chat Tabs, Edit/Delete Confirmations, Custom Backgrounds & Universal Search (`Ctrl+K`) | `todo` | `T-12` | `02`, `06`, `07` | `feat/t13-tabs-backgrounds-search` |
 
 ## Next Unblocked Tickets
-- **None — MVP v1.0 (`T-01` through `T-10`) is 100% complete and verified on `main`.**
-- Next: Manual Windows 11 Home end-to-end spot checks (per-user NSIS installer, live WSL2 `verify:container`, AC wake-lock, cross-app `Ctrl+Alt+S`), then `v1.1` (`LAT-001`–`LAT-004`).
+- **`T-11`** (Backend — `feat/t11-v11-backend`), awaiting user plan approval before coding. Unlocks `T-12` -> `T-13`.
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).

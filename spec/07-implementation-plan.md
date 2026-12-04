@@ -138,3 +138,54 @@ Wave 4:          T-09            T-10                              [PARALLEL —
 - **Acceptance Criteria:**
   1. `npm run test:e2e -- tests/e2e/onboarding_and_settings.spec.ts` proves: onboarding flow with mock hardware/runtime, paste ChatGPT export -> preview -> create bot, add/delete secret, enable MCP/GitHub per bot, export & restore `.sanctumbak` with 12-char password.
   2. `npm run package:win` builds per-user NSIS installer cleanly; manual install on Windows 11 Home runs without UAC prompt and launches daemon on login.
+
+---
+
+## 4. v1.1 UX & Messaging Polish Tickets (`T-11` – `T-13`)
+
+```text
+Wave 5:  T-11 (Backend: Tabs, Edit/Delete/Safe Rerun, Bot Transfer, Backgrounds, FTS5 Search)
+           |
+           v
+         T-12 (Frontend: Unified Header, Animated Avatars w/ Pause & Reduced Motion, Bot Migration, Typing Indicator)
+           |
+           v
+         T-13 (Frontend: Browser Chat Tabs, Edit/Delete Confirmations, Custom Backgrounds, Universal Ctrl+K Search)
+```
+
+### `T-11` — Chat Tabs Persistence, Message Edit/Delete/Safe Rerun, Bot Transfer, Backgrounds Storage & Universal FTS5 Search *(Backend)*
+- **Blockers:** `T-10`
+- **Read first:** `spec/02-requirements.md` (`REQ-023`, `REQ-025`–`REQ-028`), `spec/04-data-model.md`, `spec/05-security-privacy.md`
+- **Scope:**
+  - SQLite migration `002_v11_tabs_backgrounds_rerun.ts`: adds `bots.background_json`, `threads.tab_open`, `threads.tab_order`, `threads.is_active_tab`, and `executed_side_effects` table (plus FTS5 cleanup verification on message/thread/bot deletion).
+  - Thread tab lifecycle APIs: `PATCH /v1/threads/:id` (rename, `tabOpen`, `isActiveTab`), `POST /v1/bots/:id/threads/reorder`, `DELETE /v1/threads/:id` (trusted pipe, cascade delete + FTS5 purge).
+  - Bot transfer & delete: `POST /v1/bots/:id/transfer` (trusted pipe, atomically moves threads/messages + memories within 200-note cap + files to target bot before deleting source bot) and `GET /v1/bots/:id/delete-preview` (returns counts of tabs, messages, memories, routines that will be lost).
+  - User message edit, delete & safe rerun: `PATCH /v1/threads/:id/messages/:msgId`, `DELETE /v1/threads/:id/messages/:msgId`, `POST /v1/threads/:id/messages/:msgId/rerun` (trusted pipe). Records executed side-effect tool calls in `executed_side_effects`; on rerun, `SecurityGate` forces explicit user approval before repeating any previously executed external side-effect action (e.g., sent email, external write, buy, delete, publish, shell exec).
+  - Local custom background storage: `GET/PUT /v1/settings/background` (global default), `PUT /v1/bots/:id/background` (per-bot override), `POST /v1/backgrounds/upload` (trusted pipe, validates image MIME/size, saves under `%APPDATA%\SanctumDesktop\backgrounds/<sha256>.<ext>`), `GET /v1/backgrounds/:filename` (path-traversal-safe local image read).
+  - Universal local search: `GET /v1/search?q=...&sender=all|user&botId=...&limit=50` backed by `messages_fts` returning bot, tab, date, and highlighted match snippet; guarantees deleted messages/tabs/bots never appear.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v11_backend.test.ts` proves: tab open/close/reopen/reorder/delete persistence across DB reopen; bot transfer preserves chats/memories; message edit/delete/rerun never auto-repeats a previously executed `send` tool without explicit approval; background upload rejects path traversal/non-images and persists global + per-bot overrides; FTS5 search supports `sender=user` filter and returns 0 results for deleted messages, tabs, or bots; all high-risk mutations return `403 trusted_channel_required` over HTTP and succeed over Named Pipe.
+
+### `T-12` — Unified Frameless Header, Animated Avatars (Pause & Reduced Motion), Remove Default "Sanctum" Bot & Typing Indicator *(Frontend)*
+- **Blockers:** `T-11`
+- **Read first:** `spec/02-requirements.md` (`REQ-022`–`REQ-024`), `spec/06-ui-design.md`, `design-inspirations/avatars/*`
+- **Scope:**
+  - Electron Main (`apps/desktop/main/windows.ts`, `main/index.ts`): switch to `titleBarStyle: 'hidden'` + theme-synced `titleBarOverlay` (no `"Sanctum Desktop"` titlebar text or empty top gap); add drag region to top header bar (`-webkit-app-region: drag`) with `no-drag` on interactive controls.
+  - Copy animated `.webp` avatars into `design-inspirations/avatars/` and keep bundled in `apps/desktop/renderer/assets/avatars/`. Build `AnimatedAvatar` component that plays animated `.webp` when visible, pauses to a `<canvas>` still frame when off-screen (`IntersectionObserver`) or window-hidden (`visibilitychange`), and renders a static still frame when `prefers-reduced-motion: reduce` is enabled.
+  - Remove hardcoded `"Sanctum"` default bot creation in onboarding & special-casing in `BotAvatar`; allow picking any animated avatar when creating **or editing** a bot; if an existing `"Sanctum"` bot is present, surface a calm transfer modal letting the user move its chats and memories to another bot before deleting it.
+  - Immediate typing-style indicator bubble in the chat pane right after sending a prompt (until streaming tokens or reply arrive; static under reduced motion).
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/v11_header_avatars_typing.spec.ts` proves: no `"Sanctum Desktop"` titlebar gap, `"Sanctum"` brand row flush at top; animated avatar picker works on create & edit, pauses off-screen and shows still frame under `prefers-reduced-motion: reduce`; existing `"Sanctum"` bot chats & memories transfer cleanly to another bot; typing indicator appears immediately after sending a prompt and disappears on reply.
+  2. Before/after Light & Dark screenshot comparison passes `06-ui-design.md` checklist.
+
+### `T-13` — Browser-Style Chat Tabs, Edit/Delete Flows, Custom Backgrounds & Universal Search (`Ctrl+K`) *(Frontend)*
+- **Blockers:** `T-12`
+- **Read first:** `spec/02-requirements.md` (`REQ-025`–`REQ-028`), `spec/06-ui-design.md`
+- **Scope:**
+  - Browser-style tab strip inside each bot: new tab (`+`), inline rename, drag/button reorder, close tab (`×`, keeps chat), reopen closed tabs menu, horizontal overflow scrolling/menu, background tab live status dot (`working` / `needs you`), shared bot memory across tabs, persisted across restarts.
+  - Edit & Delete UX with clear loss-summary confirmation dialogs for bots (shows tab/message/memory/routine counts), chat tabs (shows message count), and user's own messages (edit offers **Save** or **Save & rerun from here**, surfacing approval card if rerun attempts to repeat a prior side-effect action).
+  - Custom chat background UI in Settings (global default) and Bot Panel Settings (per-bot override): calm local presets + upload own local image, live preview, dim slider (`0–80%`) keeping text readable in Light & Dark, and Reset.
+  - Universal Search modal (`Ctrl+K`) across all bots & tabs: covers user prompts + bot replies, `"My prompts only"` toggle, displays bot, tab, date, highlighted match, clicking jumps to exact bot/tab/message; deleted content never appears.
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/v11_tabs_backgrounds_search.spec.ts` proves: tab new/rename/reorder/close/reopen/overflow/persistence/background-working badge; bot/tab/message edit & delete with loss confirmation + safe rerun approval; global & per-bot custom background preset/image + dim + reset in Light & Dark; `Ctrl+K` universal search with `"My prompts only"` filter, jump-to-message, and 0 deleted results; 0 outbound non-localhost requests.
+  2. Before/after Light & Dark screenshot comparison passes `06-ui-design.md` checklist.

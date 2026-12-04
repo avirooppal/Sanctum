@@ -15,6 +15,7 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
   audit_head.json               # Latest audit chain HMAC head
   egress_ledger.jsonl           # Append-only redacted outbound domain log
   blobs/<sha256>                # Offloaded large tool outputs (> 16 KiB, max 4 MiB)
+  backgrounds/<sha256>.<ext>    # Locally stored custom chat background images (global or per-bot)
   bots/<botId>/
     files/                      # Persistent /home/bot workspace volume + user attachments
     checkpoints/                # Pre-edit file snapshots for diff/rewind
@@ -39,15 +40,19 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
 | `allow_send_as_user` | `INTEGER NOT NULL DEFAULT 0` | Separate "Send in my name" boolean (0 = ask) |
 | `status` | `TEXT NOT NULL DEFAULT 'idle'` | `idle` \| `working` \| `needs_you` \| `failed` \| `offline` |
 | `computer_enabled` | `INTEGER NOT NULL DEFAULT 1` | Whether bot may spin up WSL2 container |
+| `background_json` | `TEXT` | Optional per-bot custom background JSON (`{ kind, presetId?, imageFilename?, dim }`); NULL inherits global setting |
 | `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
 
-### `threads` *(supports 1:1 bot chats in MVP and multi-bot Rooms in v1.1)*
+### `threads` *(supports multi-tab 1:1 bot chats in v1.1 and multi-bot Rooms)*
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `TEXT PK` | `thr_<nanoid>` |
-| `kind` | `TEXT NOT NULL` | `direct` (MVP) \| `room` (v1.1) |
-| `title` | `TEXT NOT NULL` | Thread or Room name |
-| `primary_bot_id` | `TEXT FK(bots.id)` | Nullable for rooms |
+| `kind` | `TEXT NOT NULL` | `direct` \| `room` |
+| `title` | `TEXT NOT NULL` | Tab / Thread or Room name |
+| `primary_bot_id` | `TEXT FK(bots.id) ON DELETE CASCADE` | Nullable for rooms |
+| `tab_open` | `INTEGER NOT NULL DEFAULT 1` | `1` = open in tab strip; `0` = closed (history kept, reopenable) |
+| `tab_order` | `INTEGER NOT NULL DEFAULT 0` | Persistent horizontal tab order per bot |
+| `is_active_tab` | `INTEGER NOT NULL DEFAULT 0` | `1` = last active tab for this bot across restarts |
 | `max_turns_per_msg` | `INTEGER NOT NULL DEFAULT 8` | Room turn ceiling (`LAT-001`) |
 | `max_ping_pong` | `INTEGER NOT NULL DEFAULT 2` | Consecutive pair handoff cap |
 | `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
@@ -126,9 +131,10 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
 - **`activity_events`:** `id`, `bot_id FK`, `run_id FK`, `kind` (`tool_call` | `approval` | `egress` | `takeover` | `routine` | `global_stop` | `error`), `summary` (plain English), `detail_json` (redacted), `created_at`. Indexed on `(bot_id, created_at DESC)`.
 - **`usage_daily`:** `(bot_id, date_utc, model_id)` PK, `runs_count`, `tool_calls_count`, `prompt_tokens`, `completion_tokens`, `container_seconds`.
 
-### `bot_skills` & `settings`
+### `bot_skills`, `settings` & `executed_side_effects`
 - **`bot_skills`:** `(bot_id, skill_id, enabled, config_json)` — attaches reusable skills (RAG, OCR, STT, Plan mode, custom `.sanctum/skills`) per bot.
-- **`settings`:** `key TEXT PK`, `value_json TEXT NOT NULL`, `updated_at`.
+- **`settings`:** `key TEXT PK`, `value_json TEXT NOT NULL`, `updated_at` (stores `offline_mode`, `chat_background_global`, etc.).
+- **`executed_side_effects`:** `id TEXT PK`, `thread_id TEXT NOT NULL FK(threads.id) ON DELETE CASCADE`, `run_id TEXT NOT NULL`, `message_seq INTEGER NOT NULL`, `tool_name TEXT NOT NULL`, `risk_class TEXT NOT NULL`, `args_sha256 TEXT NOT NULL`, `created_at TEXT NOT NULL` — records previously executed external side-effect calls so editing/rerunning a message never repeats an already-taken action without explicit user approval.
 
 ---
 
