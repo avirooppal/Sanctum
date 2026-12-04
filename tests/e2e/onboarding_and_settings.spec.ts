@@ -185,14 +185,16 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     await expect(page.getByTestId('onboarding-step-3')).toBeVisible();
     await page.getByTestId('onboarding-skip-migration-btn').click();
 
-    // Step 4: Create first bot
+    // Step 4: Create first bot (default is Nova, never Sanctum; includes animated avatar picker)
     await expect(page.getByTestId('onboarding-step-4')).toBeVisible();
-    await page.getByTestId('onboarding-bot-name').fill('Sanctum');
+    await expect(page.getByTestId('onboarding-bot-name')).toHaveValue('Nova');
+    await expect(page.getByTestId('onboarding-avatar-picker')).toBeVisible();
+    await page.getByTestId('onboarding-avatar-golden-retriever').click();
     await page.getByTestId('onboarding-bot-job').fill('Local desktop assistant');
     await page.getByTestId('onboarding-finish-btn').click();
 
     await expect(page.getByTestId('onboarding-wizard')).toBeHidden();
-    await expect(page.locator('[data-bot-name="Sanctum"]')).toBeVisible();
+    await expect(page.locator('[data-bot-name="Nova"]')).toBeVisible();
   });
 
   test('2. Settings -> Move In imports ChatGPT export with ask_first and memories', async () => {
@@ -283,12 +285,12 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
 
     await expect(page.getByTestId('integrations-list')).toContainText('Local Notes MCP');
 
-    // Enable both for Sanctum bot
-    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Sanctum');
+    // Enable both for Nova bot
+    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Nova');
     await ghToggle.click();
     await expect(ghToggle).toHaveAttribute('aria-pressed', 'true');
 
-    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Sanctum');
+    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Nova');
     await mcpToggle.click();
     await expect(mcpToggle).toHaveAttribute('aria-pressed', 'true');
   });

@@ -2,7 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, Cpu, FolderInput, HardDrive, Sparkles, X } from 'lucide-react';
 import type { Bot, ModelInfo, ProviderId } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
-import type { CreateBotInput, HardwareInfoPayload } from '../types.js';
+import {
+  BOT_AVATARS,
+  encodeBotAvatar,
+  type BotAvatarId,
+  type CreateBotInput,
+  type HardwareInfoPayload,
+} from '../types.js';
+import { AnimatedAvatar, BOT_AVATAR_SRC } from './BotAvatar.js';
 
 interface OnboardingWizardProps {
   readonly allowDismiss: boolean;
@@ -33,8 +40,9 @@ export function OnboardingWizard({
   const [migrateError, setMigrateError] = useState<string | null>(null);
 
   // Step 4: first bot
-  const [botName, setBotName] = useState('Sanctum');
+  const [botName, setBotName] = useState('Nova');
   const [botJob, setBotJob] = useState('Personal desktop assistant');
+  const [avatarId, setAvatarId] = useState<BotAvatarId>('cat-playing');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -130,7 +138,7 @@ export function OnboardingWizard({
         name: trimmedName,
         job: botJob.trim() || 'Personal desktop assistant',
         instructions: `You are ${trimmedName}. Your role: ${botJob.trim() || 'Personal desktop assistant'}. Be concise, helpful, and ask before external actions.`,
-        avatar: 'cobalt',
+        avatar: encodeBotAvatar('cobalt', avatarId),
         providerId: selectedProviderId,
         modelId: selectedModelId.trim() || 'qwen3:4b',
         autonomyLevel: 'auto_read_only',
@@ -441,6 +449,39 @@ export function OnboardingWizard({
                 value={botJob}
                 onChange={(e) => setBotJob(e.target.value)}
               />
+            </div>
+
+            <div className="form-field">
+              <span className="form-label">Avatar</span>
+              <div
+                className="avatar-picker"
+                role="radiogroup"
+                aria-label="Bot avatar"
+                data-testid="onboarding-avatar-picker"
+              >
+                {BOT_AVATARS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={avatarId === item.id}
+                    aria-label={item.label}
+                    title={item.label}
+                    data-testid={`onboarding-avatar-${item.id}`}
+                    className={`avatar-choice ${avatarId === item.id ? 'active' : ''}`}
+                    onClick={() => setAvatarId(item.id)}
+                  >
+                    <AnimatedAvatar
+                      src={BOT_AVATAR_SRC[item.id]}
+                      alt={item.label}
+                      size={40}
+                      borderRadius={9}
+                      className="bot-avatar bot-avatar-picker-item"
+                      avatarId={item.id}
+                    />
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="settings-notice">

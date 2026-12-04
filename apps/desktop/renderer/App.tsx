@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, PanelLeft, Plus, Square, WifiOff } from 'lucide-react';
-import type { Approval, Bot, Message, ProtocolEvent, ProviderId } from '@sanctum/contracts';
+import { ArrowRightLeft, ArrowUp, PanelLeft, Plus, Square, WifiOff, X } from 'lucide-react';
+import type {
+  Approval,
+  Bot,
+  BotDeletePreview,
+  Message,
+  ProtocolEvent,
+  ProviderId,
+} from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
@@ -9,6 +16,7 @@ import { MarkdownMessage } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
 import { SettingsModal } from './components/SettingsModal.js';
+import { TransferBotModal } from './components/TransferBotModal.js';
 import {
   getBotAccent,
   type CreateBotInput,
@@ -46,6 +54,11 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingBot, setEditingBot] = useState<Bot | null>(null);
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferBannerDismissed, setTransferBannerDismissed] = useState(false);
+  const [legacyPreview, setLegacyPreview] = useState<BotDeletePreview | null>(null);
+  const [legacyPreviewLoading, setLegacyPreviewLoading] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('apps');
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -53,6 +66,7 @@ export function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendingThreadId, setSendingThreadId] = useState<string | null>(null);
 
   const subscribedThreadRef = useRef<string | null>(null);
   const botsRef = useRef<Bot[]>(bots);
@@ -79,6 +93,29 @@ export function App() {
   const activeStepProgress = activeThreadId ? (stepProgressByThread[activeThreadId] ?? '') : '';
   const activeRunId = activeThreadId ? (activeRunByThread[activeThreadId] ?? null) : null;
 
+  const hasPendingApproval = useMemo(
+    () => activeApprovals.some((a) => a.status === 'pending'),
+    [activeApprovals],
+  );
+  const lastActiveMessage = activeMessages[activeMessages.length - 1];
+  const waitingForReply =
+    (sending && sendingThreadId === activeThreadId) ||
+    (Boolean(activeRunId) && lastActiveMessage?.senderType !== 'bot');
+  const showTypingIndicator =
+    Boolean(activeThreadId) &&
+    waitingForReply &&
+    !activeStreamingText &&
+    !hasPendingApproval;
+
+  const legacySanctumBot = useMemo(
+    () => bots.find((b) => b.name.trim().toLowerCase() === 'sanctum') ?? null,
+    [bots],
+  );
+  const transferTargetBots = useMemo(
+    () => (legacySanctumBot ? bots.filter((b) => b.id !== legacySanctumBot.id) : []),
+    [bots, legacySanctumBot],
+  );
+
   const hasActiveRuns = useMemo(
     () =>
       bots.some((b) => b.status === 'working') ||
@@ -89,7 +126,7 @@ export function App() {
   const defaultProviderId: ProviderId = bots[0]?.providerId ?? 'mock';
   const defaultModelId = bots[0]?.modelId ?? 'qwen3:4b';
 
-  // Sync theme and selected bot accent onto <html>
+  // Sync theme and selected bot accent onto <html> and native window titlebar overlay
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
@@ -97,7 +134,35 @@ export function App() {
     } catch {
       // ignore
     }
+    void window.sanctum?.setWindowTheme?.(theme);
   }, [theme]);
+
+  // Load delete-preview counts when a legacy "Sanctum" bot is present
+  useEffect(() => {
+    if (!legacySanctumBot || !window.sanctum || (transferBannerDismissed && !transferModalOpen)) {
+      return;
+    }
+    let cancelled = false;
+    setLegacyPreviewLoading(true);
+    void window.sanctum
+      .getBotDeletePreview(legacySanctumBot.id)
+      .then((res) => {
+        if (!cancelled && res.ok && res.data.preview) {
+          setLegacyPreview(res.data.preview);
+        }
+      })
+      .catch(() => {
+        // ignore transient errors
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLegacyPreviewLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [legacySanctumBot, transferBannerDismissed, transferModalOpen]);
 
   useEffect(() => {
     const accent = selectedBot ? getBotAccent(selectedBot) : 'cobalt';
@@ -403,10 +468,10 @@ export function App() {
     };
   }, []);
 
-  // Auto-scroll to latest message
+  // Auto-scroll to latest message or typing indicator
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [activeMessages.length, activeStreamingText, activeApprovals.length]);
+  }, [activeMessages.length, activeStreamingText, activeApprovals.length, showTypingIndicator]);
 
   const handleGlobalStop = useCallback(async () => {
     if (!window.sanctum) return;
@@ -440,6 +505,10 @@ export function App() {
       if (e.key === 'Escape') {
         if (settingsOpen) {
           setSettingsOpen(false);
+        } else if (transferModalOpen) {
+          setTransferModalOpen(false);
+        } else if (editingBot) {
+          setEditingBot(null);
         } else if (createModalOpen) {
           setCreateModalOpen(false);
         } else if (onboardingOpen && bots.length > 0) {
@@ -454,7 +523,17 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settingsOpen, createModalOpen, onboardingOpen, bots.length, searchOpen, panelOpen, handleGlobalStop]);
+  }, [
+    settingsOpen,
+    transferModalOpen,
+    editingBot,
+    createModalOpen,
+    onboardingOpen,
+    bots.length,
+    searchOpen,
+    panelOpen,
+    handleGlobalStop,
+  ]);
 
   const handleCreateBot = async (input: CreateBotInput) => {
     if (!window.sanctum) return;
@@ -464,14 +543,97 @@ export function App() {
     }
     const created = res.data.bot;
     setBots((prev) => [...prev, created]);
-    setSelectedBotId(created.id);
+    if (!transferModalOpen) {
+      setSelectedBotId(created.id);
+    }
     setSystemBanner(null);
+  };
+
+  const handleUpdateBot = async (botId: string, patch: Partial<CreateBotInput>) => {
+    if (!window.sanctum) return;
+    const res = await window.sanctum.updateBot(botId, patch);
+    if (!res.ok || !res.data.bot) {
+      throw new Error(res.data.message || 'Could not update bot.');
+    }
+    const updated = res.data.bot;
+    setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  };
+
+  const handleTransferSanctumBot = async (targetBotId: string) => {
+    if (!window.sanctum || !legacySanctumBot) return;
+    const sourceId = legacySanctumBot.id;
+    const beforeThreadsRes = await window.sanctum.listThreads(targetBotId);
+    const beforeIds = new Set(
+      (beforeThreadsRes.ok ? (beforeThreadsRes.data.threads ?? []) : []).map((t) => t.id),
+    );
+
+    const res = await window.sanctum.transferBotData(sourceId, targetBotId);
+    if (!res.ok) {
+      throw new Error(res.data.message || 'Could not transfer bot data.');
+    }
+    const movedThreads = res.data.movedThreads ?? 0;
+    const movedMemories = res.data.movedMemories ?? 0;
+    const targetBot = bots.find((b) => b.id === targetBotId);
+
+    const afterThreadsRes = await window.sanctum.listThreads(targetBotId);
+    const afterThreads = afterThreadsRes.ok ? (afterThreadsRes.data.threads ?? []) : [];
+    const newlyMovedThread = afterThreads.find((t) => !beforeIds.has(t.id)) ?? afterThreads[0];
+
+    const sourceThreadId = threadIdByBotRef.current[sourceId];
+    if (sourceThreadId && subscribedThreadRef.current === sourceThreadId) {
+      void window.sanctum.unsubscribeThread(sourceThreadId);
+      subscribedThreadRef.current = null;
+    }
+
+    const nextThreadByBot = { ...threadIdByBotRef.current };
+    delete nextThreadByBot[sourceId];
+    if (newlyMovedThread) {
+      nextThreadByBot[targetBotId] = newlyMovedThread.id;
+    } else {
+      delete nextThreadByBot[targetBotId];
+    }
+    threadIdByBotRef.current = nextThreadByBot;
+    setThreadIdByBot(nextThreadByBot);
+
+    if (newlyMovedThread) {
+      const msgsRes = await window.sanctum.listMessages(newlyMovedThread.id, 0);
+      if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+        setMessagesByThread((prev) => ({
+          ...prev,
+          [newlyMovedThread.id]: msgsRes.data.messages!,
+        }));
+      }
+    }
+
+    setBots((prev) => prev.filter((b) => b.id !== sourceId));
+    setSelectedBotId(targetBotId);
+    setLegacyPreview(null);
+    setSystemBanner(
+      `Moved ${movedThreads} chat(s) and ${movedMemories} memory note(s) to ${targetBot?.name ?? 'destination bot'}.`,
+    );
+  };
+
+  const handleDeleteEmptySanctumBot = async () => {
+    if (!window.sanctum || !legacySanctumBot) return;
+    const sourceId = legacySanctumBot.id;
+    const res = await window.sanctum.deleteBot(sourceId);
+    if (!res.ok) {
+      throw new Error('Could not remove bot.');
+    }
+    const remaining = bots.filter((b) => b.id !== sourceId);
+    setBots(remaining);
+    if (selectedBotId === sourceId) {
+      setSelectedBotId(remaining[0]?.id ?? null);
+    }
+    setLegacyPreview(null);
+    setSystemBanner('Removed empty "Sanctum" bot.');
   };
 
   const handleSendMessage = async () => {
     const text = draft.trim();
     if (!text || !activeThreadId || !window.sanctum || sending) return;
     setSending(true);
+    setSendingThreadId(activeThreadId);
     setErrorBanner(null);
     setSystemBanner(null);
     setDraft('');
@@ -499,6 +661,7 @@ export function App() {
       setDraft(text);
     } finally {
       setSending(false);
+      setSendingThreadId(null);
     }
   };
 
@@ -566,6 +729,7 @@ export function App() {
           setErrorBanner(null);
         }}
         onOpenCreateBot={() => setCreateModalOpen(true)}
+        onEditBot={(bot) => setEditingBot(bot)}
         onOpenSettings={(tab) => {
           setSettingsTab(tab);
           setSettingsOpen(true);
@@ -575,6 +739,7 @@ export function App() {
       />
 
       <main className="chat-pane" aria-label="Conversation">
+        {!selectedBot && <div className="window-drag-strip" aria-hidden="true" />}
         {selectedBot && (
           <div className="chat-header-bar">
             {sidebarCollapsed && (
@@ -657,7 +822,45 @@ export function App() {
           <>
             <div className="chat-scroll" data-testid="chat-stream">
               <div className="chat-col">
-                {activeMessages.length === 0 && activeApprovals.length === 0 && !activeStreamingText && (
+                {legacySanctumBot && !transferBannerDismissed && (
+                  <div className="legacy-transfer-banner" data-testid="legacy-sanctum-banner">
+                    <div className="legacy-transfer-copy">
+                      <div className="legacy-transfer-title">
+                        Transfer &ldquo;{legacySanctumBot.name}&rdquo; bot chats &amp; memory
+                      </div>
+                      <div className="legacy-transfer-sub">
+                        {legacyPreview
+                          ? `${legacyPreview.threadCount} chat(s), ${legacyPreview.messageCount} message(s), ${legacyPreview.memoryCount} memory note(s) can be moved to another bot.`
+                          : 'Move existing chats and memories to another bot before removing the legacy "Sanctum" bot.'}
+                      </div>
+                    </div>
+                    <div className="legacy-transfer-actions">
+                      <button
+                        type="button"
+                        className="btn btn-neutral btn-sm"
+                        data-testid="open-sanctum-transfer-btn"
+                        onClick={() => setTransferModalOpen(true)}
+                      >
+                        <ArrowRightLeft size={13} strokeWidth={1.8} />
+                        <span>Transfer...</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-mini"
+                        data-testid="dismiss-sanctum-banner-btn"
+                        aria-label="Dismiss transfer notice"
+                        onClick={() => setTransferBannerDismissed(true)}
+                      >
+                        <X size={14} strokeWidth={1.7} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {activeMessages.length === 0 &&
+                  activeApprovals.length === 0 &&
+                  !activeStreamingText &&
+                  !showTypingIndicator && (
                   <div className="empty-state" style={{ paddingTop: 80 }}>
                     <BotAvatar bot={selectedBot} theme={theme} size={48} />
                     <div className="empty-state-title">{selectedBot.name}</div>
@@ -707,6 +910,21 @@ export function App() {
                       <MarkdownMessage content={activeStreamingText} />
                     </div>
                   )}
+
+                {showTypingIndicator && (
+                  <div
+                    className="msg-bot typing-bubble"
+                    data-testid="typing-indicator"
+                    role="status"
+                    aria-label={`${selectedBot.name} is typing`}
+                  >
+                    <span className="typing-dots" aria-hidden="true">
+                      <span className="typing-dot" />
+                      <span className="typing-dot" />
+                      <span className="typing-dot" />
+                    </span>
+                  </div>
+                )}
 
                 {activeApprovals.map((approval) => (
                   <ApprovalCard
@@ -788,18 +1006,37 @@ export function App() {
         theme={theme}
         open={panelOpen}
         onClose={() => setPanelOpen(false)}
+        onEditBot={(bot) => setEditingBot(bot)}
         onBotUpdated={(updated) => {
           setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
         }}
       />
 
-      {createModalOpen && (
+      {transferModalOpen && legacySanctumBot && (
+        <TransferBotModal
+          sourceBot={legacySanctumBot}
+          targetBots={transferTargetBots}
+          preview={legacyPreview}
+          loadingPreview={legacyPreviewLoading}
+          onClose={() => setTransferModalOpen(false)}
+          onCreateTargetBot={() => setCreateModalOpen(true)}
+          onTransfer={handleTransferSanctumBot}
+          onDeleteEmpty={handleDeleteEmptySanctumBot}
+        />
+      )}
+
+      {(createModalOpen || editingBot) && (
         <CreateBotModal
           theme={theme}
           defaultProviderId={defaultProviderId}
           defaultModelId={defaultModelId}
-          onClose={() => setCreateModalOpen(false)}
+          initialBot={editingBot}
+          onClose={() => {
+            setCreateModalOpen(false);
+            setEditingBot(null);
+          }}
           onCreate={handleCreateBot}
+          onUpdate={handleUpdateBot}
         />
       )}
 

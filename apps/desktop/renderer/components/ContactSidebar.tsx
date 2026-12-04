@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Moon, Plus, Plug, Search, Settings, Square, Sun } from 'lucide-react';
+import { Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun } from 'lucide-react';
 import type { Bot } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
@@ -17,6 +17,7 @@ interface ContactSidebarProps {
   readonly onSearchChange: (value: string) => void;
   readonly onSelectBot: (botId: string) => void;
   readonly onOpenCreateBot: () => void;
+  readonly onEditBot: (bot: Bot) => void;
   readonly onOpenSettings: (tab: SettingsTabId) => void;
   readonly onToggleTheme: () => void;
   readonly onGlobalStop: () => void;
@@ -50,6 +51,7 @@ export function ContactSidebar({
   onSearchChange,
   onSelectBot,
   onOpenCreateBot,
+  onEditBot,
   onOpenSettings,
   onToggleTheme,
   onGlobalStop,
@@ -67,8 +69,8 @@ export function ContactSidebar({
 
   return (
     <aside className="sidebar" aria-label="Bot contacts">
-      <div className="sidebar-top">
-        <div className="sidebar-brand">
+      <div className="sidebar-top" data-testid="sidebar-top">
+        <div className="sidebar-brand" data-testid="sidebar-brand">
           <img src={logoUrl} alt="Sanctum" className="sidebar-brand-logo" />
           <span className="sidebar-brand-title">Sanctum</span>
         </div>
@@ -132,36 +134,47 @@ export function ContactSidebar({
                     ? 'offline'
                     : '';
             return (
-              <button
-                key={bot.id}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                data-testid={`contact-row-${bot.id}`}
-                data-bot-name={bot.name}
-                data-bot-status={bot.status}
-                className={`contact-row ${isSelected ? 'active' : ''} ${statusClass}`.trim()}
-                onClick={() => onSelectBot(bot.id)}
-              >
-                <BotAvatar bot={bot} theme={theme} size={32} />
-                <div className="contact-meta">
-                  <div className="contact-name">{bot.name}</div>
-                  <div className="contact-preview">
-                    {getPreviewLine(bot, botPreviews[bot.id])}
+              <div key={bot.id} className="contact-row-wrap">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  data-testid={`contact-row-${bot.id}`}
+                  data-bot-name={bot.name}
+                  data-bot-status={bot.status}
+                  className={`contact-row ${isSelected ? 'active' : ''} ${statusClass}`.trim()}
+                  onClick={() => onSelectBot(bot.id)}
+                >
+                  <BotAvatar bot={bot} theme={theme} size={32} />
+                  <div className="contact-meta">
+                    <div className="contact-name">{bot.name}</div>
+                    <div className="contact-preview">
+                      {getPreviewLine(bot, botPreviews[bot.id])}
+                    </div>
                   </div>
-                </div>
-                {bot.status === 'needs_you' && (
-                  <span className="status-dot amber" title="Waiting for you" />
-                )}
-                {bot.status === 'working' && (
-                  <span className="status-dot working" title="Working" />
-                )}
-                {bot.status === 'failed' && (
-                  <span className="status-badge-fail" title="Failed">
-                    !
-                  </span>
-                )}
-              </button>
+                  {bot.status === 'needs_you' && (
+                    <span className="status-dot amber" title="Waiting for you" />
+                  )}
+                  {bot.status === 'working' && (
+                    <span className="status-dot working" title="Working" />
+                  )}
+                  {bot.status === 'failed' && (
+                    <span className="status-badge-fail" title="Failed">
+                      !
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="icon-mini contact-edit-btn"
+                  data-testid={`edit-bot-btn-${bot.id}`}
+                  aria-label={`Edit ${bot.name}`}
+                  title={`Edit ${bot.name}`}
+                  onClick={() => onEditBot(bot)}
+                >
+                  <Pencil size={13} strokeWidth={1.7} />
+                </button>
+              </div>
             );
           })
         )}
