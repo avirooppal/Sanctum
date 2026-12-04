@@ -22,6 +22,7 @@ const EXPECTED_TABLES = [
   'usage_daily',
   'bot_skills',
   'settings',
+  'executed_side_effects',
   'schema_migrations',
   'messages_fts',
   'bot_memories_fts',
@@ -55,14 +56,16 @@ describe('SQLite storage & migrations', () => {
       expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
 
       const applied = listAppliedMigrations(db);
-      expect(applied).toHaveLength(1);
+      expect(applied).toHaveLength(2);
       expect(applied[0]?.id).toBe('001');
       expect(applied[0]?.name).toBe('initial_schema');
+      expect(applied[1]?.id).toBe('002');
+      expect(applied[1]?.name).toBe('v11_tabs_backgrounds_rerun');
 
       // Re-running migrations must be a no-op
       const secondRun = runMigrations(db);
       expect(secondRun).toEqual([]);
-      expect(listAppliedMigrations(db)).toHaveLength(1);
+      expect(listAppliedMigrations(db)).toHaveLength(2);
 
       // Verify all 17 core tables + schema_migrations + 2 FTS5 virtual tables exist
       const rows = db

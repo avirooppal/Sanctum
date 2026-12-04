@@ -23,6 +23,7 @@ export interface SecurityEvaluationContext {
   readonly riskClass: ToolRiskClass;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
+  readonly priorSideEffectExecuted?: boolean;
 }
 
 export type PermissionDecision =
@@ -103,6 +104,16 @@ function toRiskCategory(riskClass: ToolRiskClass): RiskCategory {
   }
 }
 
+export const EXTERNAL_SIDE_EFFECT_RISK_CLASSES = new Set<ToolRiskClass>([
+  'send',
+  'app_write',
+  'buy',
+  'delete',
+  'publish',
+  'container_exec',
+  'routine_create',
+]);
+
 const ALWAYS_ASK_CLASSES = new Set<ToolRiskClass>([
   'question',
   'signin',
@@ -141,6 +152,16 @@ export class SecurityGate {
   public evaluateCall(ctx: SecurityEvaluationContext): PermissionDecision {
     const argsSha256 = canonicalArgsSha256(ctx.args);
     const riskCategory = toRiskCategory(ctx.riskClass);
+
+    // 0. Safe Rerun Guard: never auto-repeat an already-executed external side-effect action
+    if (ctx.priorSideEffectExecuted && EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(ctx.riskClass)) {
+      return {
+        decision: 'ask',
+        riskCategory,
+        reason: `This action was already taken earlier in this chat ("${ctx.toolName}") — approve to run again?`,
+        argsSha256,
+      };
+    }
 
     // 1. Hard Always-Ask Floor (cannot be bypassed by any autonomy level)
     if (ALWAYS_ASK_CLASSES.has(ctx.riskClass)) {

@@ -7,6 +7,7 @@ export {
   type AppliedMigration,
 } from './database.js';
 export { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
+export { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 export {
   StorageRepositories,
   StorageError,
@@ -15,7 +16,9 @@ export {
   estimateTokens,
   type CreateBotInput,
   type UpdateBotInput,
+  type TransferBotResult,
   type CreateThreadInput,
+  type UpdateThreadInput,
   type AppendMessageInput,
   type CreateRunInput,
   type CreateApprovalInput,
@@ -27,7 +30,16 @@ export {
   type UpdateIntegrationInput,
   type UpsertBotIntegrationInput,
   type UpsertBotSkillInput,
+  type RecordSideEffectInput,
+  type SearchMessagesOptions,
 } from './repositories.js';
+export {
+  MAX_BACKGROUND_IMAGE_BYTES,
+  saveBackgroundImage,
+  readBackgroundImage,
+  type SavedBackgroundImage,
+  type ReadBackgroundImageResult,
+} from './backgrounds.js';
 export {
   migrateSanctumData,
   type MigrateSanctumOptions,

@@ -1,7 +1,11 @@
 import Database from 'better-sqlite3';
 import { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
+import { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 
-export const CORE_MIGRATIONS: readonly Migration[] = [INITIAL_SCHEMA_MIGRATION];
+export const CORE_MIGRATIONS: readonly Migration[] = [
+  INITIAL_SCHEMA_MIGRATION,
+  V11_TABS_BACKGROUNDS_RERUN_MIGRATION,
+];
 
 export interface OpenDatabaseOptions {
   readonly filename: string;

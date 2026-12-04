@@ -256,11 +256,11 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
         bots: [
           'id', 'name', 'job', 'instructions', 'avatar', 'provider_id', 'model_id',
           'autonomy_level', 'allow_send_as_user', 'status', 'computer_enabled',
-          'created_at', 'updated_at',
+          'created_at', 'updated_at', 'background_json',
         ],
         threads: [
           'id', 'kind', 'title', 'primary_bot_id', 'max_turns_per_msg',
-          'max_ping_pong', 'created_at', 'updated_at',
+          'max_ping_pong', 'created_at', 'updated_at', 'tab_open', 'tab_order', 'is_active_tab',
         ],
         thread_participants: ['thread_id', 'bot_id'],
         messages: [
@@ -307,6 +307,10 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
         ],
         bot_skills: ['bot_id', 'skill_id', 'enabled', 'config_json'],
         settings: ['key', 'value_json', 'updated_at'],
+        executed_side_effects: [
+          'id', 'thread_id', 'run_id', 'message_seq', 'tool_name',
+          'risk_class', 'args_sha256', 'created_at',
+        ],
       };
 
       for (const [table, cols] of Object.entries(expectedColumns)) {
@@ -561,7 +565,7 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
       expect(db2.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(db2.pragma('foreign_keys', { simple: true })).toBe(1);
       expect(runMigrations(db2)).toEqual([]);
-      expect(listAppliedMigrations(db2)).toHaveLength(1);
+      expect(listAppliedMigrations(db2)).toHaveLength(2);
 
       expect(db2.prepare('SELECT id FROM bots WHERE id = ?').get('bot_1')).toEqual({ id: 'bot_1' });
       expect(

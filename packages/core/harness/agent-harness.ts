@@ -5,8 +5,10 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotDeletePreview,
   BotMemory,
   ChatMessage,
+  ExecutedSideEffect,
   IContainerRuntime,
   IModelProvider,
   Message,
@@ -14,6 +16,7 @@ import type {
   ProtocolEvent,
   ProviderId,
   Run,
+  SearchResult,
   Thread,
   ToolDefinition,
   TriggerKind,
@@ -25,11 +28,15 @@ import {
   type CreateBotInput,
   type CreateMemoryInput,
   type CreateThreadInput,
+  type SearchMessagesOptions,
+  type TransferBotResult,
   type UpdateBotInput,
   type UpdateMemoryInput,
+  type UpdateThreadInput,
 } from '../storage/index.js';
 import {
   type AuditLog,
+  EXTERNAL_SIDE_EFFECT_RISK_CLASSES,
   type SecretScrubber,
   SecurityGate,
   canonicalArgsSha256,
@@ -65,6 +72,13 @@ export interface HarnessTool {
 export interface RunHandle {
   readonly run: Run;
   readonly done: Promise<Run>;
+}
+
+export interface RerunResult {
+  readonly message: Message;
+  readonly runHandle: RunHandle;
+  readonly deletedMessages: number;
+  readonly priorSideEffectsCount: number;
 }
 
 export interface AgentHarnessOptions {
@@ -263,7 +277,34 @@ export class AgentHarness {
     return updated;
   }
 
-  public deleteBot(botId: string): boolean {
+  public getBotDeletePreview(botId: string): BotDeletePreview | null {
+    return this.repos.bots.getDeletePreview(botId);
+  }
+
+  public async transferBotData(
+    sourceBotId: string,
+    targetBotId: string,
+    dataDir?: string,
+  ): Promise<TransferBotResult> {
+    await this.stopActiveRunsForBot(sourceBotId);
+    const result = this.repos.bots.transferData(sourceBotId, targetBotId, dataDir);
+    this.auditLog.append(
+      'bot_transferred',
+      {
+        sourceBotId,
+        targetBotId,
+        movedThreads: result.movedThreads,
+        movedMemories: result.movedMemories,
+        droppedMemories: result.droppedMemories,
+        copiedFiles: result.copiedFiles,
+      },
+      { botId: targetBotId },
+    );
+    return result;
+  }
+
+  public async deleteBot(botId: string): Promise<boolean> {
+    await this.stopActiveRunsForBot(botId);
     const deleted = this.repos.bots.delete(botId);
     if (deleted) {
       this.auditLog.append('bot_deleted', {}, { botId });
@@ -285,8 +326,150 @@ export class AgentHarness {
     return botId ? this.repos.threads.listByBot(botId) : this.repos.threads.listAll();
   }
 
+  public updateThread(threadId: string, patch: UpdateThreadInput): Thread | null {
+    return this.repos.threads.update(threadId, patch);
+  }
+
+  public reorderThreads(botId: string, orderedThreadIds: readonly string[]): Thread[] {
+    return this.repos.threads.reorderForBot(botId, orderedThreadIds);
+  }
+
+  public async deleteThread(threadId: string): Promise<boolean> {
+    await this.stopActiveRunsForThread(threadId);
+    const deleted = this.repos.threads.delete(threadId);
+    if (deleted) {
+      this.auditLog.append('thread_deleted', { threadId });
+    }
+    return deleted;
+  }
+
   public listMessages(threadId: string, afterSeq = 0): Message[] {
     return this.repos.messages.listByThread(threadId, afterSeq);
+  }
+
+  public async editUserMessage(
+    threadId: string,
+    messageId: string,
+    newContentMd: string,
+  ): Promise<Message> {
+    const thread = this.repos.threads.getById(threadId);
+    if (!thread) {
+      throw new StorageError('not_found', `Thread ${threadId} not found.`);
+    }
+    const existing = this.repos.messages.getById(messageId);
+    if (!existing || existing.threadId !== threadId) {
+      throw new StorageError('not_found', `Message ${messageId} not found in thread ${threadId}.`);
+    }
+    if (existing.senderType !== 'user') {
+      throw new StorageError('forbidden', 'Only user messages can be edited.');
+    }
+    if (!newContentMd.trim()) {
+      throw new StorageError('validation_error', 'Message content cannot be empty.');
+    }
+
+    await this.stopActiveRunsForThread(threadId);
+    const updated = this.repos.messages.updateContent(messageId, this.scrubText(newContentMd));
+    this.auditLog.append(
+      'message_edited',
+      { threadId, messageId },
+      { botId: thread.primaryBotId ?? undefined },
+    );
+    return updated;
+  }
+
+  public async deleteUserMessage(threadId: string, messageId: string): Promise<boolean> {
+    const thread = this.repos.threads.getById(threadId);
+    if (!thread) {
+      throw new StorageError('not_found', `Thread ${threadId} not found.`);
+    }
+    const existing = this.repos.messages.getById(messageId);
+    if (!existing || existing.threadId !== threadId) {
+      throw new StorageError('not_found', `Message ${messageId} not found in thread ${threadId}.`);
+    }
+    if (existing.senderType !== 'user') {
+      throw new StorageError('forbidden', 'Only user messages can be deleted.');
+    }
+
+    await this.stopActiveRunsForThread(threadId);
+    const deleted = this.repos.messages.delete(messageId);
+    if (deleted) {
+      this.auditLog.append(
+        'message_deleted',
+        { threadId, messageId },
+        { botId: thread.primaryBotId ?? undefined },
+      );
+    }
+    return deleted;
+  }
+
+  public async rerunFromUserMessage(
+    threadId: string,
+    messageId: string,
+    newContentMd?: string,
+  ): Promise<RerunResult> {
+    const thread = this.repos.threads.getById(threadId);
+    if (!thread) {
+      throw new StorageError('not_found', `Thread ${threadId} not found.`);
+    }
+    const targetMsg = this.repos.messages.getById(messageId);
+    if (!targetMsg || targetMsg.threadId !== threadId) {
+      throw new StorageError('not_found', `Message ${messageId} not found in thread ${threadId}.`);
+    }
+    if (targetMsg.senderType !== 'user') {
+      throw new StorageError('forbidden', 'Only user messages can be rerun.');
+    }
+    if (newContentMd !== undefined && !newContentMd.trim()) {
+      throw new StorageError('validation_error', 'Message content cannot be empty.');
+    }
+
+    const botId = thread.primaryBotId;
+    if (!botId) {
+      throw new StorageError('validation_error', `Thread ${threadId} has no primary bot.`);
+    }
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) {
+      throw new StorageError('not_found', `Bot ${botId} not found.`);
+    }
+
+    await this.stopActiveRunsForThread(threadId);
+
+    const updatedMsg =
+      newContentMd !== undefined
+        ? this.repos.messages.updateContent(messageId, this.scrubText(newContentMd))
+        : targetMsg;
+
+    const priorSideEffects = this.repos.executedSideEffects.listByThreadFromSeq(
+      threadId,
+      targetMsg.seq,
+    );
+    const deletedMessages = this.repos.messages.deleteAfterSeq(threadId, targetMsg.seq);
+
+    const runHandle = await this.startRun(botId, threadId, updatedMsg.contentMd, 'chat', {
+      triggerMessageSeq: updatedMsg.seq,
+      priorSideEffects,
+    });
+
+    this.auditLog.append(
+      'message_rerun',
+      {
+        threadId,
+        messageId,
+        deletedMessages,
+        priorSideEffectsCount: priorSideEffects.length,
+      },
+      { botId, runId: runHandle.run.id },
+    );
+
+    return {
+      message: updatedMsg,
+      runHandle,
+      deletedMessages,
+      priorSideEffectsCount: priorSideEffects.length,
+    };
+  }
+
+  public searchMessages(options: SearchMessagesOptions): SearchResult[] {
+    return this.repos.search.messages(options);
   }
 
   // --- Memories (REQ-012) ---
@@ -416,7 +599,10 @@ export class AgentHarness {
       threadId,
       safeContentMd,
       options?.triggerKind ?? 'chat',
-      { initialTainted: options?.initialTainted },
+      {
+        initialTainted: options?.initialTainted,
+        triggerMessageSeq: message.seq,
+      },
     );
 
     if (idempKey) {
@@ -431,7 +617,11 @@ export class AgentHarness {
     threadId: string,
     input: string,
     trigger: TriggerKind = 'chat',
-    options?: { initialTainted?: boolean },
+    options?: {
+      initialTainted?: boolean;
+      triggerMessageSeq?: number;
+      priorSideEffects?: readonly ExecutedSideEffect[];
+    },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
     if (!bot) {
@@ -440,6 +630,13 @@ export class AgentHarness {
     const thread = this.repos.threads.getById(threadId);
     if (!thread) {
       throw new StorageError('not_found', `Thread ${threadId} not found.`);
+    }
+
+    let triggerMessageSeq = options?.triggerMessageSeq;
+    if (triggerMessageSeq === undefined) {
+      const msgs = this.repos.messages.listByThread(threadId);
+      const lastUser = [...msgs].reverse().find((m) => m.senderType === 'user');
+      triggerMessageSeq = lastUser?.seq ?? msgs[msgs.length - 1]?.seq ?? 0;
     }
 
     const run = this.repos.runs.create({
@@ -460,7 +657,15 @@ export class AgentHarness {
     });
 
     const controller = new AbortController();
-    const donePromise = this.executeRunLifecycle(run.id, botId, threadId, input, controller.signal);
+    const donePromise = this.executeRunLifecycle(
+      run.id,
+      botId,
+      threadId,
+      input,
+      controller.signal,
+      triggerMessageSeq,
+      options?.priorSideEffects ?? [],
+    );
 
     this.activeRuns.set(run.id, {
       runId: run.id,
@@ -582,6 +787,47 @@ export class AgentHarness {
     });
 
     return true;
+  }
+
+  private async stopActiveRunsForThread(threadId: string): Promise<void> {
+    const promises: Promise<unknown>[] = [];
+    for (const active of this.activeRuns.values()) {
+      if (active.threadId === threadId) {
+        promises.push(this.stopRun(active.runId));
+        promises.push(active.donePromise.catch(() => undefined));
+      }
+    }
+    for (const run of this.repos.runs.listByThread(threadId)) {
+      if (
+        run.status === 'queued' ||
+        run.status === 'running' ||
+        run.status === 'waiting_approval' ||
+        run.status === 'waiting_takeover'
+      ) {
+        promises.push(this.stopRun(run.id));
+      }
+    }
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
+  }
+
+  private async stopActiveRunsForBot(botId: string): Promise<void> {
+    const promises: Promise<unknown>[] = [];
+    for (const active of this.activeRuns.values()) {
+      if (active.botId === botId) {
+        promises.push(this.stopRun(active.runId));
+        promises.push(active.donePromise.catch(() => undefined));
+      }
+    }
+    for (const run of this.repos.runs.listActive()) {
+      if (run.botId === botId) {
+        promises.push(this.stopRun(run.id));
+      }
+    }
+    if (promises.length > 0) {
+      await Promise.all(promises);
+    }
   }
 
   public async stopAll(
@@ -800,6 +1046,8 @@ export class AgentHarness {
     threadId: string,
     queryText: string,
     signal: AbortSignal,
+    triggerMessageSeq: number,
+    priorSideEffects: readonly ExecutedSideEffect[],
   ): Promise<Run> {
     const acquired = await this.acquireInferenceSlot(runId, signal);
     if (!acquired || signal.aborted) {
@@ -1099,10 +1347,15 @@ export class AgentHarness {
             return completed;
           }
 
-          // 3. SecurityGate evaluation (reads fresh bot autonomy + persistent run taint from SQLite)
+          // 3. SecurityGate evaluation (reads fresh bot autonomy, persistent run taint, & rerun side-effect guard)
           const freshBot = this.repos.bots.getById(botId) ?? bot;
           const freshRun = this.repos.runs.getById(runId);
           const runTainted = freshRun?.tainted ?? false;
+          const matchingPriorSideEffect =
+            EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(tool.riskClass) &&
+            priorSideEffects.some(
+              (sfx) => sfx.toolName === tool.name || sfx.riskClass === tool.riskClass,
+            );
 
           const decision = this.securityGate.evaluateCall({
             autonomyLevel: freshBot.autonomyLevel,
@@ -1111,14 +1364,18 @@ export class AgentHarness {
             riskClass: tool.riskClass,
             toolName: tool.name,
             args: parsed.arguments,
+            priorSideEffectExecuted: matchingPriorSideEffect,
           });
 
           let finalArgs = parsed.arguments;
 
           if (decision.decision === 'ask') {
-            const summaryText = this.scrubText(
+            const baseSummary = this.scrubText(
               tool.summarize ? tool.summarize(parsed.arguments) : `Run ${tool.name}`,
             );
+            const summaryText = matchingPriorSideEffect
+              ? `${baseSummary} — This action was already taken earlier in this chat — approve to run again?`
+              : baseSummary;
 
             const approval = this.repos.approvals.create({
               runId,
@@ -1256,6 +1513,18 @@ export class AgentHarness {
 
           // 4b. Scrub any active secret leaks (raw, URL-encoded, Base64, JSON-escaped)
           toolOutput = this.scrubText(toolOutput);
+
+          // 4c. Record executed external side-effect calls for safe rerun guard
+          if (toolOk && EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(tool.riskClass)) {
+            this.repos.executedSideEffects.record({
+              threadId,
+              runId,
+              messageSeq: triggerMessageSeq,
+              toolName: tool.name,
+              riskClass: tool.riskClass,
+              argsSha256: canonicalArgsSha256(finalArgs),
+            });
+          }
 
           // 5. Untrusted content wrapping & persistent run taint
           if (tool.untrustedOutput) {

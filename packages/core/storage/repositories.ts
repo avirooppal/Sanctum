@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import {
   MAX_MEMORIES_PER_BOT,
@@ -9,11 +11,13 @@ import {
   type ApprovalStatus,
   type AutonomyLevel,
   type Bot,
+  type BotDeletePreview,
   type BotIntegration,
   type BotMemory,
   type BotSkill,
   type BotStatus,
   type ErrorCode,
+  type ExecutedSideEffect,
   type Integration,
   type IntegrationKind,
   type IntegrationProvider,
@@ -28,6 +32,7 @@ import {
   type RoutineTriggerType,
   type Run,
   type RunStatus,
+  type SearchResult,
   type SenderType,
   type Setting,
   type Thread,
@@ -76,6 +81,7 @@ interface BotRow {
   allow_send_as_user: number;
   status: BotStatus;
   computer_enabled: number;
+  background_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -93,6 +99,7 @@ function mapBot(row: BotRow): Bot {
     allowSendAsUser: row.allow_send_as_user === 1,
     status: row.status,
     computerEnabled: row.computer_enabled === 1,
+    backgroundJson: row.background_json ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -103,6 +110,9 @@ interface ThreadRow {
   kind: ThreadKind;
   title: string;
   primary_bot_id: string | null;
+  tab_open?: number;
+  tab_order?: number;
+  is_active_tab?: number;
   max_turns_per_msg: number;
   max_ping_pong: number;
   created_at: string;
@@ -115,6 +125,9 @@ function mapThread(row: ThreadRow): Thread {
     kind: row.kind,
     title: row.title,
     primaryBotId: row.primary_bot_id,
+    tabOpen: row.tab_open !== undefined ? row.tab_open === 1 : true,
+    tabOrder: row.tab_order ?? 0,
+    isActiveTab: row.is_active_tab !== undefined ? row.is_active_tab === 1 : false,
     maxTurnsPerMsg: row.max_turns_per_msg,
     maxPingPong: row.max_ping_pong,
     createdAt: row.created_at,
@@ -390,6 +403,67 @@ function mapBotSkill(row: BotSkillRow): BotSkill {
   };
 }
 
+interface ExecutedSideEffectRow {
+  id: string;
+  thread_id: string;
+  run_id: string;
+  message_seq: number;
+  tool_name: string;
+  risk_class: string;
+  args_sha256: string;
+  created_at: string;
+}
+
+function mapExecutedSideEffect(row: ExecutedSideEffectRow): ExecutedSideEffect {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    runId: row.run_id,
+    messageSeq: row.message_seq,
+    toolName: row.tool_name,
+    riskClass: row.risk_class,
+    argsSha256: row.args_sha256,
+    createdAt: row.created_at,
+  };
+}
+
+interface SearchResultRow {
+  message_id: string;
+  thread_id: string;
+  thread_title: string;
+  bot_id: string;
+  bot_name: string;
+  bot_avatar: string | null;
+  sender_type: SenderType;
+  snippet: string;
+  created_at: string;
+}
+
+function mapSearchResult(row: SearchResultRow): SearchResult {
+  return {
+    messageId: row.message_id,
+    threadId: row.thread_id,
+    threadTitle: row.thread_title,
+    botId: row.bot_id,
+    botName: row.bot_name,
+    botAvatar: row.bot_avatar,
+    senderType: row.sender_type,
+    snippet: row.snippet,
+    createdAt: row.created_at,
+  };
+}
+
+function sanitizeFts5Query(raw: string): string | null {
+  const tokens = raw
+    .trim()
+    .replace(/["'()*^:]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.replace(/[^\p{L}\p{N}_-]/gu, ''))
+    .filter((t) => t.length > 0);
+  if (tokens.length === 0) return null;
+  return tokens.map((t) => `"${t}"*`).join(' ');
+}
+
 // --- Input Types ---
 
 export interface CreateBotInput {
@@ -403,6 +477,7 @@ export interface CreateBotInput {
   readonly autonomyLevel?: AutonomyLevel;
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
+  readonly backgroundJson?: string | null;
 }
 
 export interface UpdateBotInput {
@@ -416,6 +491,16 @@ export interface UpdateBotInput {
   readonly allowSendAsUser?: boolean;
   readonly status?: BotStatus;
   readonly computerEnabled?: boolean;
+  readonly backgroundJson?: string | null;
+}
+
+export interface TransferBotResult {
+  readonly sourceBotId: string;
+  readonly targetBotId: string;
+  readonly movedThreads: number;
+  readonly movedMemories: number;
+  readonly droppedMemories: number;
+  readonly copiedFiles: number;
 }
 
 export interface CreateThreadInput {
@@ -423,9 +508,36 @@ export interface CreateThreadInput {
   readonly kind?: ThreadKind;
   readonly title: string;
   readonly primaryBotId?: string | null;
+  readonly tabOpen?: boolean;
+  readonly tabOrder?: number;
+  readonly isActiveTab?: boolean;
   readonly maxTurnsPerMsg?: number;
   readonly maxPingPong?: number;
   readonly createdAt?: string;
+}
+
+export interface UpdateThreadInput {
+  readonly title?: string;
+  readonly tabOpen?: boolean;
+  readonly tabOrder?: number;
+  readonly isActiveTab?: boolean;
+}
+
+export interface RecordSideEffectInput {
+  readonly id?: string;
+  readonly threadId: string;
+  readonly runId: string;
+  readonly messageSeq: number;
+  readonly toolName: string;
+  readonly riskClass: string;
+  readonly argsSha256: string;
+}
+
+export interface SearchMessagesOptions {
+  readonly query: string;
+  readonly sender?: 'all' | 'user';
+  readonly botId?: string | null;
+  readonly limit?: number;
 }
 
 export interface AppendMessageInput {
@@ -571,8 +683,9 @@ export class StorageRepositories {
         .prepare(
           `INSERT INTO bots (
             id, name, job, instructions, avatar, provider_id, model_id,
-            autonomy_level, allow_send_as_user, status, computer_enabled, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?)`,
+            autonomy_level, allow_send_as_user, status, computer_enabled, background_json,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -585,6 +698,7 @@ export class StorageRepositories {
           input.autonomyLevel ?? 'auto_read_only',
           input.allowSendAsUser ? 1 : 0,
           input.computerEnabled === false ? 0 : 1,
+          input.backgroundJson ?? null,
           now,
           now,
         );
@@ -612,7 +726,8 @@ export class StorageRepositories {
           `UPDATE bots SET
             name = ?, job = ?, instructions = ?, avatar = ?,
             provider_id = ?, model_id = ?, autonomy_level = ?,
-            allow_send_as_user = ?, status = ?, computer_enabled = ?, updated_at = ?
+            allow_send_as_user = ?, status = ?, computer_enabled = ?, background_json = ?,
+            updated_at = ?
           WHERE id = ?`,
         )
         .run(
@@ -626,40 +741,270 @@ export class StorageRepositories {
           (patch.allowSendAsUser ?? existing.allowSendAsUser) ? 1 : 0,
           patch.status ?? existing.status,
           (patch.computerEnabled ?? existing.computerEnabled) ? 1 : 0,
+          patch.backgroundJson !== undefined
+            ? patch.backgroundJson
+            : (existing.backgroundJson ?? null),
           now,
           id,
         );
       return this.bots.getById(id);
     },
 
+    getDeletePreview: (botId: string): BotDeletePreview | null => {
+      const existing = this.bots.getById(botId);
+      if (!existing) return null;
+      const threadCount = (
+        this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM threads WHERE primary_bot_id = ?')
+          .get(botId) as { cnt: number }
+      ).cnt;
+      const messageCount = (
+        this.db
+          .prepare(
+            `SELECT COUNT(*) AS cnt FROM messages
+             WHERE thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+          )
+          .get(botId) as { cnt: number }
+      ).cnt;
+      const memoryCount = (
+        this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM bot_memories WHERE bot_id = ?')
+          .get(botId) as { cnt: number }
+      ).cnt;
+      const routineCount = (
+        this.db
+          .prepare('SELECT COUNT(*) AS cnt FROM routines WHERE bot_id = ?')
+          .get(botId) as { cnt: number }
+      ).cnt;
+      return {
+        botId,
+        threadCount,
+        messageCount,
+        memoryCount,
+        routineCount,
+      };
+    },
+
+    transferData: (
+      sourceBotId: string,
+      targetBotId: string,
+      dataDir?: string,
+    ): TransferBotResult => {
+      if (sourceBotId === targetBotId) {
+        throw new StorageError('validation_error', 'Cannot transfer a bot to itself.');
+      }
+      const source = this.bots.getById(sourceBotId);
+      if (!source) {
+        throw new StorageError('not_found', `Source bot ${sourceBotId} not found.`);
+      }
+      const target = this.bots.getById(targetBotId);
+      if (!target) {
+        throw new StorageError('not_found', `Target bot ${targetBotId} not found.`);
+      }
+
+      const txResult = this.db.transaction(() => {
+        const now = new Date().toISOString();
+
+        // 1. Move threads to target bot, appending after target's existing tab_order
+        const maxOrderRow = this.db
+          .prepare(
+            'SELECT COALESCE(MAX(tab_order), -1) AS maxOrder FROM threads WHERE primary_bot_id = ?',
+          )
+          .get(targetBotId) as { maxOrder: number };
+        let nextOrder = maxOrderRow.maxOrder + 1;
+
+        const sourceThreads = this.db
+          .prepare(
+            'SELECT id FROM threads WHERE primary_bot_id = ? ORDER BY tab_order ASC, created_at ASC',
+          )
+          .all(sourceBotId) as Array<{ id: string }>;
+
+        const moveThreadStmt = this.db.prepare(
+          'UPDATE threads SET primary_bot_id = ?, tab_order = ?, is_active_tab = 0, updated_at = ? WHERE id = ?',
+        );
+        for (const thr of sourceThreads) {
+          moveThreadStmt.run(targetBotId, nextOrder, now, thr.id);
+          nextOrder += 1;
+        }
+
+        // 2. Re-attribute messages sent by sourceBotId to targetBotId
+        this.db
+          .prepare('UPDATE messages SET sender_bot_id = ? WHERE sender_bot_id = ?')
+          .run(targetBotId, sourceBotId);
+
+        // 3. Re-attribute runs of moved threads so deleting sourceBotId doesn't cascade-delete runs
+        this.db
+          .prepare('UPDATE runs SET bot_id = ? WHERE bot_id = ?')
+          .run(targetBotId, sourceBotId);
+        this.db
+          .prepare('UPDATE approvals SET bot_id = ? WHERE bot_id = ?')
+          .run(targetBotId, sourceBotId);
+
+        // 4. Move memories respecting MAX_MEMORIES_PER_BOT cap on target
+        const targetMemCount = this.memories.countByBot(targetBotId);
+        const remainingCapacity = Math.max(0, MAX_MEMORIES_PER_BOT - targetMemCount);
+        const sourceMemories = this.db
+          .prepare(
+            'SELECT id FROM bot_memories WHERE bot_id = ? ORDER BY pinned DESC, updated_at DESC',
+          )
+          .all(sourceBotId) as Array<{ id: string }>;
+
+        const toMove = sourceMemories.slice(0, remainingCapacity);
+        const toDrop = sourceMemories.slice(remainingCapacity);
+
+        const moveMemStmt = this.db.prepare(
+          'UPDATE bot_memories SET bot_id = ?, updated_at = ? WHERE id = ?',
+        );
+        for (const mem of toMove) {
+          moveMemStmt.run(targetBotId, now, mem.id);
+        }
+
+        const deleteMemStmt = this.db.prepare('DELETE FROM bot_memories WHERE id = ?');
+        for (const mem of toDrop) {
+          deleteMemStmt.run(mem.id);
+        }
+
+        // 5. Delete source bot cleanly (threads & messages already moved)
+        this.db.prepare('DELETE FROM routines WHERE bot_id = ?').run(sourceBotId);
+        this.db.prepare('DELETE FROM bots WHERE id = ?').run(sourceBotId);
+
+        return {
+          movedThreads: sourceThreads.length,
+          movedMemories: toMove.length,
+          droppedMemories: toDrop.length,
+        };
+      })();
+
+      // 6. Copy bot workspace files if dataDir provided
+      let copiedFiles = 0;
+      if (dataDir) {
+        const srcFilesDir = path.join(dataDir, 'bots', sourceBotId, 'files');
+        const dstFilesDir = path.join(dataDir, 'bots', targetBotId, 'files');
+        if (fs.existsSync(srcFilesDir)) {
+          fs.mkdirSync(dstFilesDir, { recursive: true });
+          const copyRecursive = (srcDir: string, dstDir: string) => {
+            for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+              const srcPath = path.join(srcDir, entry.name);
+              const dstPath = path.join(dstDir, entry.name);
+              if (entry.isDirectory()) {
+                fs.mkdirSync(dstPath, { recursive: true });
+                copyRecursive(srcPath, dstPath);
+              } else if (entry.isFile() && !fs.existsSync(dstPath)) {
+                fs.copyFileSync(srcPath, dstPath);
+                copiedFiles += 1;
+              }
+            }
+          };
+          copyRecursive(srcFilesDir, dstFilesDir);
+        }
+      }
+
+      return {
+        sourceBotId,
+        targetBotId,
+        movedThreads: txResult.movedThreads,
+        movedMemories: txResult.movedMemories,
+        droppedMemories: txResult.droppedMemories,
+        copiedFiles,
+      };
+    },
+
     delete: (id: string): boolean => {
-      const info = this.db.prepare('DELETE FROM bots WHERE id = ?').run(id);
-      return info.changes > 0;
+      const tx = this.db.transaction(() => {
+        // Explicitly delete messages & memories so FTS5 triggers ALWAYS purge deleted content
+        this.db
+          .prepare(
+            `DELETE FROM messages
+             WHERE thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+          )
+          .run(id);
+        this.db
+          .prepare(
+            `DELETE FROM executed_side_effects
+             WHERE thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+          )
+          .run(id);
+        this.db
+          .prepare(
+            `DELETE FROM approvals
+             WHERE bot_id = ?
+                OR run_id IN (
+                  SELECT id FROM runs
+                  WHERE bot_id = ?
+                     OR thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)
+                )`,
+          )
+          .run(id, id, id);
+        this.db
+          .prepare(
+            `DELETE FROM runs
+             WHERE bot_id = ?
+                OR thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+          )
+          .run(id, id);
+        this.db.prepare('DELETE FROM threads WHERE primary_bot_id = ?').run(id);
+        this.db.prepare('DELETE FROM bot_memories WHERE bot_id = ?').run(id);
+        this.db.prepare('DELETE FROM routines WHERE bot_id = ?').run(id);
+        const info = this.db.prepare('DELETE FROM bots WHERE id = ?').run(id);
+        return info.changes > 0;
+      });
+      return tx();
     },
   };
 
   // --- Threads ---
   public readonly threads = {
     create: (input: CreateThreadInput): Thread => {
-      const now = input.createdAt ?? new Date().toISOString();
-      const id = input.id ?? generateId('thr');
-      this.db
-        .prepare(
-          `INSERT INTO threads (
-            id, kind, title, primary_bot_id, max_turns_per_msg, max_ping_pong, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          input.kind ?? 'direct',
-          input.title,
-          input.primaryBotId ?? null,
-          input.maxTurnsPerMsg ?? 8,
-          input.maxPingPong ?? 2,
-          now,
-          now,
-        );
-      return this.threads.getById(id)!;
+      const tx = this.db.transaction(() => {
+        const now = input.createdAt ?? new Date().toISOString();
+        const id = input.id ?? generateId('thr');
+        const primaryBotId = input.primaryBotId ?? null;
+
+        let tabOrder = input.tabOrder;
+        let isActiveTab = input.isActiveTab;
+
+        if (primaryBotId) {
+          const stats = this.db
+            .prepare(
+              'SELECT COUNT(*) AS cnt, COALESCE(MAX(tab_order), -1) AS maxOrder FROM threads WHERE primary_bot_id = ?',
+            )
+            .get(primaryBotId) as { cnt: number; maxOrder: number };
+          if (tabOrder === undefined) {
+            tabOrder = stats.maxOrder + 1;
+          }
+          if (isActiveTab === undefined) {
+            isActiveTab = stats.cnt === 0;
+          }
+          if (isActiveTab) {
+            this.db
+              .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ?')
+              .run(primaryBotId);
+          }
+        }
+
+        this.db
+          .prepare(
+            `INSERT INTO threads (
+              id, kind, title, primary_bot_id, tab_open, tab_order, is_active_tab,
+              max_turns_per_msg, max_ping_pong, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            input.kind ?? 'direct',
+            input.title,
+            primaryBotId,
+            input.tabOpen === false ? 0 : 1,
+            Math.max(0, tabOrder ?? 0),
+            isActiveTab ? 1 : 0,
+            input.maxTurnsPerMsg ?? 8,
+            input.maxPingPong ?? 2,
+            now,
+            now,
+          );
+        return this.threads.getById(id)!;
+      });
+      return tx();
     },
 
     getById: (id: string): Thread | null => {
@@ -678,15 +1023,103 @@ export class StorageRepositories {
 
     listByBot: (botId: string): Thread[] => {
       const rows = this.db
-        .prepare('SELECT * FROM threads WHERE primary_bot_id = ? ORDER BY updated_at DESC')
+        .prepare(
+          'SELECT * FROM threads WHERE primary_bot_id = ? ORDER BY tab_order ASC, created_at ASC',
+        )
         .all(botId) as ThreadRow[];
       return rows.map(mapThread);
+    },
+
+    update: (id: string, patch: UpdateThreadInput): Thread | null => {
+      const tx = this.db.transaction(() => {
+        const existing = this.threads.getById(id);
+        if (!existing) return null;
+
+        const now = new Date().toISOString();
+        const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+        if (!nextTitle) {
+          throw new StorageError('validation_error', 'Thread title cannot be empty.');
+        }
+
+        const nextTabOpen = patch.tabOpen !== undefined ? patch.tabOpen : existing.tabOpen;
+        const nextTabOrder =
+          patch.tabOrder !== undefined ? Math.max(0, Math.floor(patch.tabOrder)) : existing.tabOrder;
+        const nextIsActiveTab =
+          patch.isActiveTab !== undefined ? patch.isActiveTab : existing.isActiveTab;
+
+        if (nextIsActiveTab && existing.primaryBotId) {
+          this.db
+            .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ? AND id != ?')
+            .run(existing.primaryBotId, id);
+        }
+
+        this.db
+          .prepare(
+            `UPDATE threads
+             SET title = ?, tab_open = ?, tab_order = ?, is_active_tab = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            nextTitle,
+            nextTabOpen ? 1 : 0,
+            nextTabOrder,
+            nextIsActiveTab ? 1 : 0,
+            now,
+            id,
+          );
+
+        return this.threads.getById(id);
+      });
+      return tx();
+    },
+
+    reorderForBot: (botId: string, orderedThreadIds: readonly string[]): Thread[] => {
+      const tx = this.db.transaction(() => {
+        const existing = this.threads.listByBot(botId);
+        const existingById = new Map(existing.map((t) => [t.id, t]));
+        const seen = new Set<string>();
+        const updateOrder = this.db.prepare(
+          'UPDATE threads SET tab_order = ? WHERE id = ? AND primary_bot_id = ?',
+        );
+
+        let order = 0;
+        for (const tid of orderedThreadIds) {
+          if (existingById.has(tid) && !seen.has(tid)) {
+            updateOrder.run(order, tid, botId);
+            seen.add(tid);
+            order += 1;
+          }
+        }
+        for (const t of existing) {
+          if (!seen.has(t.id)) {
+            updateOrder.run(order, t.id, botId);
+            order += 1;
+          }
+        }
+        return this.threads.listByBot(botId);
+      });
+      return tx();
+    },
+
+    delete: (id: string): boolean => {
+      const tx = this.db.transaction(() => {
+        // Explicitly delete messages first so messages_ad trigger purges messages_fts
+        this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
+        this.db.prepare('DELETE FROM executed_side_effects WHERE thread_id = ?').run(id);
+        this.db
+          .prepare('DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE thread_id = ?)')
+          .run(id);
+        this.db.prepare('DELETE FROM runs WHERE thread_id = ?').run(id);
+        const info = this.db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+        return info.changes > 0;
+      });
+      return tx();
     },
 
     getOrCreateDirectThread: (botId: string, title?: string): Thread => {
       const existing = this.db
         .prepare(
-          `SELECT * FROM threads WHERE kind = 'direct' AND primary_bot_id = ? ORDER BY created_at ASC LIMIT 1`,
+          `SELECT * FROM threads WHERE kind = 'direct' AND primary_bot_id = ? ORDER BY tab_order ASC, created_at ASC LIMIT 1`,
         )
         .get(botId) as ThreadRow | undefined;
       if (existing) return mapThread(existing);
@@ -752,6 +1185,119 @@ export class StorageRepositories {
         .prepare('SELECT * FROM messages WHERE id = ?')
         .get(id) as MessageRow | undefined;
       return row ? mapMessage(row) : null;
+    },
+
+    updateContent: (messageId: string, newContentMd: string): Message => {
+      const existing = this.messages.getById(messageId);
+      if (!existing) {
+        throw new StorageError('not_found', `Message ${messageId} not found.`);
+      }
+      if (existing.senderType !== 'user') {
+        throw new StorageError('forbidden', 'Only user messages can be edited.');
+      }
+      const trimmed = newContentMd.trim();
+      if (!trimmed) {
+        throw new StorageError('validation_error', 'Message content cannot be empty.');
+      }
+      this.db
+        .prepare('UPDATE messages SET content_md = ? WHERE id = ?')
+        .run(trimmed, messageId);
+      return this.messages.getById(messageId)!;
+    },
+
+    delete: (messageId: string): boolean => {
+      const existing = this.messages.getById(messageId);
+      if (!existing) return false;
+      if (existing.senderType !== 'user') {
+        throw new StorageError('forbidden', 'Only user messages can be deleted.');
+      }
+      const info = this.db.prepare('DELETE FROM messages WHERE id = ?').run(messageId);
+      return info.changes > 0;
+    },
+
+    deleteAfterSeq: (threadId: string, seq: number): number => {
+      const info = this.db
+        .prepare('DELETE FROM messages WHERE thread_id = ? AND seq > ?')
+        .run(threadId, seq);
+      return info.changes;
+    },
+  };
+
+  // --- Executed Side Effects (Safe Rerun Guard) ---
+  public readonly executedSideEffects = {
+    record: (input: RecordSideEffectInput): ExecutedSideEffect => {
+      const id = input.id ?? generateId('sfx');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO executed_side_effects (
+            id, thread_id, run_id, message_seq, tool_name, risk_class, args_sha256, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.threadId,
+          input.runId,
+          Math.max(0, Math.floor(input.messageSeq)),
+          input.toolName,
+          input.riskClass,
+          input.argsSha256,
+          now,
+        );
+      const row = this.db
+        .prepare('SELECT * FROM executed_side_effects WHERE id = ?')
+        .get(id) as ExecutedSideEffectRow;
+      return mapExecutedSideEffect(row);
+    },
+
+    listByThreadFromSeq: (threadId: string, fromSeq: number): ExecutedSideEffect[] => {
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM executed_side_effects
+           WHERE thread_id = ? AND message_seq >= ?
+           ORDER BY message_seq ASC, created_at ASC`,
+        )
+        .all(threadId, Math.max(0, Math.floor(fromSeq))) as ExecutedSideEffectRow[];
+      return rows.map(mapExecutedSideEffect);
+    },
+  };
+
+  // --- Universal Local FTS5 Search ---
+  public readonly search = {
+    messages: (options: SearchMessagesOptions): SearchResult[] => {
+      const sanitized = sanitizeFts5Query(options.query);
+      if (!sanitized) return [];
+
+      const sender = options.sender === 'user' ? 'user' : 'all';
+      const botId = options.botId && options.botId.trim() ? options.botId.trim() : null;
+      const rawLimit = options.limit ?? 50;
+      const limit = Math.min(200, Math.max(1, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 50));
+
+      const rows = this.db
+        .prepare(
+          `SELECT
+            m.id AS message_id,
+            m.thread_id AS thread_id,
+            t.title AS thread_title,
+            b.id AS bot_id,
+            b.name AS bot_name,
+            b.avatar AS bot_avatar,
+            m.sender_type AS sender_type,
+            snippet(messages_fts, 0, '<mark>', '</mark>', '...', 24) AS snippet,
+            m.created_at AS created_at
+          FROM messages_fts
+          JOIN messages m ON m.rowid = messages_fts.rowid
+          JOIN threads t ON t.id = m.thread_id
+          JOIN bots b ON b.id = COALESCE(t.primary_bot_id, m.sender_bot_id)
+          WHERE messages_fts MATCH ?
+            AND (? = 'all' OR m.sender_type = 'user')
+            AND (? IS NULL OR b.id = ?)
+          ORDER BY bm25(messages_fts), m.created_at DESC
+          LIMIT ?`,
+        )
+        .all(sanitized, sender, botId, botId, limit) as SearchResultRow[];
+
+      return rows.map(mapSearchResult);
     },
   };
 
