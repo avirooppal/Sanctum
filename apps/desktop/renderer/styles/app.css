@@ -2363,3 +2363,9 @@ select:focus-visible {
   border-color: var(--accent-cobalt);
   outline: 2px solid var(--accent-cobalt-soft);
 }
+
+.header-status-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}

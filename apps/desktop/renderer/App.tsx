@@ -55,6 +55,10 @@ export function App() {
   const [sending, setSending] = useState(false);
 
   const subscribedThreadRef = useRef<string | null>(null);
+  const botsRef = useRef<Bot[]>(bots);
+  botsRef.current = bots;
+  const threadIdByBotRef = useRef<Record<string, string>>(threadIdByBot);
+  threadIdByBotRef.current = threadIdByBot;
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const selectedBot = useMemo(
@@ -175,32 +179,36 @@ export function App() {
 
   // Load or create thread for selected bot, fetch messages + pending approvals, subscribe SSE
   useEffect(() => {
-    if (!selectedBot || !window.sanctum) return;
+    if (!selectedBotId || !window.sanctum) return;
+    const botSnapshot = botsRef.current.find((b) => b.id === selectedBotId);
+    const botId = selectedBotId;
+    const botName = botSnapshot?.name ?? 'Sanctum';
     let cancelled = false;
 
     const initBotThread = async () => {
       try {
-        let threadId = threadIdByBot[selectedBot.id];
+        let threadId = threadIdByBotRef.current[botId];
         if (!threadId) {
-          const threadsRes = await window.sanctum.listThreads(selectedBot.id);
+          const threadsRes = await window.sanctum.listThreads(botId);
           const existing = threadsRes.ok ? threadsRes.data.threads?.[0] : undefined;
           if (existing) {
             threadId = existing.id;
           } else {
             const createdRes = await window.sanctum.createThread({
-              title: selectedBot.name,
-              primaryBotId: selectedBot.id,
+              title: botName,
+              primaryBotId: botId,
               kind: 'direct',
             });
             threadId = createdRes.data.thread?.id;
           }
           if (!threadId || cancelled) return;
-          setThreadIdByBot((prev) => ({ ...prev, [selectedBot.id]: threadId! }));
+          threadIdByBotRef.current = { ...threadIdByBotRef.current, [botId]: threadId };
+          setThreadIdByBot((prev) => ({ ...prev, [botId]: threadId! }));
         }
 
         const [msgsRes, apprRes] = await Promise.all([
           window.sanctum.listMessages(threadId, 0),
-          window.sanctum.listApprovals(selectedBot.id),
+          window.sanctum.listApprovals(botId),
         ]);
         if (cancelled) return;
 
@@ -217,20 +225,22 @@ export function App() {
               .slice(0, 72);
             setBotPreviews((prev) => ({
               ...prev,
-              [selectedBot.id]: plain,
+              [botId]: plain,
             }));
           }
         }
 
         if (apprRes.ok && Array.isArray(apprRes.data.approvals)) {
-          setApprovalsByBot((prev) => ({ ...prev, [selectedBot.id]: apprRes.data.approvals! }));
+          setApprovalsByBot((prev) => ({ ...prev, [botId]: apprRes.data.approvals! }));
         }
 
-        if (subscribedThreadRef.current && subscribedThreadRef.current !== threadId) {
-          void window.sanctum.unsubscribeThread(subscribedThreadRef.current);
+        if (subscribedThreadRef.current !== threadId) {
+          if (subscribedThreadRef.current) {
+            void window.sanctum.unsubscribeThread(subscribedThreadRef.current);
+          }
+          subscribedThreadRef.current = threadId;
+          await window.sanctum.subscribeThread(threadId, 0);
         }
-        subscribedThreadRef.current = threadId;
-        await window.sanctum.subscribeThread(threadId, 0);
       } catch {
         if (!cancelled) {
           setErrorBanner('Could not load conversation history.');
@@ -243,7 +253,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedBot, threadIdByBot]);
+  }, [selectedBotId]);
 
   // Subscribe to daemon Protocol v1 events, Global Stop, and Overlay focus
   useEffect(() => {
@@ -590,10 +600,16 @@ export function App() {
               <BotAvatar bot={selectedBot} theme={theme} size={24} />
               <span>{selectedBot.name}</span>
               {selectedBot.status === 'working' && (
-                <span className="status-dot working" aria-label="Working" />
+                <>
+                  <span className="status-dot working" aria-label="Working" />
+                  <span className="header-status-text">Working...</span>
+                </>
               )}
               {selectedBot.status === 'needs_you' && (
-                <span className="status-dot amber" aria-label="Needs you" />
+                <>
+                  <span className="status-dot amber" aria-label="Needs you" />
+                  <span className="header-status-text">Needs you</span>
+                </>
               )}
             </button>
             {offlineMode && (

@@ -515,11 +515,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('sanctum:overlay-update', (_event, payload: OverlayStatePayload) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.webContents.send('sanctum:overlay-state', payload);
-      if (payload.visible && !isTestMode) {
-        overlayWindow.showInactive();
-      } else if (!payload.visible) {
-        overlayWindow.hide();
-      }
+      // Keep status inside the app itself (never pop a separate white floating overlay window)
+      overlayWindow.hide();
     }
     tray?.updateStatus(payload.visible ? payload.text : 'All bots idle');
     return { ok: true };
