@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Moon, Plus, Plug, Search, Settings, Square, Sun } from 'lucide-react';
 import type { Bot } from '@sanctum/contracts';
+import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BotAvatar } from './BotAvatar.js';
 
@@ -68,6 +69,7 @@ export function ContactSidebar({
     <aside className="sidebar" aria-label="Bot contacts">
       <div className="sidebar-top">
         <div className="sidebar-brand">
+          <img src={logoUrl} alt="Sanctum" className="sidebar-brand-logo" />
           <span className="sidebar-brand-title">Sanctum</span>
         </div>
         <div className="sidebar-top-actions">

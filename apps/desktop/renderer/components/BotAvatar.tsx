@@ -1,6 +1,23 @@
 import type { Bot } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
-import { getBotAccent, getBotAccentHex, type ThemeMode } from '../types.js';
+import catPlayingUrl from '../assets/avatars/cat-playing.webp';
+import catSleepingUrl from '../assets/avatars/cat-sleeping.webp';
+import goldenRetrieverUrl from '../assets/avatars/golden-retriever.webp';
+import toadUrl from '../assets/avatars/toad.webp';
+import {
+  getBotAccent,
+  getBotAccentHex,
+  getBotAvatarId,
+  type BotAvatarId,
+  type ThemeMode,
+} from '../types.js';
+
+export const BOT_AVATAR_SRC: Readonly<Record<BotAvatarId, string>> = {
+  'cat-playing': catPlayingUrl,
+  'cat-sleeping': catSleepingUrl,
+  'golden-retriever': goldenRetrieverUrl,
+  toad: toadUrl,
+};
 
 interface BotAvatarProps {
   readonly bot: Pick<Bot, 'name' | 'avatar'>;
@@ -10,8 +27,8 @@ interface BotAvatarProps {
 
 /**
  * Renders the official Sanctum logo (`logo.jpg`) for the default "Sanctum" bot,
- * and original minimal geometric SVG emblems (rounded square, circle, hexagon, diamond)
- * with 2 crisp eyes in the bot's curated WCAG-AA accent color for all other bots.
+ * and cute bundled agent avatars (`cat-playing`, `cat-sleeping`, `golden-retriever`, `toad`)
+ * framed cleanly with the bot's curated WCAG-AA accent color.
  */
 export function BotAvatar({ bot, theme, size = 32 }: BotAvatarProps) {
   const isSanctum = bot.name.trim().toLowerCase() === 'sanctum';
@@ -30,39 +47,22 @@ export function BotAvatar({ bot, theme, size = 32 }: BotAvatarProps) {
   }
 
   const accent = getBotAccent(bot);
-  const fill = getBotAccentHex(accent, theme);
-  let shapeSeed = 0;
-  for (let i = 0; i < bot.name.length; i += 1) {
-    shapeSeed += bot.name.charCodeAt(i);
-  }
-  const variant = shapeSeed % 4;
+  const ringColor = getBotAccentHex(accent, theme);
+  const avatarId = getBotAvatarId(bot);
+  const avatarSrc = BOT_AVATAR_SRC[avatarId];
 
   return (
     <span
-      className="bot-avatar"
-      style={{ width: size, height: size, borderRadius: radius }}
+      className="bot-avatar bot-avatar-photo"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        borderColor: ringColor,
+      }}
       aria-hidden="true"
     >
-      <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
-        {variant === 0 && <rect x="3" y="3" width="26" height="26" rx="8" fill={fill} />}
-        {variant === 1 && <circle cx="16" cy="16" r="13" fill={fill} />}
-        {variant === 2 && (
-          <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill={fill} />
-        )}
-        {variant === 3 && (
-          <rect
-            x="6.5"
-            y="6.5"
-            width="19"
-            height="19"
-            rx="5"
-            transform="rotate(45 16 16)"
-            fill={fill}
-          />
-        )}
-        <circle cx="12.2" cy="15.2" r="2.1" fill="#FFFFFF" />
-        <circle cx="19.8" cy="15.2" r="2.1" fill="#FFFFFF" />
-      </svg>
+      <img src={avatarSrc} alt={bot.name} />
     </span>
   );
 }

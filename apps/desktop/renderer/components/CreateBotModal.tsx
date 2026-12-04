@@ -3,10 +3,14 @@ import { X } from 'lucide-react';
 import type { ProviderId } from '@sanctum/contracts';
 import {
   BOT_ACCENTS,
+  BOT_AVATARS,
+  encodeBotAvatar,
   type BotAccentName,
+  type BotAvatarId,
   type CreateBotInput,
   type ThemeMode,
 } from '../types.js';
+import { BOT_AVATAR_SRC } from './BotAvatar.js';
 
 interface CreateBotModalProps {
   readonly theme: ThemeMode;
@@ -44,6 +48,7 @@ export function CreateBotModal({
   const [job, setJob] = useState('');
   const [instructions, setInstructions] = useState('');
   const [accent, setAccent] = useState<BotAccentName>('cobalt');
+  const [avatarId, setAvatarId] = useState<BotAvatarId>('cat-playing');
   const [modelId, setModelId] = useState(defaultModelId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +79,7 @@ export function CreateBotModal({
         instructions:
           instructions.trim() ||
           `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
-        avatar: accent,
+        avatar: encodeBotAvatar(accent, avatarId),
         providerId: defaultProviderId,
         modelId: modelId.trim() || defaultModelId,
         autonomyLevel: 'auto_read_only',
@@ -167,6 +172,26 @@ export function CreateBotModal({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
           />
+        </div>
+
+        <div className="form-field">
+          <span className="form-label">Avatar</span>
+          <div className="avatar-picker" role="radiogroup" aria-label="Bot avatar">
+            {BOT_AVATARS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={avatarId === item.id}
+                aria-label={item.label}
+                title={item.label}
+                className={`avatar-choice ${avatarId === item.id ? 'active' : ''}`}
+                onClick={() => setAvatarId(item.id)}
+              >
+                <img src={BOT_AVATAR_SRC[item.id]} alt={item.label} />
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="form-field">

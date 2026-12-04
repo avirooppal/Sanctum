@@ -683,11 +683,14 @@ export function App() {
                   </div>
                 )}
 
-                {activeStreamingText && (
-                  <div data-testid="streaming-message">
-                    <MarkdownMessage content={activeStreamingText} />
-                  </div>
-                )}
+                {activeStreamingText &&
+                  activeRunId &&
+                  activeMessages[activeMessages.length - 1]?.contentMd.trim() !==
+                    activeStreamingText.trim() && (
+                    <div data-testid="streaming-message">
+                      <MarkdownMessage content={activeStreamingText} />
+                    </div>
+                  )}
 
                 {activeApprovals.map((approval) => (
                   <ApprovalCard

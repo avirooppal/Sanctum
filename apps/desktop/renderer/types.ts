@@ -49,9 +49,26 @@ export const BOT_ACCENTS: ReadonlyArray<{
   { id: 'slate', label: 'Slate', hexLight: '#475569', hexDark: '#475569' },
 ];
 
+export type BotAvatarId = 'cat-playing' | 'cat-sleeping' | 'golden-retriever' | 'toad';
+
+export const BOT_AVATARS: ReadonlyArray<{
+  readonly id: BotAvatarId;
+  readonly label: string;
+}> = [
+  { id: 'cat-playing', label: 'Playful cat' },
+  { id: 'cat-sleeping', label: 'Sleepy cat' },
+  { id: 'golden-retriever', label: 'Golden retriever' },
+  { id: 'toad', label: 'Toad' },
+];
+
+export function encodeBotAvatar(accent: BotAccentName, avatarId: BotAvatarId): string {
+  return `${accent}:${avatarId}`;
+}
+
 export function getBotAccent(bot: Pick<Bot, 'name' | 'avatar'>): BotAccentName {
   if (bot.avatar) {
-    const match = BOT_ACCENTS.find((a) => a.id === bot.avatar);
+    const [rawAccent] = bot.avatar.split(':');
+    const match = BOT_ACCENTS.find((a) => a.id === rawAccent);
     if (match) return match.id;
   }
   const lower = bot.name.toLowerCase();
@@ -61,6 +78,21 @@ export function getBotAccent(bot: Pick<Bot, 'name' | 'avatar'>): BotAccentName {
     hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
   }
   return BOT_ACCENTS[hash % BOT_ACCENTS.length]?.id ?? 'cobalt';
+}
+
+export function getBotAvatarId(bot: Pick<Bot, 'name' | 'avatar'>): BotAvatarId {
+  if (bot.avatar) {
+    const parts = bot.avatar.split(':');
+    const candidate = parts.length > 1 ? parts[1] : parts[0];
+    const match = BOT_AVATARS.find((a) => a.id === candidate);
+    if (match) return match.id;
+  }
+  const lower = bot.name.toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+  }
+  return BOT_AVATARS[hash % BOT_AVATARS.length]?.id ?? 'cat-playing';
 }
 
 export function getBotAccentHex(accent: BotAccentName, theme: ThemeMode): string {

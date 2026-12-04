@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, globalShortcut, ipcMain, session, type BrowserWindow } from 'electron';
+import { app, globalShortcut, ipcMain, Menu, session, type BrowserWindow } from 'electron';
 import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
+import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
 import { ElectronEgressLock } from './egress-lock.js';
 import { SanctumTray } from './tray.js';
 import { createMainWindow, createOverlayWindow } from './windows.js';
@@ -39,7 +40,8 @@ function createDaemonClientFromEnv(): DaemonClient | null {
   return new DaemonClient({ httpUrl, pipePath, bearerToken });
 }
 
-const daemonClient = createDaemonClientFromEnv();
+let daemonClient: DaemonClient | null = createDaemonClientFromEnv();
+let launchedDaemon: LaunchedDaemonInfo | null = null;
 
 function requireDaemon(): DaemonClient {
   if (!daemonClient) {
@@ -566,9 +568,26 @@ if (!hasLock) {
     showMainWindow();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    // 0. Remove default Electron application menu bar ("File Edit View Window")
+    Menu.setApplicationMenu(null);
+
     // 1. Install deny-by-default egress lock BEFORE creating any windows
     egressLock.install(session.defaultSession);
+
+    // 1b. Auto-start or reconnect local background daemon when not launched with external test daemon env vars
+    if (!daemonClient) {
+      try {
+        launchedDaemon = await ensureLocalDaemon(desktopRoot);
+        daemonClient = new DaemonClient({
+          httpUrl: launchedDaemon.httpUrl,
+          pipePath: launchedDaemon.pipePath,
+          bearerToken: launchedDaemon.bearerToken,
+        });
+      } catch (err) {
+        console.error('[Sanctum] Failed to start local background daemon:', err);
+      }
+    }
 
     // 2. Register IPC handlers
     registerIpcHandlers();
@@ -577,9 +596,22 @@ if (!hasLock) {
     const preloadPath = path.join(desktopRoot, 'dist/preload/index.cjs');
     const rendererHtmlPath = path.join(desktopRoot, 'dist/renderer/index.html');
     const devServerUrl = process.env.SANCTUM_RENDERER_DEV_URL;
+    const icoCandidate = path.join(desktopRoot, 'build/icon.ico');
+    const jpgCandidate = path.join(desktopRoot, 'renderer/assets/logo.jpg');
+    const windowIconPath = fs.existsSync(icoCandidate) ? icoCandidate : jpgCandidate;
 
-    mainWindow = createMainWindow({ preloadPath, rendererHtmlPath, devServerUrl });
-    overlayWindow = createOverlayWindow({ preloadPath, rendererHtmlPath, devServerUrl });
+    mainWindow = createMainWindow({
+      preloadPath,
+      rendererHtmlPath,
+      devServerUrl,
+      iconPath: windowIconPath,
+    });
+    overlayWindow = createOverlayWindow({
+      preloadPath,
+      rendererHtmlPath,
+      devServerUrl,
+      iconPath: windowIconPath,
+    });
 
     mainWindow.on('close', (event) => {
       if (!isQuitting && !isTestMode) {
@@ -629,6 +661,10 @@ if (!hasLock) {
     activeThreadStreams.clear();
     globalShortcut.unregisterAll();
     tray?.destroy();
+    if (launchedDaemon?.spawnedProcess) {
+      launchedDaemon.spawnedProcess.kill();
+      launchedDaemon = null;
+    }
   });
 
   app.on('window-all-closed', () => {

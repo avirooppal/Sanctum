@@ -1,10 +1,18 @@
-import { BrowserWindow, screen } from 'electron';
+import fs from 'node:fs';
+import { BrowserWindow, nativeImage, screen } from 'electron';
 import { isAllowedElectronUrl } from './egress-lock.js';
 
 export interface WindowPaths {
   readonly preloadPath: string;
   readonly rendererHtmlPath: string;
   readonly devServerUrl?: string;
+  readonly iconPath?: string;
+}
+
+function loadWindowIcon(iconPath?: string) {
+  if (!iconPath || !fs.existsSync(iconPath)) return undefined;
+  const img = nativeImage.createFromPath(iconPath);
+  return img.isEmpty() ? undefined : img;
 }
 
 function attachNavigationGuards(win: BrowserWindow): void {
@@ -17,6 +25,7 @@ function attachNavigationGuards(win: BrowserWindow): void {
 }
 
 export function createMainWindow(paths: WindowPaths): BrowserWindow {
+  const icon = loadWindowIcon(paths.iconPath);
   const win = new BrowserWindow({
     width: 1200,
     height: 780,
@@ -24,6 +33,8 @@ export function createMainWindow(paths: WindowPaths): BrowserWindow {
     minHeight: 580,
     title: 'Sanctum Desktop',
     backgroundColor: '#FFFFFF',
+    autoHideMenuBar: true,
+    ...(icon ? { icon } : {}),
     show: true,
     webPreferences: {
       preload: paths.preloadPath,
@@ -35,6 +46,8 @@ export function createMainWindow(paths: WindowPaths): BrowserWindow {
     },
   });
 
+  win.removeMenu();
+  win.setMenuBarVisibility(false);
   attachNavigationGuards(win);
 
   if (paths.devServerUrl) {

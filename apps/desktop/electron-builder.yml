@@ -10,8 +10,31 @@ directories:
 files:
   - dist/**/*
   - renderer/assets/**/*
+  - build/icon.ico
   - package.json
   - node_modules/**/*
+
+extraResources:
+  - from: apps/daemon/dist
+    to: daemon/apps/daemon/dist
+  - from: apps/daemon/package.json
+    to: daemon/apps/daemon/package.json
+  - from: packages/core/dist
+    to: daemon/node_modules/@sanctum/core/dist
+  - from: packages/core/package.json
+    to: daemon/node_modules/@sanctum/core/package.json
+  - from: packages/contracts/dist
+    to: daemon/node_modules/@sanctum/contracts/dist
+  - from: packages/contracts/package.json
+    to: daemon/node_modules/@sanctum/contracts/package.json
+  - from: node_modules/better-sqlite3
+    to: daemon/node_modules/better-sqlite3
+  - from: node_modules/bindings
+    to: daemon/node_modules/bindings
+  - from: node_modules/file-uri-to-path
+    to: daemon/node_modules/file-uri-to-path
+  - from: node_modules/zod
+    to: daemon/node_modules/zod
 
 extraMetadata:
   main: dist/main/index.js
@@ -21,7 +44,7 @@ win:
     - nsis
   icon: apps/desktop/build/icon.ico
   artifactName: SanctumDesktop-Setup-${version}.${ext}
-  signAndEditExecutable: false
+  signExecutable: false
 
 nsis:
   oneClick: false

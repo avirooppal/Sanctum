@@ -2307,3 +2307,59 @@ select:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Sidebar Sanctum logo & cute bot avatars */
+.sidebar-brand-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--border-hairline);
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.bot-avatar-photo {
+  overflow: hidden;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.bot-avatar-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar-choice {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 11px;
+  border: 2px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.avatar-choice img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-choice.active {
+  border-color: var(--accent-cobalt);
+  outline: 2px solid var(--accent-cobalt-soft);
+}

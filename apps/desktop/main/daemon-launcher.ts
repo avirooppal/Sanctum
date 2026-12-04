@@ -1,0 +1,172 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { app } from 'electron';
+
+export interface LaunchedDaemonInfo {
+  readonly httpUrl: string;
+  readonly pipePath: string;
+  readonly bearerToken: string;
+  readonly pid: number;
+  readonly spawnedProcess?: ChildProcess;
+}
+
+interface RuntimeJson {
+  readonly pid?: number;
+  readonly httpUrl?: string;
+  readonly pipePath?: string;
+  readonly bearerToken?: string;
+}
+
+function checkDaemonHealth(httpUrl: string, bearerToken: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const url = new URL('/v1/health', httpUrl);
+      const req = http.request(
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'GET',
+          headers: { Authorization: `Bearer ${bearerToken}` },
+          timeout: 1500,
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode === 200);
+        },
+      );
+      req.on('error', () => resolve(false));
+      req.on('timeout', () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.end();
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function resolveDaemonCliPath(desktopRoot: string): string | null {
+  const candidates = [
+    // Packaged app: extraResources/daemon/apps/daemon/dist/cli.js
+    path.join(process.resourcesPath ?? '', 'daemon', 'apps', 'daemon', 'dist', 'cli.js'),
+    // Monorepo dev build: <repo>/apps/daemon/dist/cli.js
+    path.resolve(desktopRoot, '../daemon/dist/cli.js'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export async function ensureLocalDaemon(desktopRoot: string): Promise<LaunchedDaemonInfo> {
+  const dataDir = path.join(app.getPath('appData'), 'SanctumDesktop');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const runtimePath = path.join(dataDir, 'runtime.json');
+
+  // 1. Reconnect to an already-running local daemon if healthy
+  if (fs.existsSync(runtimePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(runtimePath, 'utf8')) as RuntimeJson;
+      if (parsed.httpUrl && parsed.pipePath && parsed.bearerToken) {
+        const alive = await checkDaemonHealth(parsed.httpUrl, parsed.bearerToken);
+        if (alive) {
+          return {
+            httpUrl: parsed.httpUrl,
+            pipePath: parsed.pipePath,
+            bearerToken: parsed.bearerToken,
+            pid: parsed.pid ?? 0,
+          };
+        }
+      }
+    } catch {
+      // Stale or corrupt runtime.json — spawn a fresh daemon below
+    }
+  }
+
+  // 2. Spawn local Node daemon process
+  const cliPath = resolveDaemonCliPath(desktopRoot);
+  if (!cliPath) {
+    throw new Error('Could not locate Sanctum background daemon entrypoint (apps/daemon/dist/cli.js).');
+  }
+
+  const child = spawn('node', [cliPath], {
+    cwd: path.dirname(cliPath),
+    env: {
+      ...process.env,
+      SANCTUM_DATA_DIR: dataDir,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+
+  return new Promise<LaunchedDaemonInfo>((resolve, reject) => {
+    let settled = false;
+    let stdoutBuf = '';
+    let stderrBuf = '';
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill();
+        reject(new Error(`Timed out waiting for local daemon startup. ${stderrBuf.trim()}`));
+      }
+    }, 15_000);
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBuf += chunk.toString('utf8');
+      const lines = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = lines.pop() ?? '';
+      for (const line of lines) {
+        if (line.startsWith('SANCTUM_DAEMON_READY ')) {
+          try {
+            const info = JSON.parse(line.slice('SANCTUM_DAEMON_READY '.length)) as RuntimeJson;
+            if (info.httpUrl && info.pipePath && info.bearerToken) {
+              settled = true;
+              clearTimeout(timer);
+              resolve({
+                httpUrl: info.httpUrl,
+                pipePath: info.pipePath,
+                bearerToken: info.bearerToken,
+                pid: info.pid ?? child.pid ?? 0,
+                spawnedProcess: child,
+              });
+              return;
+            }
+          } catch {
+            // keep listening
+          }
+        }
+      }
+    });
+
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrBuf += chunk.toString('utf8');
+    });
+
+    child.once('error', (err) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`Failed to spawn local daemon: ${err.message}`));
+      }
+    });
+
+    child.once('exit', (code) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(
+          new Error(
+            `Local daemon exited prematurely (code ${String(code)}). ${stderrBuf.trim()}`,
+          ),
+        );
+      }
+    });
+  });
+}
