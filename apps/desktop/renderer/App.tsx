@@ -129,6 +129,8 @@ export function App() {
   resolvedBgImagesRef.current = resolvedBgImages;
   const fetchingBgImagesRef = useRef<Set<string>>(new Set());
   const pendingJumpRef = useRef<{ threadId: string; messageId: string } | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const justJumpedRef = useRef<boolean>(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const selectedBot = useMemo(
@@ -622,28 +624,43 @@ export function App() {
     };
   }, []);
 
-  // Scroll to target message when jumping from Universal Search
+  // Scroll to target message when jumping from Universal Search, or auto-scroll to latest
   useEffect(() => {
     const jump = pendingJumpRef.current;
-    if (!jump || jump.threadId !== activeThreadId) return;
-    const el = document.querySelector<HTMLElement>(
-      `[data-message-id="${jump.messageId}"]`,
-    );
-    if (!el) return;
-    pendingJumpRef.current = null;
-    el.scrollIntoView({ behavior: 'auto', block: 'center' });
-    setHighlightedMessageId(jump.messageId);
-    const timer = window.setTimeout(() => {
-      setHighlightedMessageId((cur) => (cur === jump.messageId ? null : cur));
-    }, 2600);
-    return () => window.clearTimeout(timer);
-  }, [activeThreadId, activeMessages]);
+    if (jump) {
+      if (jump.threadId !== activeThreadId) {
+        return;
+      }
+      const el = document.querySelector<HTMLElement>(
+        `[data-message-id="${jump.messageId}"]`,
+      );
+      if (el) {
+        pendingJumpRef.current = null;
+        justJumpedRef.current = true;
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
+        setHighlightedMessageId(jump.messageId);
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedMessageId((cur) => (cur === jump.messageId ? null : cur));
+        }, 2600);
+      }
+      return;
+    }
 
-  // Auto-scroll to latest message or typing indicator (skip if a search jump is pending)
-  useEffect(() => {
-    if (pendingJumpRef.current) return;
+    if (justJumpedRef.current) {
+      return;
+    }
+
     chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [activeMessages.length, activeStreamingText, activeApprovals.length, showTypingIndicator]);
+  }, [
+    activeThreadId,
+    activeMessages,
+    activeStreamingText,
+    activeApprovals.length,
+    showTypingIndicator,
+  ]);
 
   const handleGlobalStop = useCallback(async () => {
     if (!window.sanctum) return;
@@ -843,6 +860,7 @@ export function App() {
   // --- Tab Handlers ---
   const handleSelectTab = async (threadId: string) => {
     if (!selectedBot || !window.sanctum) return;
+    justJumpedRef.current = false;
     const botId = selectedBot.id;
     activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: threadId };
     setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: threadId }));
@@ -865,6 +883,7 @@ export function App() {
 
   const handleNewTab = async () => {
     if (!selectedBot || !window.sanctum) return;
+    justJumpedRef.current = false;
     const botId = selectedBot.id;
     const existing = threadsByBotRef.current[botId] ?? [];
     const title = existing.length === 0 ? selectedBot.name : `Chat ${existing.length + 1}`;
@@ -964,6 +983,7 @@ export function App() {
 
   const handleReopenTab = async (threadId: string) => {
     if (!selectedBot || !window.sanctum) return;
+    justJumpedRef.current = false;
     const botId = selectedBot.id;
     const res = await window.sanctum.updateThread(threadId, {
       tabOpen: true,
@@ -1033,6 +1053,7 @@ export function App() {
     setErrorBanner(null);
     try {
       if (rerun) {
+        justJumpedRef.current = false;
         const res = await window.sanctum.rerunFromMessage(activeThreadId, editingMessageId, trimmed);
         if (!res.ok || !res.data.message) {
           setErrorBanner('Could not rerun from edited message.');
@@ -1099,6 +1120,7 @@ export function App() {
     setSearchOpen(false);
     setErrorBanner(null);
 
+    justJumpedRef.current = false;
     pendingJumpRef.current = { threadId: result.threadId, messageId: result.messageId };
 
     // Load bot's threads so we can reopen the tab if closed and activate it
@@ -1214,6 +1236,7 @@ export function App() {
   const handleSendMessage = async () => {
     const text = draft.trim();
     if (!text || !activeThreadId || !window.sanctum || sending) return;
+    justJumpedRef.current = false;
     setSending(true);
     setSendingThreadId(activeThreadId);
     setErrorBanner(null);

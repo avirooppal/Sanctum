@@ -872,6 +872,11 @@ select:focus-visible {
   color: #FFFFFF;
 }
 
+[data-theme="dark"] .btn-danger {
+  background: #C62828;
+  color: #FFFFFF;
+}
+
 .btn-danger:hover:not(:disabled) {
   opacity: 0.92;
 }
