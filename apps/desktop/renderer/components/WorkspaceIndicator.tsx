@@ -296,31 +296,80 @@ export function WorkspaceIndicator({
           })}
         </div>
 
-        <button
-          type="button"
-          className={`workspace-history-btn ${historyOpen ? 'open' : ''}`.trim()}
-          data-testid="workspace-history-btn"
-          aria-label={
-            historyThreads.length > 0
-              ? `Chat history (${historyThreads.length})`
-              : 'Chat history'
-          }
-          aria-expanded={historyOpen}
-          title="Chat history"
-          onClick={() => {
-            setMenuSlot(null);
-            setTooltipSlot(null);
-            setRenamingSlot(null);
-            setHistoryOpen((prev) => !prev);
-          }}
-        >
-          <History size={14} strokeWidth={1.7} />
-          {historyThreads.length > 0 && (
-            <span className="workspace-history-count" data-testid="workspace-history-count">
-              {historyThreads.length}
-            </span>
+        <div className="workspace-history-anchor">
+          <button
+            type="button"
+            className={`workspace-history-btn ${historyOpen ? 'open' : ''}`.trim()}
+            data-testid="workspace-history-btn"
+            aria-label={
+              historyThreads.length > 0
+                ? `Chat history (${historyThreads.length})`
+                : 'Chat history'
+            }
+            aria-expanded={historyOpen}
+            title="Chat history"
+            onClick={() => {
+              setMenuSlot(null);
+              setTooltipSlot(null);
+              setRenamingSlot(null);
+              setHistoryOpen((prev) => !prev);
+            }}
+          >
+            <History size={14} strokeWidth={1.7} />
+            {historyThreads.length > 0 && (
+              <span className="workspace-history-count" data-testid="workspace-history-count">
+                {historyThreads.length}
+              </span>
+            )}
+          </button>
+
+          {historyOpen && (
+            <div
+              className="workspace-popover workspace-history-popover"
+              role="menu"
+              aria-label="Chat history"
+              data-testid="workspace-history-popover"
+            >
+              <div className="workspace-popover-heading">Chat history</div>
+              {historyThreads.length === 0 ? (
+                <div className="workspace-popover-empty" data-testid="workspace-history-empty">
+                  No older chats yet
+                </div>
+              ) : (
+                historyThreads.map((t) => (
+                  <div key={t.id} className="workspace-history-row">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="workspace-popover-item"
+                      data-testid={`history-thread-${t.id}`}
+                      onClick={() => {
+                        setHistoryOpen(false);
+                        void onOpenHistoryThread(t.id);
+                      }}
+                    >
+                      <span className="row-truncate">{t.title}</span>
+                      <span className="workspace-history-date">{formatHistoryDate(t.updatedAt)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-mini icon-mini-danger"
+                      data-testid={`delete-history-thread-${t.id}`}
+                      aria-label={`Delete ${t.title}`}
+                      title={`Delete ${t.title} permanently`}
+                      onClick={() => {
+                        setHistoryOpen(false);
+                        onRequestDeleteThread(t);
+                      }}
+                    >
+                      <Trash2 size={13} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           )}
-        </button>
+        </div>
 
         {tooltipMeta && tooltipSlot !== null && (
           <div
@@ -431,53 +480,6 @@ export function WorkspaceIndicator({
               onKeyDown={(e) => handleRenameKeyDown(e, renamingThread)}
               aria-label={`Rename workspace ${renamingSlot}`}
             />
-          </div>
-        )}
-
-        {historyOpen && (
-          <div
-            className="workspace-popover workspace-history-popover"
-            role="menu"
-            aria-label="Chat history"
-            data-testid="workspace-history-popover"
-          >
-            <div className="workspace-popover-heading">Chat history</div>
-            {historyThreads.length === 0 ? (
-              <div className="workspace-popover-empty" data-testid="workspace-history-empty">
-                No older chats yet
-              </div>
-            ) : (
-              historyThreads.map((t) => (
-                <div key={t.id} className="workspace-history-row">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="workspace-popover-item"
-                    data-testid={`history-thread-${t.id}`}
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      void onOpenHistoryThread(t.id);
-                    }}
-                  >
-                    <span className="row-truncate">{t.title}</span>
-                    <span className="workspace-history-date">{formatHistoryDate(t.updatedAt)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-mini icon-mini-danger"
-                    data-testid={`delete-history-thread-${t.id}`}
-                    aria-label={`Delete ${t.title}`}
-                    title={`Delete ${t.title} permanently`}
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      onRequestDeleteThread(t);
-                    }}
-                  >
-                    <Trash2 size={13} strokeWidth={1.7} />
-                  </button>
-                </div>
-              ))
-            )}
           </div>
         )}
       </div>

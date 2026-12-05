@@ -130,6 +130,7 @@ export function App() {
   const [resolvedBgImages, setResolvedBgImages] = useState<Record<string, string>>({});
 
   const subscribedThreadsRef = useRef<Set<string>>(new Set());
+  const baselineMsgIdsRef = useRef<Map<string, Set<string>>>(new Map());
   const loadedThreadsRef = useRef<Set<string>>(new Set());
   const runThreadByIdRef = useRef<Record<string, string>>({});
   const botsRef = useRef<Bot[]>(bots);
@@ -320,6 +321,23 @@ export function App() {
     if (!window.sanctum || subscribedThreadsRef.current.has(threadId)) return;
     subscribedThreadsRef.current.add(threadId);
     try {
+      // Seed baseline historical message IDs BEFORE opening SSE (?after=0) so initial
+      // backlog replay on startup/reload never marks pre-existing idle threads as unread.
+      if (!baselineMsgIdsRef.current.has(threadId)) {
+        const msgsRes = await window.sanctum.listMessages(threadId, 0);
+        const ids = new Set<string>(
+          msgsRes.ok && Array.isArray(msgsRes.data.messages)
+            ? msgsRes.data.messages.map((m) => m.id)
+            : [],
+        );
+        baselineMsgIdsRef.current.set(threadId, ids);
+        if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+          loadedThreadsRef.current.add(threadId);
+          setMessagesByThread((prev) =>
+            prev[threadId] ? prev : { ...prev, [threadId]: msgsRes.data.messages! },
+          );
+        }
+      }
       await window.sanctum.subscribeThread(threadId, 0);
     } catch {
       subscribedThreadsRef.current.delete(threadId);
@@ -329,6 +347,7 @@ export function App() {
   const unsubscribeThreadSafe = useCallback((threadId: string) => {
     if (!window.sanctum || !subscribedThreadsRef.current.has(threadId)) return;
     subscribedThreadsRef.current.delete(threadId);
+    baselineMsgIdsRef.current.delete(threadId);
     void window.sanctum.unsubscribeThread(threadId);
   }, []);
 
@@ -598,6 +617,7 @@ export function App() {
       switch (ev.type) {
         case 'message_created': {
           const msg = ev.message;
+          const wasHistorical = baselineMsgIdsRef.current.get(msg.threadId)?.has(msg.id) ?? false;
           setMessagesByThread((prev) => {
             const list = prev[msg.threadId] ?? [];
             if (list.some((m) => m.id === msg.id)) return prev;
@@ -614,7 +634,7 @@ export function App() {
                     (t) => t.workspaceSlot === curSlot,
                   )
                 : null;
-            if (curThread?.id !== msg.threadId) {
+            if (!wasHistorical && curThread?.id !== msg.threadId) {
               setUnreadThreadIds((prev) => {
                 if (prev.has(msg.threadId)) return prev;
                 const next = new Set(prev);
