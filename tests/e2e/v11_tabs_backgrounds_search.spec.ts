@@ -271,61 +271,67 @@ test.describe('T-13 Browser Chat Tabs, Edit/Delete Confirmations + Safe Rerun, C
     }
   });
 
-  test('1. Browser-style chat tabs: new, rename, reorder, close/reopen, overflow, background working dot, shared memory & reload persistence', async () => {
-    await expect(page.getByTestId('chat-tab-bar')).toBeVisible();
-    const initialTab = page.locator('.chat-tab').first();
-    const initialTabId = (await initialTab.getAttribute('data-testid'))!.replace('chat-tab-', '');
-    await expect(initialTab).toContainText('Inbox Triage');
+  test('1. Workspace slots: create, rename, clear/reopen from History, background working dot, shared memory & reload persistence', async () => {
+    await expect(page.getByTestId('workspace-indicator-pill')).toBeVisible();
+    await expect(page.getByTestId('chat-tab-bar')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute(
+      'data-thread-title',
+      'Inbox Triage',
+    );
 
-    // Create Tab 2 & rename via double-click
-    await page.getByTestId('new-chat-tab-btn').click();
-    await expect(page.locator('.chat-tab')).toHaveCount(2);
-    const tab2 = page.locator('.chat-tab').nth(1);
-    const tab2Id = (await tab2.getAttribute('data-testid'))!.replace('chat-tab-', '');
+    // Click empty Slot 2 & rename via right-click -> Rename
+    await page.getByTestId('workspace-slot-2').click();
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-used', 'true');
+    const slot2Id = (await page.getByTestId('workspace-slot-2').getAttribute('data-thread-id'))!;
 
-    await page.getByTestId(`chat-tab-trigger-${tab2Id}`).dblclick();
-    const renameInput = page.getByTestId(`chat-tab-rename-input-${tab2Id}`);
+    await page.getByTestId('workspace-slot-2').click({ button: 'right' });
+    await page.getByTestId('workspace-slot-rename-2').click();
+    const renameInput = page.getByTestId('workspace-rename-input');
     await expect(renameInput).toBeVisible();
     await renameInput.fill('Research Notes');
     await renameInput.press('Enter');
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toContainText('Research Notes');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute(
+      'data-thread-title',
+      'Research Notes',
+    );
 
-    // Create Tab 3 & rename via menu -> Rename
-    await page.getByTestId('new-chat-tab-btn').click();
-    await expect(page.locator('.chat-tab')).toHaveCount(3);
-    const tab3 = page.locator('.chat-tab').nth(2);
-    const tab3Id = (await tab3.getAttribute('data-testid'))!.replace('chat-tab-', '');
+    // Click empty Slot 3 & rename via Shift+F10 -> Rename
+    await page.getByTestId('workspace-slot-3').click();
+    await expect(page.getByTestId('workspace-slot-3')).toHaveAttribute('data-slot-used', 'true');
+    await page.getByTestId('workspace-slot-3').focus();
+    await page.keyboard.press('Shift+F10');
+    await page.getByTestId('workspace-slot-rename-3').click();
+    await page.getByTestId('workspace-rename-input').fill('Sprint Plan');
+    await page.getByTestId('workspace-rename-input').press('Enter');
+    await expect(page.getByTestId('workspace-slot-3')).toHaveAttribute(
+      'data-thread-title',
+      'Sprint Plan',
+    );
 
-    await page.getByTestId(`chat-tab-menu-btn-${tab3Id}`).click();
-    await page.getByTestId(`chat-tab-rename-action-${tab3Id}`).click();
-    await page.getByTestId(`chat-tab-rename-input-${tab3Id}`).fill('Sprint Plan');
-    await page.getByTestId(`chat-tab-rename-input-${tab3Id}`).press('Enter');
-    await expect(page.getByTestId(`chat-tab-${tab3Id}`)).toContainText('Sprint Plan');
+    // Clear Slot 2 ("Research Notes") -> keeps history, increments History badge
+    await page.getByTestId('workspace-slot-2').click({ button: 'right' });
+    await page.getByTestId('workspace-slot-clear-2').click();
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-used', 'false');
+    await expect(page.getByTestId('workspace-history-count')).toHaveText('1');
 
-    // Reorder Tab 3 ("Sprint Plan") left so order becomes: Inbox Triage, Sprint Plan, Research Notes
-    await page.getByTestId(`chat-tab-menu-btn-${tab3Id}`).click();
-    await page.getByTestId(`chat-tab-move-left-${tab3Id}`).click();
-    await expect(page.locator('.chat-tab').nth(1)).toContainText('Sprint Plan');
-    await expect(page.locator('.chat-tab').nth(2)).toContainText('Research Notes');
+    // Reopen "Research Notes" from History popover -> assigns into free Slot 2
+    await page.getByTestId('workspace-history-btn').click();
+    await expect(page.getByTestId(`history-thread-${slot2Id}`)).toBeVisible();
+    await page.getByTestId(`history-thread-${slot2Id}`).click();
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute(
+      'data-thread-title',
+      'Research Notes',
+    );
 
-    // Close "Research Notes" -> keeps history, increments Closed chats badge
-    await page.getByTestId(`chat-tab-close-${tab2Id}`).click();
-    await expect(page.locator('.chat-tab')).toHaveCount(2);
-    await expect(page.getByTestId('closed-tabs-count')).toHaveText('1');
-
-    // Reopen "Research Notes" from Closed chats popover
-    await page.getByTestId('closed-tabs-btn').click();
-    await expect(page.getByTestId(`reopen-tab-${tab2Id}`)).toBeVisible();
-    await page.getByTestId(`reopen-tab-${tab2Id}`).click();
-    await expect(page.locator('.chat-tab')).toHaveCount(3);
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toHaveAttribute('data-active', 'true');
-
-    // Shared memory across tabs: check Memory note on Nova while on Tab 2
+    // Shared memory across slots: check Memory note on Nova while on Slot 2
     await page.getByTestId('chat-header-pill').click();
     await expect(page.getByTestId('overview-memory-row')).toContainText('1 / 200 notes');
     await page.getByTestId('panel-close-btn').click();
 
-    // Start a delayed run on "Research Notes" (tab2) and switch back to Tab 1 -> tab2 shows 'working' dot
+    // Start a delayed run on "Research Notes" (Slot 2) and switch back to Slot 1 -> Slot 2 shows 'working'
     fixture.mockProvider.enqueueTurn({
       content: 'Delayed background tab reply finished.',
       delayMs: 1300,
@@ -334,50 +340,34 @@ test.describe('T-13 Browser Chat Tabs, Edit/Delete Confirmations + Safe Rerun, C
     await composer.fill('Background task check');
     await composer.press('Enter');
 
-    await page.getByTestId(`chat-tab-trigger-${initialTabId}`).click();
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toHaveAttribute(
-      'data-tab-status',
+    await page.getByTestId('workspace-slot-1').click();
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute(
+      'data-slot-status',
       'working',
     );
-    await expect(page.getByTestId(`chat-tab-status-${tab2Id}`)).toBeVisible();
-    // Wait for background run to finish cleanly
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toHaveAttribute(
-      'data-tab-status',
-      'idle',
+    // Wait for background run to finish -> marks Slot 2 as unread (circle)
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute(
+      'data-slot-status',
+      'unread',
       { timeout: 5000 },
     );
 
-    // Overflow test: open 6 more tabs (9 open total) -> overflow menu & horizontal scroll appear cleanly
-    for (let i = 0; i < 6; i += 1) {
-      await page.getByTestId('new-chat-tab-btn').click();
-    }
-    await expect(page.locator('.chat-tab')).toHaveCount(9);
-    await expect(page.getByTestId('chat-tabs-overflow-btn')).toBeVisible();
-
-    const stripOverflows = await page.evaluate(() => {
-      const el = document.querySelector('.chat-tab-strip');
-      return el ? el.scrollWidth > el.clientWidth : false;
-    });
-    expect(stripOverflows).toBe(true);
-
-    // Activate "Research Notes" via overflow menu, then reload and verify persistence
-    await page.getByTestId('chat-tabs-overflow-btn').click();
-    await page.getByTestId(`overflow-tab-item-${tab2Id}`).click();
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toHaveAttribute('data-active', 'true');
+    // Activate Slot 2, reload and verify active slot + messages persist
+    await page.getByTestId('workspace-slot-2').click();
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-active', 'true');
 
     await page.reload();
-    await expect(page.locator('.chat-tab')).toHaveCount(9);
-    await expect(page.getByTestId(`chat-tab-${tab2Id}`)).toHaveAttribute('data-active', 'true');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-active', 'true');
     await expect(page.getByTestId('chat-stream')).toContainText(
       'Delayed background tab reply finished.',
     );
 
-    // Switch back to Inbox Triage tab and verify shared memory & original content remain intact
-    await page.getByTestId(`chat-tab-trigger-${initialTabId}`).click();
+    // Switch back to Slot 1 (Inbox Triage) and verify shared memory & original content remain intact
+    await page.getByTestId('workspace-slot-1').click();
     await expect(page.getByTestId('chat-stream')).toContainText('zephyrInvoice');
   });
 
-  test('2. Edit & Delete confirmations (bot loss summary, tab delete, message delete) + Safe Rerun approval guard', async () => {
+  test('2. Edit & Delete confirmations (bot loss summary, slot delete, message delete) + Safe Rerun approval guard', async () => {
     // 2a. Bot delete confirmation shows exact loss counts and deletes bot
     const dispRow = page.locator('[data-bot-name="Disposable"]');
     await expect(dispRow).toBeVisible();
@@ -394,28 +384,27 @@ test.describe('T-13 Browser Chat Tabs, Edit/Delete Confirmations + Safe Rerun, C
     await expect(botModal).toHaveCount(0);
     await expect(page.locator('[data-bot-name="Disposable"]')).toHaveCount(0);
 
-    // 2b. Tab delete (separate from close) shows message count and permanently deletes tab
-    await page.getByTestId('new-chat-tab-btn').click();
-    const tempTab = page.locator('.chat-tab[data-active="true"]');
-    const tempTabId = (await tempTab.getAttribute('data-testid'))!.replace('chat-tab-', '');
+    // 2b. Slot delete (separate from clear) shows message count and permanently deletes chat
+    await page.getByTestId('workspace-slot-4').click();
+    await expect(page.getByTestId('workspace-slot-4')).toHaveAttribute('data-slot-active', 'true');
     fixture.mockProvider.enqueueTurn({ content: 'Tab delete reply.' });
     const composer = page.getByTestId('composer-input');
     await composer.fill('Tab delete prompt');
     await composer.press('Enter');
     await expect(page.getByTestId('chat-stream')).toContainText('Tab delete reply.');
 
-    await page.getByTestId(`chat-tab-menu-btn-${tempTabId}`).click();
-    await page.getByTestId(`chat-tab-delete-action-${tempTabId}`).click();
+    await page.getByTestId('workspace-slot-4').click({ button: 'right' });
+    await page.getByTestId('workspace-slot-delete-4').click();
     const tabDelModal = page.getByTestId('confirm-delete-tab-modal');
     await expect(tabDelModal).toBeVisible();
     await expect(page.getByTestId('confirm-delete-loss-summary')).toContainText('2 message(s)');
     await page.getByTestId('confirm-delete-confirm-btn').click();
     await expect(tabDelModal).toHaveCount(0);
-    await expect(page.getByTestId(`chat-tab-${tempTabId}`)).toHaveCount(0);
+    await expect(page.getByTestId('workspace-slot-4')).toHaveAttribute('data-slot-used', 'false');
 
     // 2c. Safe Rerun: Nova has full_access + allowSendAsUser=true.
     // First send executes send_email automatically; editing + "Save & rerun from here" MUST force approval!
-    await page.getByTestId('new-chat-tab-btn').click();
+    await page.getByTestId('workspace-slot-5').click();
     fixture.mockProvider.enqueueTurns([
       {
         toolCalls: [
@@ -598,7 +587,11 @@ test.describe('T-13 Browser Chat Tabs, Edit/Delete Confirmations + Safe Rerun, C
 
     await expect(page.getByTestId('universal-search-modal')).toHaveCount(0);
     await expect(page.getByTestId('chat-header-pill')).toContainText('Quill');
-    await expect(page.locator('.chat-tab[data-active="true"]')).toContainText('Archived Brief');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-2')).toHaveAttribute(
+      'data-thread-title',
+      'Archived Brief',
+    );
     await expect(page.getByTestId('chat-stream')).toContainText(
       'Found zephyrInvoice inside Quill archived brief.',
     );

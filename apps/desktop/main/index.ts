@@ -290,6 +290,37 @@ function registerIpcHandlers(): void {
     },
   );
 
+  ipcMain.handle(
+    'sanctum:set-active-workspace-slot',
+    async (_event, botId: string, activeSlot: number) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/bots/${encodeURIComponent(botId)}/workspace-slot`,
+        { activeSlot },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:assign-thread-workspace-slot',
+    async (
+      _event,
+      botId: string,
+      threadId: string,
+      slot: number,
+      displaceToHistory?: boolean,
+    ) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/threads/${encodeURIComponent(threadId)}/assign-slot`,
+        {
+          slot,
+          ...(displaceToHistory !== undefined ? { displaceToHistory } : {}),
+        },
+      );
+    },
+  );
+
   ipcMain.handle('sanctum:set-window-theme', (_event, theme: 'light' | 'dark') => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       try {

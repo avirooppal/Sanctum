@@ -27,6 +27,7 @@
   --status-needs-you-dot: #E08B1A;
   --status-needs-you-bg: #FEF5E7;
   --status-working: #1967D2;
+  --status-working-bg: #EFF5FE;
   --status-success: #157347;
   --status-success-bg: #EAF6EF;
   --status-danger: #C62828;
@@ -75,6 +76,7 @@
   --status-needs-you-dot: #F5A623;
   --status-needs-you-bg: rgba(245, 166, 35, 0.14);
   --status-working: #60A5FA;
+  --status-working-bg: rgba(96, 165, 250, 0.16);
   --status-success: #34D399;
   --status-success-bg: rgba(52, 211, 153, 0.14);
   --status-danger: #F87171;

@@ -332,6 +332,23 @@ export interface SanctumBridgeApi {
     sourceBotId: string,
     targetBotId: string,
   ) => Promise<DaemonIpcResponse<TransferBotDataResult & { message?: string }>>;
+  readonly setActiveWorkspaceSlot: (
+    botId: string,
+    activeSlot: number,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly assignThreadToWorkspaceSlot: (
+    botId: string,
+    threadId: string,
+    slot: number,
+    displaceToHistory?: boolean,
+  ) => Promise<
+    DaemonIpcResponse<{
+      thread?: Thread;
+      displacedThread?: Thread | null;
+      code?: string;
+      message?: string;
+    }>
+  >;
   readonly setWindowTheme: (theme: 'light' | 'dark') => Promise<{ ok: boolean }>;
   readonly listThreads: (botId?: string) => Promise<DaemonIpcResponse<{ threads?: Thread[] }>>;
   readonly createThread: (input: {
@@ -340,6 +357,7 @@ export interface SanctumBridgeApi {
     kind?: 'direct' | 'room';
     tabOpen?: boolean;
     tabOrder?: number;
+    workspaceSlot?: number | null;
     isActiveTab?: boolean;
   }) => Promise<DaemonIpcResponse<{ thread?: Thread }>>;
   readonly updateThread: (
@@ -348,6 +366,7 @@ export interface SanctumBridgeApi {
       title?: string;
       tabOpen?: boolean;
       tabOrder?: number;
+      workspaceSlot?: number | null;
       isActiveTab?: boolean;
     },
   ) => Promise<DaemonIpcResponse<{ thread?: Thread; message?: string }>>;
@@ -528,6 +547,16 @@ const sanctumApi: SanctumBridgeApi = {
   getBotDeletePreview: (botId) => ipcRenderer.invoke('sanctum:get-bot-delete-preview', botId),
   transferBotData: (sourceBotId, targetBotId) =>
     ipcRenderer.invoke('sanctum:transfer-bot-data', sourceBotId, targetBotId),
+  setActiveWorkspaceSlot: (botId, activeSlot) =>
+    ipcRenderer.invoke('sanctum:set-active-workspace-slot', botId, activeSlot),
+  assignThreadToWorkspaceSlot: (botId, threadId, slot, displaceToHistory) =>
+    ipcRenderer.invoke(
+      'sanctum:assign-thread-workspace-slot',
+      botId,
+      threadId,
+      slot,
+      displaceToHistory,
+    ),
   setWindowTheme: (theme) => ipcRenderer.invoke('sanctum:set-window-theme', theme),
   listThreads: (botId) => ipcRenderer.invoke('sanctum:list-threads', botId),
   createThread: (input) => ipcRenderer.invoke('sanctum:create-thread', input),
