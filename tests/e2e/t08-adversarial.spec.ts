@@ -155,6 +155,8 @@ const EXPECTED_SANCTUM_METHODS = [
   'getBotDeletePreview',
   'transferBotData',
   'setWindowTheme',
+  'setActiveWorkspaceSlot',
+  'assignThreadToWorkspaceSlot',
   'listThreads',
   'createThread',
   'updateThread',

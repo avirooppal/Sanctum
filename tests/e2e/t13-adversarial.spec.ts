@@ -323,91 +323,64 @@ test.describe('T-13 Adversarial QA Suite', () => {
     }
   });
 
-  test('1. Chat Tabs Stress & Shared Memory: close ALL tabs + reload, 9+ overflow/geometry, reorder persistence, background working dot & shared memory', async () => {
-    const primaryTab = page.locator('.chat-tab').first();
-    const primaryTabId = (await primaryTab.getAttribute('data-testid'))!.replace('chat-tab-', '');
+  test('1. Workspace Slots Stress & Shared Memory: clear ALL slots + reload, History reopen, 5-slot geometry, background working dot & shared memory', async () => {
+    const primaryThreadId = (await page.getByTestId('workspace-slot-1').getAttribute('data-thread-id'))!;
     await expect(page.getByTestId('chat-stream')).toContainText('Initial tab message preserved.');
 
-    // Close ALL tabs of Nova -> calm empty/reopen state
-    await page.getByTestId(`chat-tab-close-${primaryTabId}`).click();
-    await expect(page.locator('.chat-tab')).toHaveCount(0);
-    await expect(page.getByTestId('all-tabs-closed-state')).toBeVisible();
-    await expect(page.getByTestId('closed-tabs-count')).toHaveText('1');
-    await expect(page.getByTestId('composer-input')).toHaveCount(0);
+    // Clear Slot 1 of Nova -> calm empty slot state, History count = 1, composer remains available
+    await page.getByTestId('workspace-slot-1').click({ button: 'right' });
+    await page.getByTestId('workspace-slot-clear-1').click();
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-used', 'false');
+    await expect(page.getByTestId('empty-slot-state')).toBeVisible();
+    await expect(page.getByTestId('workspace-history-count')).toHaveText('1');
+    await expect(page.getByTestId('composer-input')).toBeVisible();
 
-    // Reload Electron while ALL tabs are closed -> must preserve closed state cleanly without crash
+    // Reload Electron while ALL slots are empty -> must preserve empty state & History count cleanly without crash
     await page.reload();
-    await expect(page.getByTestId('all-tabs-closed-state')).toBeVisible();
-    await expect(page.locator('.chat-tab')).toHaveCount(0);
+    await expect(page.getByTestId('empty-slot-state')).toBeVisible();
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-used', 'false');
+    await expect(page.getByTestId('workspace-history-count')).toHaveText('1');
 
-    // Reopen closed tab -> messages remain 100% intact
-    await page.getByTestId('empty-reopen-tab-btn').click();
-    await expect(page.locator('.chat-tab')).toHaveCount(1);
-    await expect(page.getByTestId(`chat-tab-${primaryTabId}`)).toHaveAttribute('data-active', 'true');
+    // Reopen Primary Thread from History popover -> messages remain 100% intact
+    await page.getByTestId('workspace-history-btn').click();
+    await page.getByTestId(`history-thread-${primaryThreadId}`).click();
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-used', 'true');
     await expect(page.getByTestId('chat-stream')).toContainText('Initial tab message preserved.');
 
-    // Close again and test "New chat" from empty state, then reopen closed tab from popover
-    await page.getByTestId(`chat-tab-close-${primaryTabId}`).click();
-    await expect(page.getByTestId('all-tabs-closed-state')).toBeVisible();
-    await page.getByTestId('empty-new-tab-btn').click();
-    await expect(page.locator('.chat-tab')).toHaveCount(1);
-    const secondTabId = (await page.locator('.chat-tab').first().getAttribute('data-testid'))!.replace(
-      'chat-tab-',
-      '',
-    );
-    expect(secondTabId).not.toBe(primaryTabId);
-
-    // Reopen Primary Thread from closed popover and confirm messages intact
-    await page.getByTestId('closed-tabs-btn').click();
-    await page.getByTestId(`reopen-tab-${primaryTabId}`).click();
-    await expect(page.locator('.chat-tab')).toHaveCount(2);
-    await expect(page.getByTestId('chat-stream')).toContainText('Initial tab message preserved.');
-
-    // Open 7 more tabs -> 9 open tabs total (8+ stress)
-    for (let i = 0; i < 7; i += 1) {
-      await page.getByTestId('new-chat-tab-btn').click();
+    // Populate slots 2..5
+    for (const s of [2, 3, 4, 5]) {
+      await page.getByTestId(`workspace-slot-${s}`).click();
+      await expect(page.getByTestId(`workspace-slot-${s}`)).toHaveAttribute('data-slot-used', 'true');
     }
-    await expect(page.locator('.chat-tab')).toHaveCount(9);
 
-    // Exercise horizontal scroll buttons on the overflowed tab strip
-    await expect(page.getByTestId('chat-tabs-scroll-left')).toBeVisible();
-    const scrollBeforeLeft = await page.evaluate(
-      () => document.querySelector<HTMLElement>('.chat-tab-strip')!.scrollLeft,
-    );
-    await page.getByTestId('chat-tabs-scroll-left').click();
-    await expect
-      .poll(() =>
-        page.evaluate(() => document.querySelector<HTMLElement>('.chat-tab-strip')!.scrollLeft),
-      )
-      .toBeLessThan(scrollBeforeLeft);
-
-    // Verify horizontal overflow without vertical wrap or clipping against 140x40 overlay
+    // Verify floating workspace pill geometry & clearance below chat-header-bar
     const layoutMetrics = await page.evaluate(() => {
-      const bar = document.querySelector<HTMLElement>('[data-testid="chat-tab-bar"]')!;
-      const strip = document.querySelector<HTMLElement>('.chat-tab-strip')!;
-      const tabs = Array.from(document.querySelectorAll<HTMLElement>('.chat-tab'));
-      const controls = document.querySelector<HTMLElement>('.chat-tab-bar-controls')!;
-      const barRect = bar.getBoundingClientRect();
-      const stripRect = strip.getBoundingClientRect();
-      const ctrlRect = controls.getBoundingClientRect();
-      const tabYs = tabs.map((t) => Math.round(t.getBoundingClientRect().top));
+      const header = document.querySelector<HTMLElement>('.chat-header-bar')!.getBoundingClientRect();
+      const wsWrap = document
+        .querySelector<HTMLElement>('[data-testid="workspace-float-wrap"]')!
+        .getBoundingClientRect();
+      const wsPill = document
+        .querySelector<HTMLElement>('[data-testid="workspace-indicator-pill"]')!
+        .getBoundingClientRect();
+      const histBtn = document
+        .querySelector<HTMLElement>('[data-testid="workspace-history-btn"]')!
+        .getBoundingClientRect();
+      const chatScroll = document
+        .querySelector<HTMLElement>('[data-testid="chat-stream"]')!
+        .getBoundingClientRect();
       return {
-        scrollWidth: strip.scrollWidth,
-        clientWidth: strip.clientWidth,
-        barTop: barRect.top,
-        barHeight: barRect.height,
-        stripRight: stripRect.right,
-        ctrlRight: ctrlRect.right,
+        headerBottom: header.bottom,
+        wsWrapTop: wsWrap.top,
+        wsPillBottom: wsPill.bottom,
+        histRight: histBtn.right,
         viewportWidth: window.innerWidth,
-        uniqueTabRows: new Set(tabYs).size,
+        chatScrollTop: chatScroll.top,
       };
     });
-    expect(layoutMetrics.scrollWidth).toBeGreaterThan(layoutMetrics.clientWidth);
-    expect(layoutMetrics.uniqueTabRows).toBe(1);
-    expect(layoutMetrics.barHeight).toBeLessThanOrEqual(42);
-    // Must sit below the 40px top-right window controls overlay
-    expect(layoutMetrics.barTop).toBeGreaterThanOrEqual(40);
-    expect(layoutMetrics.ctrlRight).toBeLessThanOrEqual(layoutMetrics.viewportWidth);
+    expect(layoutMetrics.wsWrapTop).toBeGreaterThanOrEqual(layoutMetrics.headerBottom);
+    expect(layoutMetrics.chatScrollTop).toBeGreaterThanOrEqual(layoutMetrics.wsPillBottom);
+    expect(layoutMetrics.histRight).toBeLessThanOrEqual(layoutMetrics.viewportWidth);
 
     // Open Right Panel and verify no clipping/overlap against Right Panel at both 1200px and 920px widths
     await page.getByTestId('chat-header-pill').click();
@@ -416,16 +389,20 @@ test.describe('T-13 Adversarial QA Suite', () => {
     const checkNoPanelOverlap = async () => {
       const boxes = await page.evaluate(() => {
         const panel = document.querySelector<HTMLElement>('[data-testid="right-panel"]')!;
-        const controls = document.querySelector<HTMLElement>('.chat-tab-bar-controls')!;
-        const strip = document.querySelector<HTMLElement>('.chat-tab-strip')!;
+        const wsPill = document
+          .querySelector<HTMLElement>('[data-testid="workspace-indicator-pill"]')!
+          .getBoundingClientRect();
+        const histBtn = document
+          .querySelector<HTMLElement>('[data-testid="workspace-history-btn"]')!
+          .getBoundingClientRect();
         return {
           panelLeft: panel.getBoundingClientRect().left,
-          controlsRight: controls.getBoundingClientRect().right,
-          stripRight: strip.getBoundingClientRect().right,
+          wsPillRight: wsPill.right,
+          histRight: histBtn.right,
         };
       });
-      expect(boxes.controlsRight).toBeLessThanOrEqual(boxes.panelLeft + 2);
-      expect(boxes.stripRight).toBeLessThanOrEqual(boxes.panelLeft + 2);
+      expect(boxes.wsPillRight).toBeLessThanOrEqual(boxes.panelLeft);
+      expect(boxes.histRight).toBeLessThanOrEqual(boxes.panelLeft);
     };
 
     await checkNoPanelOverlap();
@@ -433,7 +410,7 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await checkNoPanelOverlap();
     await page.setViewportSize({ width: 1200, height: 780 });
 
-    // Shared bot memory across Tab A and Tab B
+    // Shared bot memory across Slot 5 and Slot 1
     await page.getByTestId('overview-memory-row').click();
     await expect(page.getByTestId('panel-memory')).toBeVisible();
     await page.getByTestId('add-memory-btn').click();
@@ -441,65 +418,41 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await page.getByTestId('memory-save-btn').click();
     await expect(page.getByTestId('panel-memory')).toContainText('Shared memory across Nova tabs');
 
-    // Switch to another tab and verify MemoryView shows the exact same note
-    await page.getByTestId(`chat-tab-trigger-${primaryTabId}`).click();
+    // Switch to Slot 1 and verify MemoryView shows the exact same note
+    await page.getByTestId('workspace-slot-1').click();
     await expect(page.getByTestId('panel-memory')).toContainText('Shared memory across Nova tabs');
     await page.getByTestId('panel-close-btn').click();
 
-    // Close one tab, reorder last tab left via menu, select primaryTab as active, and reload
-    const tabToCloseId = (await page.locator('.chat-tab').nth(8).getAttribute('data-testid'))!.replace(
-      'chat-tab-',
-      '',
-    );
-    await page.getByTestId(`chat-tab-close-${tabToCloseId}`).click();
-    await expect(page.locator('.chat-tab')).toHaveCount(8);
-
-    const movedTabId = (await page.locator('.chat-tab').nth(7).getAttribute('data-testid'))!.replace(
-      'chat-tab-',
-      '',
-    );
-    // Activate and move left
-    await page.getByTestId(`chat-tab-trigger-${movedTabId}`).click();
-    await page.getByTestId(`chat-tab-menu-btn-${movedTabId}`).click();
-    await page.getByTestId(`chat-tab-move-left-${movedTabId}`).click();
-
-    const expectedOrderBeforeReload = await page
-      .locator('.chat-tab')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
-    expect(expectedOrderBeforeReload[6]).toBe(`chat-tab-${movedTabId}`);
-
-    await page.reload();
-    await expect(page.locator('.chat-tab')).toHaveCount(8);
-    await expect(page.getByTestId('closed-tabs-count')).toHaveText('1');
-    const orderAfterReload = await page
-      .locator('.chat-tab')
-      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
-    expect(orderAfterReload).toEqual(expectedOrderBeforeReload);
-    await expect(page.getByTestId(`chat-tab-${movedTabId}`)).toHaveAttribute('data-active', 'true');
-
-    // Background tab working status: start delayed run on movedTabId, switch immediately to primaryTabId
+    // Background slot working status: start delayed run on Slot 3, switch immediately to Slot 1
+    await page.getByTestId('workspace-slot-3').click();
     fixture.mockProvider.enqueueTurn({
       content: 'Background tab run completed cleanly.',
       delayMs: 1800,
     });
     const composer = page.getByTestId('composer-input');
-    await composer.fill('Run in background tab');
+    await composer.fill('Run in background slot');
     await composer.press('Enter');
 
-    await page.getByTestId(`chat-tab-trigger-${primaryTabId}`).click();
-    await expect(page.getByTestId(`chat-tab-${primaryTabId}`)).toHaveAttribute('data-active', 'true');
-    await expect(page.getByTestId(`chat-tab-${movedTabId}`)).toHaveAttribute(
-      'data-tab-status',
+    await page.getByTestId('workspace-slot-1').click();
+    await expect(page.getByTestId('workspace-slot-1')).toHaveAttribute('data-slot-active', 'true');
+    await expect(page.getByTestId('workspace-slot-3')).toHaveAttribute(
+      'data-slot-status',
       'working',
     );
-    await expect(page.getByTestId(`chat-tab-status-${movedTabId}`)).toBeVisible();
 
-    await expect(page.getByTestId(`chat-tab-${movedTabId}`)).toHaveAttribute(
-      'data-tab-status',
-      'idle',
+    await expect(page.getByTestId('workspace-slot-3')).toHaveAttribute(
+      'data-slot-status',
+      'unread',
       { timeout: 6000 },
     );
-    await page.getByTestId(`chat-tab-trigger-${movedTabId}`).click();
+    await page.getByTestId('workspace-slot-3').click();
+    await expect(page.getByTestId('chat-stream')).toContainText(
+      'Background tab run completed cleanly.',
+    );
+
+    // Reload preserves active Slot 3
+    await page.reload();
+    await expect(page.getByTestId('workspace-slot-3')).toHaveAttribute('data-slot-active', 'true');
     await expect(page.getByTestId('chat-stream')).toContainText(
       'Background tab run completed cleanly.',
     );
@@ -535,7 +488,7 @@ test.describe('T-13 Adversarial QA Suite', () => {
 
     // 2b. Blank/whitespace user message edit is rejected cleanly
     await page.locator('[data-bot-name="Nova"]').click();
-    await page.getByTestId('new-chat-tab-btn').click();
+    await page.getByTestId('workspace-slot-4').click();
     const composer = page.getByTestId('composer-input');
 
     const emailsBefore = fixture.sentEmails.length;
@@ -735,7 +688,9 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await results.first().click();
     await expect(page.getByTestId('universal-search-modal')).toHaveCount(0);
     await expect(page.getByTestId('chat-header-pill')).toContainText('Quill');
-    await expect(page.locator('.chat-tab[data-active="true"]')).toContainText('Closed Secret Tab');
+    await expect(
+      page.locator('[data-slot-active="true"][data-thread-title="Closed Secret Tab"]'),
+    ).toBeVisible();
     await expect(page.getByTestId('chat-stream')).toContainText('advNeedleToken');
     await expect(page.locator('.msg-search-highlight')).toBeVisible();
 
@@ -750,10 +705,10 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await page.getByTestId('search-my-prompts-toggle').uncheck();
     await page.keyboard.press('Escape');
 
-    // Delete a user message (delMsgUnique), a tab (delTabUnique), and a bot (delBotUnique) -> 0 search results
-    // 4a. Delete user message on Nova's Primary Thread containing delMsgUnique
+    // Delete a user message (delMsgUnique), a slot thread (delTabUnique), and a bot (delBotUnique) -> 0 search results
+    // 4a. Delete user message on Nova's Primary Thread (Slot 1) containing delMsgUnique
     await page.locator('[data-bot-name="Nova"]').click();
-    await page.getByRole('tab', { name: 'Primary Thread' }).click();
+    await page.getByTestId('workspace-slot-1').click();
     const delMsgWrap = page.locator('.msg-user-wrap', { hasText: 'delMsgUnique' }).first();
     const delMsgId = (await delMsgWrap.getAttribute('data-message-id'))!;
     await delMsgWrap.hover();
@@ -761,20 +716,17 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await page.getByTestId('confirm-delete-confirm-btn').click();
     await expect(page.locator(`[data-message-id="${delMsgId}"]`)).toHaveCount(0);
 
-    // 4b. Create & delete a tab containing delTabUnique
-    await page.getByTestId('new-chat-tab-btn').click();
-    const tempTabId = (await page
-      .locator('.chat-tab[data-active="true"]')
-      .getAttribute('data-testid'))!.replace('chat-tab-', '');
+    // 4b. Create & delete a slot thread containing delTabUnique
+    await page.getByTestId('workspace-slot-5').click();
     fixture.mockProvider.enqueueTurn({ content: 'Tab body delTabUnique.' });
     await page.getByTestId('composer-input').fill('Tab prompt delTabUnique');
     await page.getByTestId('composer-input').press('Enter');
     await expect(page.getByTestId('chat-stream')).toContainText('Tab body delTabUnique.');
 
-    await page.getByTestId(`chat-tab-menu-btn-${tempTabId}`).click();
-    await page.getByTestId(`chat-tab-delete-action-${tempTabId}`).click();
+    await page.getByTestId('workspace-slot-5').click({ button: 'right' });
+    await page.getByTestId('workspace-slot-delete-5').click();
     await page.getByTestId('confirm-delete-confirm-btn').click();
-    await expect(page.getByTestId(`chat-tab-${tempTabId}`)).toHaveCount(0);
+    await expect(page.getByTestId('workspace-slot-5')).toHaveAttribute('data-slot-used', 'false');
 
     // 4c. Delete PurgeTarget bot containing delBotUnique
     const purgeRow = page.locator('[data-bot-name="PurgeTarget"]');
@@ -801,7 +753,9 @@ test.describe('T-13 Adversarial QA Suite', () => {
     await results.first().click();
 
     await expect(page.getByTestId('chat-header-pill')).toContainText('Quill');
-    await expect(page.locator('.chat-tab[data-active="true"]')).toContainText('Long History Tab');
+    await expect(
+      page.locator('[data-slot-active="true"][data-thread-title="Long History Tab"]'),
+    ).toBeVisible();
     const highlightedMsg = page.locator('.msg-search-highlight');
     await expect(highlightedMsg).toBeVisible();
 
@@ -828,7 +782,8 @@ test.describe('T-13 Adversarial QA Suite', () => {
   test('5. Static Policy & Zero Outbound Egress: no backdrop-filter, gradients, emojis, external CDNs, dangerouslySetInnerHTML, and 0 blocked egress', async () => {
     const t13Files = [
       'apps/desktop/renderer/App.tsx',
-      'apps/desktop/renderer/components/ChatTabBar.tsx',
+      'apps/desktop/renderer/components/WorkspaceIndicator.tsx',
+      'apps/desktop/renderer/components/SlotReplaceModal.tsx',
       'apps/desktop/renderer/components/ConfirmDeleteModal.tsx',
       'apps/desktop/renderer/components/BackgroundSettingsPanel.tsx',
       'apps/desktop/renderer/components/UniversalSearchModal.tsx',

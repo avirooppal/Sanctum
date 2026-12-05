@@ -292,6 +292,7 @@ export interface UpdateThreadInput {
   readonly title?: string;
   readonly tabOpen?: boolean;
   readonly tabOrder?: number;
+  readonly workspaceSlot?: number | null;
   readonly isActiveTab?: boolean;
 }
 
@@ -429,6 +430,23 @@ export interface SanctumBridgeApi {
     sourceBotId: string,
     targetBotId: string,
   ) => Promise<DaemonIpcResponse<TransferBotDataResult & { message?: string }>>;
+  readonly setActiveWorkspaceSlot: (
+    botId: string,
+    activeSlot: number,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly assignThreadToWorkspaceSlot: (
+    botId: string,
+    threadId: string,
+    slot: number,
+    displaceToHistory?: boolean,
+  ) => Promise<
+    DaemonIpcResponse<{
+      thread?: Thread;
+      displacedThread?: Thread | null;
+      code?: string;
+      message?: string;
+    }>
+  >;
   readonly setWindowTheme: (theme: ThemeMode) => Promise<{ ok: boolean }>;
   readonly listThreads: (botId?: string) => Promise<DaemonIpcResponse<{ threads?: Thread[] }>>;
   readonly createThread: (input: {
@@ -437,6 +455,7 @@ export interface SanctumBridgeApi {
     kind?: 'direct' | 'room';
     tabOpen?: boolean;
     tabOrder?: number;
+    workspaceSlot?: number | null;
     isActiveTab?: boolean;
   }) => Promise<DaemonIpcResponse<{ thread?: Thread }>>;
   readonly updateThread: (

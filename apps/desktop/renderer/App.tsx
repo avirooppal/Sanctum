@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import {
   ArrowRightLeft,
   ArrowUp,
-  History,
   PanelLeft,
   Pencil,
   Plus,
@@ -25,7 +24,6 @@ import type {
 } from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
-import { ChatTabBar } from './components/ChatTabBar.js';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
 import { CreateBotModal } from './components/CreateBotModal.js';
@@ -33,8 +31,10 @@ import { MarkdownMessage } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
 import { SettingsModal } from './components/SettingsModal.js';
+import { SlotReplaceModal, type SlotReplaceOption } from './components/SlotReplaceModal.js';
 import { TransferBotModal } from './components/TransferBotModal.js';
 import { UniversalSearchModal } from './components/UniversalSearchModal.js';
+import { WorkspaceIndicator } from './components/WorkspaceIndicator.js';
 import {
   getBotAccent,
   type CreateBotInput,
@@ -67,20 +67,31 @@ function summarizePlain(contentMd: string): string {
     .slice(0, 72);
 }
 
+function slotKey(botId: string, slot: number): string {
+  return `${botId}:${slot}`;
+}
+
 type DeleteConfirmState =
   | { kind: 'bot'; bot: Bot; preview: BotDeletePreview | null; loading: boolean }
   | { kind: 'tab'; thread: Thread; messageCount: number | null; loading: boolean }
   | { kind: 'message'; threadId: string; message: Message };
+
+interface ReplaceSlotModalState {
+  readonly botId: string;
+  readonly targetThread: Thread;
+  readonly pendingJumpMessageId?: string;
+}
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [bots, setBots] = useState<Bot[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [threadsByBot, setThreadsByBot] = useState<Record<string, Thread[]>>({});
-  const [activeThreadIdByBot, setActiveThreadIdByBot] = useState<Record<string, string | null>>({});
+  const [activeSlotByBot, setActiveSlotByBot] = useState<Record<string, number>>({});
   const [messagesByThread, setMessagesByThread] = useState<Record<string, Message[]>>({});
   const [approvalsByBot, setApprovalsByBot] = useState<Record<string, Approval[]>>({});
   const [approvalThreadById, setApprovalThreadById] = useState<Record<string, string>>({});
+  const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(() => new Set());
   const [botPreviews, setBotPreviews] = useState<Record<string, string>>({});
   const [streamingByThread, setStreamingByThread] = useState<Record<string, string>>({});
   const [stepProgressByThread, setStepProgressByThread] = useState<Record<string, string>>({});
@@ -104,11 +115,12 @@ export function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   const [offlineMode, setOfflineMode] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [draftBySlot, setDraftBySlot] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [sendingThreadId, setSendingThreadId] = useState<string | null>(null);
 
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
+  const [replaceSlotModal, setReplaceSlotModal] = useState<ReplaceSlotModalState | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageDraft, setEditingMessageDraft] = useState('');
   const [editingMessageBusy, setEditingMessageBusy] = useState(false);
@@ -118,19 +130,25 @@ export function App() {
   const [resolvedBgImages, setResolvedBgImages] = useState<Record<string, string>>({});
 
   const subscribedThreadsRef = useRef<Set<string>>(new Set());
+  const loadedThreadsRef = useRef<Set<string>>(new Set());
   const runThreadByIdRef = useRef<Record<string, string>>({});
   const botsRef = useRef<Bot[]>(bots);
   botsRef.current = bots;
+  const selectedBotIdRef = useRef<string | null>(selectedBotId);
+  selectedBotIdRef.current = selectedBotId;
   const threadsByBotRef = useRef<Record<string, Thread[]>>(threadsByBot);
   threadsByBotRef.current = threadsByBot;
-  const activeThreadIdByBotRef = useRef<Record<string, string | null>>(activeThreadIdByBot);
-  activeThreadIdByBotRef.current = activeThreadIdByBot;
+  const activeSlotByBotRef = useRef<Record<string, number>>(activeSlotByBot);
+  activeSlotByBotRef.current = activeSlotByBot;
   const resolvedBgImagesRef = useRef<Record<string, string>>(resolvedBgImages);
   resolvedBgImagesRef.current = resolvedBgImages;
   const fetchingBgImagesRef = useRef<Set<string>>(new Set());
   const pendingJumpRef = useRef<{ threadId: string; messageId: string } | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const justJumpedRef = useRef<boolean>(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollBySlotRef = useRef<Record<string, { top: number; atBottom: boolean }>>({});
+  const pendingScrollRestoreKeyRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const selectedBot = useMemo(
@@ -142,10 +160,60 @@ export function App() {
     () => (selectedBot ? (threadsByBot[selectedBot.id] ?? []) : []),
     [selectedBot, threadsByBot],
   );
-  const openTabs = useMemo(() => botThreads.filter((t) => t.tabOpen !== false), [botThreads]);
-  const closedTabs = useMemo(() => botThreads.filter((t) => t.tabOpen === false), [botThreads]);
 
-  const activeThreadId = selectedBot ? (activeThreadIdByBot[selectedBot.id] ?? null) : null;
+  const activeSlot = selectedBot
+    ? (activeSlotByBot[selectedBot.id] ?? selectedBot.activeWorkspaceSlot ?? 1)
+    : 1;
+
+  const activeThread = useMemo(
+    () => botThreads.find((t) => t.workspaceSlot === activeSlot) ?? null,
+    [botThreads, activeSlot],
+  );
+  const activeThreadId = activeThread?.id ?? null;
+
+  const currentSlotKey = selectedBot ? slotKey(selectedBot.id, activeSlot) : null;
+  const draft = currentSlotKey ? (draftBySlot[currentSlotKey] ?? '') : '';
+
+  const setDraftForSlot = useCallback((botId: string, slot: number, value: string) => {
+    const key = slotKey(botId, slot);
+    setDraftBySlot((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const clearUnreadThread = useCallback((threadId: string | null) => {
+    if (!threadId) return;
+    setUnreadThreadIds((prev) => {
+      if (!prev.has(threadId)) return prev;
+      const next = new Set(prev);
+      next.delete(threadId);
+      return next;
+    });
+  }, []);
+
+  const snapshotScrollFor = useCallback((botId: string | null, slot: number | null) => {
+    if (!botId || !slot) return;
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const key = slotKey(botId, slot);
+    if (pendingScrollRestoreKeyRef.current === key) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    scrollBySlotRef.current[key] = {
+      top: el.scrollTop,
+      atBottom: distanceFromBottom <= 24,
+    };
+  }, []);
+
+  const handleChatScroll = useCallback(() => {
+    if (!selectedBotId || !chatScrollRef.current) return;
+    const slot = activeSlotByBotRef.current[selectedBotId] ?? 1;
+    const key = slotKey(selectedBotId, slot);
+    if (pendingScrollRestoreKeyRef.current === key) return;
+    const el = chatScrollRef.current;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    scrollBySlotRef.current[key] = {
+      top: el.scrollTop,
+      atBottom: distanceFromBottom <= 24,
+    };
+  }, [selectedBotId]);
   const activeMessages = useMemo(
     () => (activeThreadId ? (messagesByThread[activeThreadId] ?? []) : []),
     [activeThreadId, messagesByThread],
@@ -345,10 +413,11 @@ export function App() {
       return;
     }
     try {
-      const [res, healthRes, bgRes] = await Promise.all([
+      const [res, healthRes, bgRes, allThreadsRes] = await Promise.all([
         window.sanctum.listBots(),
         window.sanctum.getHealth(),
         window.sanctum.getGlobalBackground(),
+        window.sanctum.listThreads(),
       ]);
       if (healthRes.ok && typeof healthRes.data.offlineMode === 'boolean') {
         setOfflineMode(healthRes.data.offlineMode);
@@ -359,6 +428,48 @@ export function App() {
       if (res.ok && Array.isArray(res.data.bots)) {
         const list = res.data.bots;
         setBots(list);
+        setActiveSlotByBot((prev) => {
+          const next = { ...prev };
+          for (const b of list) {
+            if (next[b.id] === undefined) {
+              next[b.id] = b.activeWorkspaceSlot ?? 1;
+            }
+          }
+          activeSlotByBotRef.current = next;
+          return next;
+        });
+
+        if (allThreadsRes.ok && Array.isArray(allThreadsRes.data.threads)) {
+          const grouped: Record<string, Thread[]> = {};
+          const slottedIds: string[] = [];
+          for (const t of allThreadsRes.data.threads) {
+            if (!t.primaryBotId) continue;
+            if (!grouped[t.primaryBotId]) grouped[t.primaryBotId] = [];
+            grouped[t.primaryBotId]!.push(t);
+            if (t.workspaceSlot != null) {
+              slottedIds.push(t.id);
+            }
+          }
+          threadsByBotRef.current = grouped;
+          setThreadsByBot(grouped);
+          for (const tid of slottedIds) {
+            void subscribeThreadSafe(tid);
+          }
+        }
+
+        // Fetch pending approvals across all bots so background slots show amber diamond on load
+        void Promise.all(
+          list.map((b) =>
+            window.sanctum.listApprovals(b.id).then((apprRes) => {
+              if (apprRes.ok && Array.isArray(apprRes.data.approvals)) {
+                setApprovalsByBot((prev) => ({ ...prev, [b.id]: apprRes.data.approvals! }));
+              }
+            }),
+          ),
+        ).catch(() => {
+          // ignore transient approval fetch errors
+        });
+
         setSelectedBotId((prev) => {
           if (prev && list.some((b) => b.id === prev)) return prev;
           return list[0]?.id ?? null;
@@ -378,13 +489,13 @@ export function App() {
     } finally {
       setLoading(false);
     }
-  }, [onboardingChecked]);
+  }, [onboardingChecked, subscribeThreadSafe]);
 
   useEffect(() => {
     void loadBots();
   }, [loadBots]);
 
-  // Load threads for selected bot, pick/restore active tab, fetch messages + approvals, subscribe SSE
+  // Load threads for selected bot, hydrate active workspace slot, fetch messages + approvals, subscribe SSE
   useEffect(() => {
     if (!selectedBotId || !window.sanctum) return;
     const botSnapshot = botsRef.current.find((b) => b.id === selectedBotId);
@@ -400,48 +511,53 @@ export function App() {
           ? threadsRes.data.threads
           : [];
 
+        const slot =
+          activeSlotByBotRef.current[botId] ?? botSnapshot?.activeWorkspaceSlot ?? 1;
+
         if (threads.length === 0) {
           const createdRes = await window.sanctum.createThread({
             title: botName,
             primaryBotId: botId,
             kind: 'direct',
-            tabOpen: true,
+            workspaceSlot: slot,
             isActiveTab: true,
           });
           if (cancelled) return;
           if (createdRes.ok && createdRes.data.thread) {
             threads = [createdRes.data.thread];
+            loadedThreadsRef.current.add(createdRes.data.thread.id);
           }
         }
 
         threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: threads };
         setThreadsByBot((prev) => ({ ...prev, [botId]: threads }));
 
-        const currentOpen = threads.filter((t) => t.tabOpen !== false);
-        const existingActive = activeThreadIdByBotRef.current[botId];
-        let chosenId: string | null = null;
-        if (existingActive && currentOpen.some((t) => t.id === existingActive)) {
-          chosenId = existingActive;
-        } else {
-          const persistedActive = currentOpen.find((t) => t.isActiveTab) ?? currentOpen[0] ?? null;
-          chosenId = persistedActive?.id ?? null;
+        if (activeSlotByBotRef.current[botId] !== slot) {
+          activeSlotByBotRef.current = { ...activeSlotByBotRef.current, [botId]: slot };
+          setActiveSlotByBot((prev) => ({ ...prev, [botId]: slot }));
         }
 
-        activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: chosenId };
-        setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: chosenId }));
+        const slottedThreads = threads.filter((t) => t.workspaceSlot != null);
+        const chosenThread = slottedThreads.find((t) => t.workspaceSlot === slot) ?? null;
+        if (chosenThread) {
+          clearUnreadThread(chosenThread.id);
+        }
 
-        // Subscribe to all open tabs of this bot so background tabs report working / needs_you live
-        await Promise.all(currentOpen.map((t) => subscribeThreadSafe(t.id)));
+        // Subscribe to all slotted threads of this bot so background slots report working / needs_you / unread live
+        await Promise.all(slottedThreads.map((t) => subscribeThreadSafe(t.id)));
         if (cancelled) return;
 
         const apprPromise = window.sanctum.listApprovals(botId);
-        const msgsPromise = chosenId ? window.sanctum.listMessages(chosenId, 0) : Promise.resolve(null);
+        const msgsPromise = chosenThread
+          ? window.sanctum.listMessages(chosenThread.id, 0)
+          : Promise.resolve(null);
         const [apprRes, msgsRes] = await Promise.all([apprPromise, msgsPromise]);
         if (cancelled) return;
 
-        if (msgsRes && msgsRes.ok && Array.isArray(msgsRes.data.messages) && chosenId) {
+        if (msgsRes && msgsRes.ok && Array.isArray(msgsRes.data.messages) && chosenThread) {
           const msgs = msgsRes.data.messages;
-          setMessagesByThread((prev) => ({ ...prev, [chosenId!]: msgs }));
+          loadedThreadsRef.current.add(chosenThread.id);
+          setMessagesByThread((prev) => ({ ...prev, [chosenThread.id]: msgs }));
           const lastMsg = msgs[msgs.length - 1];
           if (lastMsg) {
             setBotPreviews((prev) => ({
@@ -466,7 +582,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedBotId, subscribeThreadSafe]);
+  }, [selectedBotId, subscribeThreadSafe, clearUnreadThread]);
 
   // Clear inline message edit when switching tabs or bots
   useEffect(() => {
@@ -490,6 +606,22 @@ export function App() {
           if (msg.senderType === 'bot') {
             setStreamingByThread((prev) => ({ ...prev, [msg.threadId]: '' }));
             setStepProgressByThread((prev) => ({ ...prev, [msg.threadId]: '' }));
+            const curBotId = selectedBotIdRef.current;
+            const curSlot = curBotId ? (activeSlotByBotRef.current[curBotId] ?? 1) : null;
+            const curThread =
+              curBotId && curSlot
+                ? (threadsByBotRef.current[curBotId] ?? []).find(
+                    (t) => t.workspaceSlot === curSlot,
+                  )
+                : null;
+            if (curThread?.id !== msg.threadId) {
+              setUnreadThreadIds((prev) => {
+                if (prev.has(msg.threadId)) return prev;
+                const next = new Set(prev);
+                next.add(msg.threadId);
+                return next;
+              });
+            }
           }
           if (msg.senderBotId) {
             setBotPreviews((prev) => ({
@@ -614,6 +746,22 @@ export function App() {
     });
 
     const unsubSelectBot = window.sanctum.onSelectBot(({ botId }) => {
+      const curBotId = selectedBotIdRef.current;
+      if (curBotId) {
+        snapshotScrollFor(curBotId, activeSlotByBotRef.current[curBotId] ?? 1);
+      }
+      const nextSlot =
+        activeSlotByBotRef.current[botId] ??
+        botsRef.current.find((b) => b.id === botId)?.activeWorkspaceSlot ??
+        1;
+      pendingScrollRestoreKeyRef.current = slotKey(botId, nextSlot);
+      justJumpedRef.current = false;
+      const targetThread = (threadsByBotRef.current[botId] ?? []).find(
+        (t) => t.workspaceSlot === nextSlot,
+      );
+      if (targetThread) {
+        clearUnreadThread(targetThread.id);
+      }
       setSelectedBotId(botId);
     });
 
@@ -622,9 +770,9 @@ export function App() {
       unsubGlobalStop();
       unsubSelectBot();
     };
-  }, []);
+  }, [snapshotScrollFor, clearUnreadThread]);
 
-  // Scroll to target message when jumping from Universal Search, or auto-scroll to latest
+  // Scroll to target message when jumping from Universal Search, restore per-slot scroll, or auto-scroll to latest
   useEffect(() => {
     const jump = pendingJumpRef.current;
     if (jump) {
@@ -636,6 +784,7 @@ export function App() {
       );
       if (el) {
         pendingJumpRef.current = null;
+        pendingScrollRestoreKeyRef.current = null;
         justJumpedRef.current = true;
         el.scrollIntoView({ behavior: 'auto', block: 'center' });
         setHighlightedMessageId(jump.messageId);
@@ -653,8 +802,29 @@ export function App() {
       return;
     }
 
+    const scrollEl = chatScrollRef.current;
+    if (currentSlotKey && pendingScrollRestoreKeyRef.current === currentSlotKey) {
+      if (activeThreadId && !loadedThreadsRef.current.has(activeThreadId) && activeMessages.length === 0) {
+        return;
+      }
+      const saved = scrollBySlotRef.current[currentSlotKey];
+      pendingScrollRestoreKeyRef.current = null;
+      if (scrollEl && saved && !saved.atBottom) {
+        scrollEl.scrollTop = saved.top;
+      } else {
+        chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      }
+      return;
+    }
+
+    const saved = currentSlotKey ? scrollBySlotRef.current[currentSlotKey] : undefined;
+    if (saved && !saved.atBottom) {
+      return;
+    }
+
     chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [
+    currentSlotKey,
     activeThreadId,
     activeMessages,
     activeStreamingText,
@@ -667,7 +837,119 @@ export function App() {
     await window.sanctum.stopAll();
   }, []);
 
-  // Global keyboard shortcuts (Ctrl+B, Ctrl+K, Ctrl+Alt+S, Esc)
+  const handleSelectBot = useCallback(
+    (botId: string) => {
+      const curBotId = selectedBotIdRef.current;
+      if (curBotId && curBotId !== botId) {
+        snapshotScrollFor(curBotId, activeSlotByBotRef.current[curBotId] ?? 1);
+      }
+      const nextSlot =
+        activeSlotByBotRef.current[botId] ??
+        botsRef.current.find((b) => b.id === botId)?.activeWorkspaceSlot ??
+        1;
+      pendingScrollRestoreKeyRef.current = slotKey(botId, nextSlot);
+      justJumpedRef.current = false;
+      const targetThread = (threadsByBotRef.current[botId] ?? []).find(
+        (t) => t.workspaceSlot === nextSlot,
+      );
+      if (targetThread) {
+        clearUnreadThread(targetThread.id);
+      }
+      setSelectedBotId(botId);
+      setErrorBanner(null);
+    },
+    [snapshotScrollFor, clearUnreadThread],
+  );
+
+  // --- Workspace Slot Handlers ---
+  const handleSelectSlot = useCallback(
+    async (slot: number, options?: { createIfEmpty?: boolean }) => {
+      const curBotId = selectedBotIdRef.current;
+      const botSnapshot = botsRef.current.find((b) => b.id === curBotId);
+      if (!curBotId || !botSnapshot || !window.sanctum) return;
+      if (slot < 1 || slot > 5) return;
+
+      const createIfEmpty = options?.createIfEmpty !== false;
+      const prevSlot = activeSlotByBotRef.current[curBotId] ?? botSnapshot.activeWorkspaceSlot ?? 1;
+      if (prevSlot !== slot) {
+        snapshotScrollFor(curBotId, prevSlot);
+        justJumpedRef.current = false;
+        pendingScrollRestoreKeyRef.current = slotKey(curBotId, slot);
+      }
+
+      activeSlotByBotRef.current = { ...activeSlotByBotRef.current, [curBotId]: slot };
+      setActiveSlotByBot((prev) => ({ ...prev, [curBotId]: slot }));
+
+      const existing = threadsByBotRef.current[curBotId] ?? [];
+      const existingThread = existing.find((t) => t.workspaceSlot === slot) ?? null;
+
+      if (existingThread) {
+        clearUnreadThread(existingThread.id);
+        setThreadsByBot((prev) => ({
+          ...prev,
+          [curBotId]: (prev[curBotId] ?? []).map((t) => ({
+            ...t,
+            isActiveTab: t.id === existingThread.id,
+          })),
+        }));
+        const [slotRes, , msgsRes] = await Promise.all([
+          window.sanctum.setActiveWorkspaceSlot(curBotId, slot),
+          subscribeThreadSafe(existingThread.id),
+          window.sanctum.listMessages(existingThread.id, 0),
+        ]);
+        if (slotRes.ok && slotRes.data.bot) {
+          setBots((prev) => prev.map((b) => (b.id === slotRes.data.bot!.id ? slotRes.data.bot! : b)));
+        }
+        if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+          loadedThreadsRef.current.add(existingThread.id);
+          setMessagesByThread((prev) => ({
+            ...prev,
+            [existingThread.id]: msgsRes.data.messages!,
+          }));
+        }
+        return;
+      }
+
+      const slotRes = await window.sanctum.setActiveWorkspaceSlot(curBotId, slot);
+      if (slotRes.ok && slotRes.data.bot) {
+        setBots((prev) => prev.map((b) => (b.id === slotRes.data.bot!.id ? slotRes.data.bot! : b)));
+      }
+
+      if (!createIfEmpty) {
+        setThreadsByBot((prev) => ({
+          ...prev,
+          [curBotId]: (prev[curBotId] ?? []).map((t) => ({ ...t, isActiveTab: false })),
+        }));
+        return;
+      }
+
+      const title = existing.length === 0 ? botSnapshot.name : `Workspace ${slot}`;
+      const createdRes = await window.sanctum.createThread({
+        title,
+        primaryBotId: curBotId,
+        kind: 'direct',
+        workspaceSlot: slot,
+        isActiveTab: true,
+      });
+      if (!createdRes.ok || !createdRes.data.thread) {
+        setErrorBanner('Could not start a new workspace chat.');
+        return;
+      }
+      const created = createdRes.data.thread;
+      const updatedList = [
+        ...(threadsByBotRef.current[curBotId] ?? []).map((t) => ({ ...t, isActiveTab: false })),
+        created,
+      ];
+      threadsByBotRef.current = { ...threadsByBotRef.current, [curBotId]: updatedList };
+      setThreadsByBot((prev) => ({ ...prev, [curBotId]: updatedList }));
+      loadedThreadsRef.current.add(created.id);
+      setMessagesByThread((prev) => ({ ...prev, [created.id]: [] }));
+      await subscribeThreadSafe(created.id);
+    },
+    [snapshotScrollFor, clearUnreadThread, subscribeThreadSafe],
+  );
+
+  // Global keyboard shortcuts (Ctrl+1..5, Ctrl+B, Ctrl+K, Ctrl+Alt+S, Esc)
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -690,9 +972,37 @@ export function App() {
         }
         return;
       }
+      if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4' || e.key === '5')
+      ) {
+        const modalOpen =
+          Boolean(deleteConfirm) ||
+          Boolean(replaceSlotModal) ||
+          Boolean(editingBot) ||
+          createModalOpen ||
+          transferModalOpen ||
+          settingsOpen ||
+          onboardingOpen ||
+          searchOpen;
+        const inlineRenameActive = Boolean(
+          document.querySelector('[data-testid="workspace-rename-input"]'),
+        );
+        if (!modalOpen && !inlineRenameActive && selectedBotIdRef.current) {
+          e.preventDefault();
+          void handleSelectSlot(Number(e.key), { createIfEmpty: true });
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         if (deleteConfirm) {
           setDeleteConfirm(null);
+        } else if (replaceSlotModal) {
+          setReplaceSlotModal(null);
+          pendingJumpRef.current = null;
         } else if (editingBot) {
           setEditingBot(null);
         } else if (createModalOpen) {
@@ -716,6 +1026,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     deleteConfirm,
+    replaceSlotModal,
     settingsOpen,
     transferModalOpen,
     editingBot,
@@ -726,6 +1037,7 @@ export function App() {
     editingMessageId,
     panelOpen,
     handleGlobalStop,
+    handleSelectSlot,
   ]);
 
   const handleCreateBot = async (input: CreateBotInput) => {
@@ -792,9 +1104,10 @@ export function App() {
         delete next[botId];
         return next;
       });
-      setActiveThreadIdByBot((prev) => {
+      setActiveSlotByBot((prev) => {
         const next = { ...prev };
         delete next[botId];
+        activeSlotByBotRef.current = next;
         return next;
       });
       const remaining = botsRef.current.filter((b) => b.id !== botId);
@@ -816,6 +1129,8 @@ export function App() {
         throw new Error(res.data.message || 'Could not delete chat.');
       }
       unsubscribeThreadSafe(target.id);
+      loadedThreadsRef.current.delete(target.id);
+      clearUnreadThread(target.id);
       setMessagesByThread((prev) => {
         const next = { ...prev };
         delete next[target.id];
@@ -824,19 +1139,8 @@ export function App() {
       if (botId) {
         const prevThreads = threadsByBotRef.current[botId] ?? [];
         const remainingThreads = prevThreads.filter((t) => t.id !== target.id);
+        threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: remainingThreads };
         setThreadsByBot((prev) => ({ ...prev, [botId]: remainingThreads }));
-
-        if (activeThreadIdByBotRef.current[botId] === target.id) {
-          const nextOpen = remainingThreads.find((t) => t.tabOpen !== false) ?? null;
-          setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: nextOpen?.id ?? null }));
-          if (nextOpen) {
-            void window.sanctum.updateThread(nextOpen.id, { isActiveTab: true });
-            const msgsRes = await window.sanctum.listMessages(nextOpen.id, 0);
-            if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
-              setMessagesByThread((prev) => ({ ...prev, [nextOpen.id]: msgsRes.data.messages! }));
-            }
-          }
-        }
       }
       setSystemBanner(`Deleted chat "${target.title}".`);
       setDeleteConfirm(null);
@@ -857,159 +1161,128 @@ export function App() {
     }
   };
 
-  // --- Tab Handlers ---
-  const handleSelectTab = async (threadId: string) => {
-    if (!selectedBot || !window.sanctum) return;
-    justJumpedRef.current = false;
-    const botId = selectedBot.id;
-    activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: threadId };
-    setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: threadId }));
-    setThreadsByBot((prev) => ({
-      ...prev,
-      [botId]: (prev[botId] ?? []).map((t) => ({
-        ...t,
-        isActiveTab: t.id === threadId,
-      })),
-    }));
-    await subscribeThreadSafe(threadId);
-    const [, msgsRes] = await Promise.all([
-      window.sanctum.updateThread(threadId, { isActiveTab: true }),
-      window.sanctum.listMessages(threadId, 0),
-    ]);
-    if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
-      setMessagesByThread((prev) => ({ ...prev, [threadId]: msgsRes.data.messages! }));
-    }
-  };
-
-  const handleNewTab = async () => {
-    if (!selectedBot || !window.sanctum) return;
-    justJumpedRef.current = false;
-    const botId = selectedBot.id;
-    const existing = threadsByBotRef.current[botId] ?? [];
-    const title = existing.length === 0 ? selectedBot.name : `Chat ${existing.length + 1}`;
-    const res = await window.sanctum.createThread({
-      title,
-      primaryBotId: botId,
-      kind: 'direct',
-      tabOpen: true,
-      isActiveTab: true,
-    });
-    if (!res.ok || !res.data.thread) {
-      setErrorBanner('Could not create new chat tab.');
-      return;
-    }
-    const created = res.data.thread;
-    const updatedList = [
-      ...existing.map((t) => ({ ...t, isActiveTab: false })),
-      created,
-    ];
-    threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: updatedList };
-    setThreadsByBot((prev) => ({ ...prev, [botId]: updatedList }));
-    activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: created.id };
-    setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: created.id }));
-    setMessagesByThread((prev) => ({ ...prev, [created.id]: [] }));
-    await subscribeThreadSafe(created.id);
-  };
-
-  const handleRenameTab = async (threadId: string, title: string) => {
+  const handleRenameThread = async (threadId: string, title: string) => {
     if (!selectedBot || !window.sanctum) return;
     const res = await window.sanctum.updateThread(threadId, { title });
     if (!res.ok || !res.data.thread) {
-      setErrorBanner(res.data.message || 'Could not rename chat tab.');
+      setErrorBanner(res.data.message || 'Could not rename chat.');
       return;
     }
     const updated = res.data.thread;
-    setThreadsByBot((prev) => ({
-      ...prev,
-      [selectedBot.id]: (prev[selectedBot.id] ?? []).map((t) =>
-        t.id === updated.id ? updated : t,
-      ),
-    }));
+    const botId = selectedBot.id;
+    const nextList = (threadsByBotRef.current[botId] ?? []).map((t) =>
+      t.id === updated.id ? updated : t,
+    );
+    threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: nextList };
+    setThreadsByBot((prev) => ({ ...prev, [botId]: nextList }));
   };
 
-  const handleReorderTabs = async (orderedThreadIds: string[]) => {
-    if (!selectedBot || !window.sanctum) return;
-    const res = await window.sanctum.reorderThreads(selectedBot.id, orderedThreadIds);
-    if (!res.ok || !Array.isArray(res.data.threads)) {
-      setErrorBanner(res.data.message || 'Could not reorder tabs.');
-      return;
-    }
-    threadsByBotRef.current = { ...threadsByBotRef.current, [selectedBot.id]: res.data.threads };
-    setThreadsByBot((prev) => ({ ...prev, [selectedBot.id]: res.data.threads! }));
-  };
-
-  const handleCloseTab = async (threadId: string) => {
+  const handleClearSlot = async (_slot: number, thread: Thread) => {
     if (!selectedBot || !window.sanctum) return;
     const botId = selectedBot.id;
-    const currentThreads = threadsByBotRef.current[botId] ?? [];
-    const currentOpen = currentThreads.filter((t) => t.tabOpen !== false);
-    const closedIdx = currentOpen.findIndex((t) => t.id === threadId);
-    const remainingOpen = currentOpen.filter((t) => t.id !== threadId);
-    const sibling =
-      activeThreadIdByBotRef.current[botId] === threadId
-        ? (currentOpen[closedIdx + 1] ?? currentOpen[closedIdx - 1] ?? null)
-        : null;
-
-    const res = await window.sanctum.updateThread(threadId, {
+    const res = await window.sanctum.updateThread(thread.id, {
+      workspaceSlot: null,
       tabOpen: false,
       isActiveTab: false,
     });
     if (!res.ok || !res.data.thread) {
-      setErrorBanner(res.data.message || 'Could not close chat tab.');
+      setErrorBanner(res.data.message || 'Could not clear workspace slot.');
       return;
     }
+    const cleared = res.data.thread;
+    const nextList = (threadsByBotRef.current[botId] ?? []).map((t) =>
+      t.id === cleared.id ? cleared : t,
+    );
+    threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: nextList };
+    setThreadsByBot((prev) => ({ ...prev, [botId]: nextList }));
+    clearUnreadThread(thread.id);
+  };
 
-    const nextThreads = currentThreads.map((t) => {
-      if (t.id === threadId) return res.data.thread!;
-      if (sibling && t.id === sibling.id) return { ...t, isActiveTab: true };
-      return t;
-    });
-    threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: nextThreads };
-    setThreadsByBot((prev) => ({ ...prev, [botId]: nextThreads }));
-
-    if (activeThreadIdByBotRef.current[botId] === threadId) {
-      const nextId = sibling?.id ?? remainingOpen[0]?.id ?? null;
-      activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: nextId };
-      setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: nextId }));
-      if (nextId) {
-        await window.sanctum.updateThread(nextId, { isActiveTab: true });
-        const msgsRes = await window.sanctum.listMessages(nextId, 0);
-        if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
-          setMessagesByThread((prev) => ({ ...prev, [nextId]: msgsRes.data.messages! }));
-        }
+  const assignThreadAndActivateSlot = useCallback(
+    async (
+      botId: string,
+      targetThread: Thread,
+      slot: number,
+      displaceToHistory: boolean,
+      pendingJumpMessageId?: string,
+    ) => {
+      if (!window.sanctum) return;
+      const curBotId = selectedBotIdRef.current;
+      if (curBotId) {
+        snapshotScrollFor(curBotId, activeSlotByBotRef.current[curBotId] ?? 1);
       }
-    }
-  };
 
-  const handleReopenTab = async (threadId: string) => {
+      const res = await window.sanctum.assignThreadToWorkspaceSlot(
+        botId,
+        targetThread.id,
+        slot,
+        displaceToHistory,
+      );
+      if (!res.ok || !res.data.thread) {
+        throw new Error(res.data.message || 'Could not open chat in workspace slot.');
+      }
+      const assigned = res.data.thread;
+      const displaced = res.data.displacedThread ?? null;
+
+      const existing = threadsByBotRef.current[botId] ?? [];
+      const hasAssigned = existing.some((t) => t.id === assigned.id);
+      const nextList = existing.map((t) => {
+        if (t.id === assigned.id) return assigned;
+        if (displaced && t.id === displaced.id) return displaced;
+        return { ...t, isActiveTab: false };
+      });
+      if (!hasAssigned) {
+        nextList.push(assigned);
+      }
+
+      threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: nextList };
+      setThreadsByBot((prev) => ({ ...prev, [botId]: nextList }));
+      setBots((prev) =>
+        prev.map((b) => (b.id === botId ? { ...b, activeWorkspaceSlot: slot } : b)),
+      );
+      activeSlotByBotRef.current = { ...activeSlotByBotRef.current, [botId]: slot };
+      setActiveSlotByBot((prev) => ({ ...prev, [botId]: slot }));
+      clearUnreadThread(assigned.id);
+
+      if (pendingJumpMessageId) {
+        justJumpedRef.current = false;
+        pendingJumpRef.current = { threadId: assigned.id, messageId: pendingJumpMessageId };
+        pendingScrollRestoreKeyRef.current = null;
+      } else {
+        justJumpedRef.current = false;
+        pendingScrollRestoreKeyRef.current = slotKey(botId, slot);
+      }
+
+      setSelectedBotId(botId);
+      await subscribeThreadSafe(assigned.id);
+      const msgsRes = await window.sanctum.listMessages(assigned.id, 0);
+      if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+        loadedThreadsRef.current.add(assigned.id);
+        setMessagesByThread((prev) => ({ ...prev, [assigned.id]: msgsRes.data.messages! }));
+      }
+    },
+    [snapshotScrollFor, clearUnreadThread, subscribeThreadSafe],
+  );
+
+  const handleOpenHistoryThread = async (threadId: string) => {
     if (!selectedBot || !window.sanctum) return;
-    justJumpedRef.current = false;
     const botId = selectedBot.id;
-    const res = await window.sanctum.updateThread(threadId, {
-      tabOpen: true,
-      isActiveTab: true,
-    });
-    if (!res.ok || !res.data.thread) {
-      setErrorBanner(res.data.message || 'Could not reopen chat tab.');
+    const botThreadList = threadsByBotRef.current[botId] ?? [];
+    const targetThread = botThreadList.find((t) => t.id === threadId);
+    if (!targetThread) return;
+
+    const freeSlot = [1, 2, 3, 4, 5].find(
+      (s) => !botThreadList.some((t) => t.workspaceSlot === s),
+    );
+    if (freeSlot !== undefined) {
+      await assignThreadAndActivateSlot(botId, targetThread, freeSlot, false);
       return;
     }
-    const reopened = res.data.thread;
-    setThreadsByBot((prev) => ({
-      ...prev,
-      [botId]: (prev[botId] ?? []).map((t) =>
-        t.id === reopened.id ? reopened : { ...t, isActiveTab: false },
-      ),
-    }));
-    activeThreadIdByBotRef.current = { ...activeThreadIdByBotRef.current, [botId]: reopened.id };
-    setActiveThreadIdByBot((prev) => ({ ...prev, [botId]: reopened.id }));
-    await subscribeThreadSafe(reopened.id);
-    const msgsRes = await window.sanctum.listMessages(reopened.id, 0);
-    if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
-      setMessagesByThread((prev) => ({ ...prev, [reopened.id]: msgsRes.data.messages! }));
-    }
+
+    setReplaceSlotModal({ botId, targetThread });
   };
 
-  const handleRequestDeleteTab = (thread: Thread) => {
+  const handleRequestDeleteThread = (thread: Thread) => {
     const cached = messagesByThread[thread.id];
     if (cached) {
       setDeleteConfirm({
@@ -1120,41 +1393,70 @@ export function App() {
     setSearchOpen(false);
     setErrorBanner(null);
 
-    justJumpedRef.current = false;
-    pendingJumpRef.current = { threadId: result.threadId, messageId: result.messageId };
-
-    // Load bot's threads so we can reopen the tab if closed and activate it
     const threadsRes = await window.sanctum.listThreads(result.botId);
-    let threads = threadsRes.ok && Array.isArray(threadsRes.data.threads)
+    const threads = threadsRes.ok && Array.isArray(threadsRes.data.threads)
       ? threadsRes.data.threads
       : [];
-    const targetThread = threads.find((t) => t.id === result.threadId);
-    if (targetThread) {
-      const updateRes = await window.sanctum.updateThread(result.threadId, {
-        ...(targetThread.tabOpen === false ? { tabOpen: true } : {}),
-        isActiveTab: true,
-      });
-      if (updateRes.ok && updateRes.data.thread) {
-        threads = threads.map((t) =>
-          t.id === result.threadId ? updateRes.data.thread! : { ...t, isActiveTab: false },
-        );
-      }
-    }
-
     threadsByBotRef.current = { ...threadsByBotRef.current, [result.botId]: threads };
     setThreadsByBot((prev) => ({ ...prev, [result.botId]: threads }));
-    activeThreadIdByBotRef.current = {
-      ...activeThreadIdByBotRef.current,
-      [result.botId]: result.threadId,
-    };
-    setActiveThreadIdByBot((prev) => ({ ...prev, [result.botId]: result.threadId }));
-    setSelectedBotId(result.botId);
 
-    await subscribeThreadSafe(result.threadId);
-    const msgsRes = await window.sanctum.listMessages(result.threadId, 0);
-    if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
-      setMessagesByThread((prev) => ({ ...prev, [result.threadId]: msgsRes.data.messages! }));
+    const targetThread = threads.find((t) => t.id === result.threadId);
+    if (!targetThread) {
+      setErrorBanner('Could not locate conversation.');
+      return;
     }
+
+    if (targetThread.workspaceSlot != null) {
+      const targetSlot = targetThread.workspaceSlot;
+      const curBotId = selectedBotIdRef.current;
+      if (curBotId) {
+        snapshotScrollFor(curBotId, activeSlotByBotRef.current[curBotId] ?? 1);
+      }
+
+      justJumpedRef.current = false;
+      pendingJumpRef.current = { threadId: result.threadId, messageId: result.messageId };
+      pendingScrollRestoreKeyRef.current = null;
+
+      const slotRes = await window.sanctum.setActiveWorkspaceSlot(result.botId, targetSlot);
+      if (slotRes.ok && slotRes.data.bot) {
+        setBots((prev) => prev.map((b) => (b.id === slotRes.data.bot!.id ? slotRes.data.bot! : b)));
+      }
+      activeSlotByBotRef.current = { ...activeSlotByBotRef.current, [result.botId]: targetSlot };
+      setActiveSlotByBot((prev) => ({ ...prev, [result.botId]: targetSlot }));
+      clearUnreadThread(result.threadId);
+      setSelectedBotId(result.botId);
+
+      await subscribeThreadSafe(result.threadId);
+      const msgsRes = await window.sanctum.listMessages(result.threadId, 0);
+      if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+        loadedThreadsRef.current.add(result.threadId);
+        setMessagesByThread((prev) => ({ ...prev, [result.threadId]: msgsRes.data.messages! }));
+      }
+      return;
+    }
+
+    // Chat is in History (workspaceSlot === null)
+    const freeSlot = [1, 2, 3, 4, 5].find(
+      (s) => !threads.some((t) => t.workspaceSlot === s),
+    );
+    if (freeSlot !== undefined) {
+      await assignThreadAndActivateSlot(
+        result.botId,
+        targetThread,
+        freeSlot,
+        false,
+        result.messageId,
+      );
+      return;
+    }
+
+    // All 5 slots are full on result.botId — ask which slot to replace
+    pendingJumpRef.current = { threadId: result.threadId, messageId: result.messageId };
+    setReplaceSlotModal({
+      botId: result.botId,
+      targetThread,
+      pendingJumpMessageId: result.messageId,
+    });
   };
 
   const handleTransferSanctumBot = async (targetBotId: string) => {
@@ -1188,20 +1490,21 @@ export function App() {
       return next;
     });
 
-    const nextActiveByBot = { ...activeThreadIdByBotRef.current };
-    delete nextActiveByBot[sourceId];
-    if (newlyMovedThread) {
-      nextActiveByBot[targetBotId] = newlyMovedThread.id;
-    } else {
-      delete nextActiveByBot[targetBotId];
-    }
-    activeThreadIdByBotRef.current = nextActiveByBot;
-    setActiveThreadIdByBot(nextActiveByBot);
+    const nextSlot = newlyMovedThread?.workspaceSlot ?? targetBot?.activeWorkspaceSlot ?? 1;
+    const nextSlotByBot = { ...activeSlotByBotRef.current };
+    delete nextSlotByBot[sourceId];
+    nextSlotByBot[targetBotId] = nextSlot;
+    activeSlotByBotRef.current = nextSlotByBot;
+    setActiveSlotByBot(nextSlotByBot);
 
     if (newlyMovedThread) {
+      if (newlyMovedThread.workspaceSlot != null) {
+        await window.sanctum.setActiveWorkspaceSlot(targetBotId, newlyMovedThread.workspaceSlot);
+      }
       await subscribeThreadSafe(newlyMovedThread.id);
       const msgsRes = await window.sanctum.listMessages(newlyMovedThread.id, 0);
       if (msgsRes.ok && Array.isArray(msgsRes.data.messages)) {
+        loadedThreadsRef.current.add(newlyMovedThread.id);
         setMessagesByThread((prev) => ({
           ...prev,
           [newlyMovedThread.id]: msgsRes.data.messages!,
@@ -1235,37 +1538,82 @@ export function App() {
 
   const handleSendMessage = async () => {
     const text = draft.trim();
-    if (!text || !activeThreadId || !window.sanctum || sending) return;
+    if (!text || !selectedBot || !window.sanctum || sending) return;
+    const botId = selectedBot.id;
+    const slot = activeSlotByBotRef.current[botId] ?? selectedBot.activeWorkspaceSlot ?? 1;
+
     justJumpedRef.current = false;
-    setSending(true);
-    setSendingThreadId(activeThreadId);
+    pendingScrollRestoreKeyRef.current = null;
+    scrollBySlotRef.current[slotKey(botId, slot)] = {
+      top: Number.MAX_SAFE_INTEGER,
+      atBottom: true,
+    };
     setErrorBanner(null);
     setSystemBanner(null);
-    setDraft('');
+    setDraftForSlot(botId, slot, '');
+
+    let targetThreadId = activeThreadId;
+    if (!targetThreadId) {
+      setSending(true);
+      try {
+        const createdRes = await window.sanctum.createThread({
+          title: summarizePlain(text).slice(0, 32) || `Workspace ${slot}`,
+          primaryBotId: botId,
+          kind: 'direct',
+          workspaceSlot: slot,
+          isActiveTab: true,
+        });
+        if (!createdRes.ok || !createdRes.data.thread) {
+          setErrorBanner('Could not start chat in this workspace slot.');
+          setDraftForSlot(botId, slot, text);
+          setSending(false);
+          return;
+        }
+        const created = createdRes.data.thread;
+        targetThreadId = created.id;
+        const updatedList = [
+          ...(threadsByBotRef.current[botId] ?? []).map((t) => ({ ...t, isActiveTab: false })),
+          created,
+        ];
+        threadsByBotRef.current = { ...threadsByBotRef.current, [botId]: updatedList };
+        setThreadsByBot((prev) => ({ ...prev, [botId]: updatedList }));
+        loadedThreadsRef.current.add(created.id);
+        setMessagesByThread((prev) => ({ ...prev, [created.id]: [] }));
+        await subscribeThreadSafe(created.id);
+      } catch {
+        setErrorBanner('Could not reach the local daemon.');
+        setDraftForSlot(botId, slot, text);
+        setSending(false);
+        return;
+      }
+    }
+
+    setSending(true);
+    setSendingThreadId(targetThreadId);
     try {
       const idempotencyKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await window.sanctum.sendMessage(activeThreadId, text, idempotencyKey);
+      const res = await window.sanctum.sendMessage(targetThreadId, text, idempotencyKey);
       if (!res.ok) {
         setErrorBanner('Message could not be sent.');
-        setDraft(text);
+        setDraftForSlot(botId, slot, text);
         return;
       }
       if (res.data.message) {
         const createdMsg = res.data.message;
         setMessagesByThread((prev) => {
-          const list = prev[activeThreadId] ?? [];
+          const list = prev[targetThreadId!] ?? [];
           if (list.some((m) => m.id === createdMsg.id)) return prev;
-          return { ...prev, [activeThreadId]: [...list, createdMsg] };
+          return { ...prev, [targetThreadId!]: [...list, createdMsg] };
         });
       }
       if (res.data.run) {
-        runThreadByIdRef.current[res.data.run.id] = activeThreadId;
-        setActiveRunByThread((prev) => ({ ...prev, [activeThreadId]: res.data.run!.id }));
-        setRunStatusByThread((prev) => ({ ...prev, [activeThreadId]: res.data.run!.status }));
+        runThreadByIdRef.current[res.data.run.id] = targetThreadId;
+        setActiveRunByThread((prev) => ({ ...prev, [targetThreadId!]: res.data.run!.id }));
+        setRunStatusByThread((prev) => ({ ...prev, [targetThreadId!]: res.data.run!.status }));
       }
     } catch {
       setErrorBanner('Could not reach the local daemon.');
-      setDraft(text);
+      setDraftForSlot(botId, slot, text);
     } finally {
       setSending(false);
       setSendingThreadId(null);
@@ -1324,6 +1672,20 @@ export function App() {
       ? resolvedBgImages[effectiveBackground.imageFilename]
       : null;
 
+  const replaceSlotOptions: SlotReplaceOption[] = useMemo(() => {
+    if (!replaceSlotModal) return [];
+    const list = threadsByBot[replaceSlotModal.botId] ?? [];
+    return [1, 2, 3, 4, 5]
+      .map((slot) => {
+        const thread = list.find((t) => t.workspaceSlot === slot);
+        if (!thread) return null;
+        const needsYou = waitingApprovalThreads.has(thread.id);
+        const isWorking = !needsYou && Boolean(activeRunByThread[thread.id]);
+        return { slot, thread, isWorking, needsYou };
+      })
+      .filter((x): x is SlotReplaceOption => x !== null);
+  }, [replaceSlotModal, threadsByBot, waitingApprovalThreads, activeRunByThread]);
+
   return (
     <div className={shellClasses}>
       <ContactSidebar
@@ -1333,10 +1695,7 @@ export function App() {
         theme={theme}
         hasActiveRuns={hasActiveRuns}
         onOpenSearch={() => setSearchOpen(true)}
-        onSelectBot={(id) => {
-          setSelectedBotId(id);
-          setErrorBanner(null);
-        }}
+        onSelectBot={handleSelectBot}
         onOpenCreateBot={() => setCreateModalOpen(true)}
         onEditBot={(bot) => setEditingBot(bot)}
         onRequestDeleteBot={handleRequestDeleteBot}
@@ -1351,74 +1710,58 @@ export function App() {
       <main className="chat-pane" aria-label="Conversation">
         {!selectedBot && <div className="window-drag-strip" aria-hidden="true" />}
         {selectedBot && (
-          <>
-            <div className="chat-header-bar">
-              {sidebarCollapsed && (
-                <div className="chat-header-left">
-                  <button
-                    type="button"
-                    className="icon-circle"
-                    aria-label="Show sidebar"
-                    title="Show sidebar (Ctrl+B)"
-                    onClick={() => setSidebarCollapsed(false)}
-                  >
-                    <PanelLeft size={16} strokeWidth={1.6} />
-                  </button>
-                </div>
-              )}
-              <button
-                type="button"
-                className="chat-header-pill"
-                data-testid="chat-header-pill"
-                aria-expanded={panelOpen}
-                onClick={() => setPanelOpen((prev) => !prev)}
-              >
-                <BotAvatar bot={selectedBot} theme={theme} size={24} />
-                <span>{selectedBot.name}</span>
-                {selectedBot.status === 'working' && (
-                  <>
-                    <span className="status-dot working" aria-label="Working" />
-                    <span className="header-status-text">Working...</span>
-                  </>
-                )}
-                {selectedBot.status === 'needs_you' && (
-                  <>
-                    <span className="status-dot amber" aria-label="Needs you" />
-                    <span className="header-status-text">Needs you</span>
-                  </>
-                )}
-              </button>
-              {offlineMode && (
+          <div className="chat-header-bar">
+            {sidebarCollapsed && (
+              <div className="chat-header-left">
                 <button
                   type="button"
-                  className="offline-pill"
-                  data-testid="header-offline-pill"
-                  title="Offline Mode is active — click to open Privacy settings"
-                  onClick={() => {
-                    setSettingsTab('privacy');
-                    setSettingsOpen(true);
-                  }}
+                  className="icon-circle"
+                  aria-label="Show sidebar"
+                  title="Show sidebar (Ctrl+B)"
+                  onClick={() => setSidebarCollapsed(false)}
                 >
-                  <WifiOff size={13} strokeWidth={1.8} />
-                  <span>Offline</span>
+                  <PanelLeft size={16} strokeWidth={1.6} />
                 </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="chat-header-pill"
+              data-testid="chat-header-pill"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((prev) => !prev)}
+            >
+              <BotAvatar bot={selectedBot} theme={theme} size={24} />
+              <span>{selectedBot.name}</span>
+              {selectedBot.status === 'working' && (
+                <>
+                  <span className="status-dot working" aria-label="Working" />
+                  <span className="header-status-text">Working...</span>
+                </>
               )}
-            </div>
-
-            <ChatTabBar
-              threads={botThreads}
-              activeThreadId={activeThreadId}
-              activeRunByThread={activeRunByThread}
-              waitingApprovalThreads={waitingApprovalThreads}
-              onSelectTab={(tid) => void handleSelectTab(tid)}
-              onNewTab={() => void handleNewTab()}
-              onRenameTab={handleRenameTab}
-              onReorderTabs={handleReorderTabs}
-              onCloseTab={handleCloseTab}
-              onReopenTab={handleReopenTab}
-              onRequestDeleteTab={handleRequestDeleteTab}
-            />
-          </>
+              {selectedBot.status === 'needs_you' && (
+                <>
+                  <span className="status-dot amber" aria-label="Needs you" />
+                  <span className="header-status-text">Needs you</span>
+                </>
+              )}
+            </button>
+            {offlineMode && (
+              <button
+                type="button"
+                className="offline-pill"
+                data-testid="header-offline-pill"
+                title="Offline Mode is active — click to open Privacy settings"
+                onClick={() => {
+                  setSettingsTab('privacy');
+                  setSettingsOpen(true);
+                }}
+              >
+                <WifiOff size={13} strokeWidth={1.8} />
+                <span>Offline</span>
+              </button>
+            )}
+          </div>
         )}
 
         {loading ? (
@@ -1463,7 +1806,25 @@ export function App() {
               aria-hidden="true"
             />
 
-            <div className="chat-scroll" data-testid="chat-stream">
+            <WorkspaceIndicator
+              activeSlot={activeSlot}
+              threads={botThreads}
+              activeRunByThread={activeRunByThread}
+              waitingApprovalThreads={waitingApprovalThreads}
+              unreadThreadIds={unreadThreadIds}
+              onSelectSlot={handleSelectSlot}
+              onRenameThread={handleRenameThread}
+              onClearSlot={handleClearSlot}
+              onOpenHistoryThread={handleOpenHistoryThread}
+              onRequestDeleteThread={handleRequestDeleteThread}
+            />
+
+            <div
+              className="chat-scroll"
+              ref={chatScrollRef}
+              onScroll={handleChatScroll}
+              data-testid="chat-stream"
+            >
               <div className="chat-col">
                 {legacySanctumBot && !transferBannerDismissed && (
                   <div className="legacy-transfer-banner" data-testid="legacy-sanctum-banner">
@@ -1500,33 +1861,14 @@ export function App() {
                   </div>
                 )}
 
-                {openTabs.length === 0 && (
-                  <div className="empty-state" style={{ paddingTop: 72 }} data-testid="all-tabs-closed-state">
-                    <div className="empty-state-title">No open tabs</div>
-                    <div className="empty-state-sub">
-                      Closed chats keep all their history. Start a new tab or reopen a closed one.
+                {!activeThreadId && (
+                  <div className="empty-state" style={{ paddingTop: 56 }} data-testid="empty-slot-state">
+                    <BotAvatar bot={selectedBot} theme={theme} size={48} />
+                    <div className="empty-state-title">
+                      {selectedBot.name} · Workspace {activeSlot}
                     </div>
-                    <div className="empty-state-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        data-testid="empty-new-tab-btn"
-                        onClick={() => void handleNewTab()}
-                      >
-                        <Plus size={15} strokeWidth={1.8} />
-                        <span>New chat</span>
-                      </button>
-                      {closedTabs.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-neutral"
-                          data-testid="empty-reopen-tab-btn"
-                          onClick={() => void handleReopenTab(closedTabs[0]!.id)}
-                        >
-                          <History size={14} strokeWidth={1.7} />
-                          <span>Reopen &ldquo;{closedTabs[0]!.title}&rdquo;</span>
-                        </button>
-                      )}
+                    <div className="empty-state-sub">
+                      {selectedBot.job || 'Send a message below to start a new chat in this slot.'}
                     </div>
                   </div>
                 )}
@@ -1536,7 +1878,7 @@ export function App() {
                   activeApprovals.length === 0 &&
                   !activeStreamingText &&
                   !showTypingIndicator && (
-                  <div className="empty-state" style={{ paddingTop: 72 }}>
+                  <div className="empty-state" style={{ paddingTop: 56 }} data-testid="empty-thread-state">
                     <BotAvatar bot={selectedBot} theme={theme} size={48} />
                     <div className="empty-state-title">{selectedBot.name}</div>
                     <div className="empty-state-sub">
@@ -1732,45 +2074,43 @@ export function App() {
               </div>
             </div>
 
-            {activeThreadId && (
-              <div className="composer-wrap">
-                <div className="composer">
-                  <textarea
-                    rows={1}
-                    className="composer-input"
-                    data-testid="composer-input"
-                    placeholder={`Message ${selectedBot.name}`}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={handleComposerKeyDown}
-                    aria-label={`Message ${selectedBot.name}`}
-                  />
-                  {activeRunId || selectedBot.status === 'working' ? (
-                    <button
-                      type="button"
-                      className="send-circle stop-mode"
-                      data-testid="composer-stop-btn"
-                      aria-label="Stop"
-                      title="Stop active run"
-                      onClick={() => void handleStopActiveRun()}
-                    >
-                      <Square size={14} strokeWidth={2} fill="currentColor" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="send-circle"
-                      data-testid="composer-send-btn"
-                      aria-label="Send message"
-                      disabled={!draft.trim() || sending}
-                      onClick={() => void handleSendMessage()}
-                    >
-                      <ArrowUp size={17} strokeWidth={2} />
-                    </button>
-                  )}
-                </div>
+            <div className="composer-wrap">
+              <div className="composer">
+                <textarea
+                  rows={1}
+                  className="composer-input"
+                  data-testid="composer-input"
+                  placeholder={`Message ${selectedBot.name}`}
+                  value={draft}
+                  onChange={(e) => setDraftForSlot(selectedBot.id, activeSlot, e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                  aria-label={`Message ${selectedBot.name}`}
+                />
+                {activeRunId || (activeThreadId && selectedBot.status === 'working' && activeRunByThread[activeThreadId]) ? (
+                  <button
+                    type="button"
+                    className="send-circle stop-mode"
+                    data-testid="composer-stop-btn"
+                    aria-label="Stop"
+                    title="Stop active run"
+                    onClick={() => void handleStopActiveRun()}
+                  >
+                    <Square size={14} strokeWidth={2} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="send-circle"
+                    data-testid="composer-send-btn"
+                    aria-label="Send message"
+                    disabled={!draft.trim() || sending}
+                    onClick={() => void handleSendMessage()}
+                  >
+                    <ArrowUp size={17} strokeWidth={2} />
+                  </button>
+                )}
               </div>
-            )}
+            </div>
           </div>
         )}
       </main>
@@ -1825,7 +2165,7 @@ export function App() {
       {deleteConfirm && deleteConfirm.kind === 'tab' && (
         <ConfirmDeleteModal
           title={`Delete chat "${deleteConfirm.thread.title}"?`}
-          description="Closing a tab keeps its chat history. Deleting permanently removes this conversation."
+          description="Clearing a workspace slot keeps its chat history. Deleting permanently removes this conversation."
           loading={deleteConfirm.loading}
           lossItems={
             deleteConfirm.messageCount !== null
@@ -1836,6 +2176,28 @@ export function App() {
           testId="confirm-delete-tab-modal"
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={handleConfirmDelete}
+        />
+      )}
+
+      {replaceSlotModal && (
+        <SlotReplaceModal
+          targetThread={replaceSlotModal.targetThread}
+          slotOptions={replaceSlotOptions}
+          onCancel={() => {
+            setReplaceSlotModal(null);
+            pendingJumpRef.current = null;
+          }}
+          onConfirmReplace={async (slot) => {
+            const modal = replaceSlotModal;
+            await assignThreadAndActivateSlot(
+              modal.botId,
+              modal.targetThread,
+              slot,
+              true,
+              modal.pendingJumpMessageId,
+            );
+            setReplaceSlotModal(null);
+          }}
         />
       )}
 
