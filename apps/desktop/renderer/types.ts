@@ -7,6 +7,7 @@ import type {
   BotIntegration,
   BotMemory,
   BotSkill,
+  ChatBackground,
   ComputerSession,
   Integration,
   IntegrationKind,
@@ -20,6 +21,7 @@ import type {
   Routine,
   RoutineTriggerType,
   Run,
+  SearchResult,
   SecretKind,
   SecretMetadata,
   Thread,
@@ -284,7 +286,21 @@ export interface UpdateCheckResult {
   readonly message: string;
 }
 
-export type SettingsTabId = 'apps' | 'secrets' | 'move_in' | 'backup' | 'privacy';
+export type SettingsTabId = 'apps' | 'appearance' | 'secrets' | 'move_in' | 'backup' | 'privacy';
+
+export interface UpdateThreadInput {
+  readonly title?: string;
+  readonly tabOpen?: boolean;
+  readonly tabOrder?: number;
+  readonly isActiveTab?: boolean;
+}
+
+export interface SearchMessagesInput {
+  readonly query: string;
+  readonly sender?: 'all' | 'user';
+  readonly botId?: string | null;
+  readonly limit?: number;
+}
 
 export interface SanctumBridgeApi {
   readonly getConfig: () => Promise<{
@@ -419,7 +435,21 @@ export interface SanctumBridgeApi {
     title: string;
     primaryBotId: string | null;
     kind?: 'direct' | 'room';
+    tabOpen?: boolean;
+    tabOrder?: number;
+    isActiveTab?: boolean;
   }) => Promise<DaemonIpcResponse<{ thread?: Thread }>>;
+  readonly updateThread: (
+    threadId: string,
+    patch: UpdateThreadInput,
+  ) => Promise<DaemonIpcResponse<{ thread?: Thread; message?: string }>>;
+  readonly reorderThreads: (
+    botId: string,
+    orderedThreadIds: string[],
+  ) => Promise<DaemonIpcResponse<{ threads?: Thread[]; message?: string }>>;
+  readonly deleteThread: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
   readonly listMessages: (
     threadId: string,
     afterSeq?: number,
@@ -429,6 +459,56 @@ export interface SanctumBridgeApi {
     contentMd: string,
     idempotencyKey?: string,
   ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; deduplicated?: boolean }>>;
+  readonly editUserMessage: (
+    threadId: string,
+    messageId: string,
+    contentMd: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; messageText?: string }>>;
+  readonly deleteUserMessage: (
+    threadId: string,
+    messageId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly rerunFromMessage: (
+    threadId: string,
+    messageId: string,
+    contentMd?: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      message?: Message;
+      run?: Run;
+      deletedMessages?: number;
+      priorSideEffectsCount?: number;
+    }>
+  >;
+  readonly getGlobalBackground: () => Promise<
+    DaemonIpcResponse<{ background?: ChatBackground; message?: string }>
+  >;
+  readonly setGlobalBackground: (
+    background: ChatBackground,
+  ) => Promise<DaemonIpcResponse<{ background?: ChatBackground; message?: string }>>;
+  readonly setBotBackground: (
+    botId: string,
+    background: ChatBackground | null,
+  ) => Promise<
+    DaemonIpcResponse<{ bot?: Bot; background?: ChatBackground | null; message?: string }>
+  >;
+  readonly uploadBackgroundImage: (
+    filename: string,
+    dataBase64: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      filename?: string;
+      mimeType?: string;
+      bytes?: number;
+      message?: string;
+    }>
+  >;
+  readonly getBackgroundImageUrl: (
+    filename: string,
+  ) => Promise<DaemonIpcResponse<{ dataUrl?: string; mimeType?: string; message?: string }>>;
+  readonly searchMessages: (
+    params: SearchMessagesInput,
+  ) => Promise<DaemonIpcResponse<{ results?: SearchResult[]; message?: string }>>;
   readonly subscribeThread: (threadId: string, afterSeq?: number) => Promise<{ ok: boolean }>;
   readonly unsubscribeThread: (threadId: string) => Promise<{ ok: boolean }>;
   readonly listApprovals: (botId: string) => Promise<DaemonIpcResponse<{ approvals?: Approval[] }>>;

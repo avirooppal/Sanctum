@@ -8,6 +8,7 @@ import type {
   BotIntegration,
   BotMemory,
   BotSkill,
+  ChatBackground,
   ComputerSession,
   Integration,
   IntegrationKind,
@@ -21,6 +22,7 @@ import type {
   Routine,
   RoutineTriggerType,
   Run,
+  SearchResult,
   SecretKind,
   SecretMetadata,
   Thread,
@@ -336,7 +338,26 @@ export interface SanctumBridgeApi {
     title: string;
     primaryBotId: string | null;
     kind?: 'direct' | 'room';
+    tabOpen?: boolean;
+    tabOrder?: number;
+    isActiveTab?: boolean;
   }) => Promise<DaemonIpcResponse<{ thread?: Thread }>>;
+  readonly updateThread: (
+    threadId: string,
+    patch: {
+      title?: string;
+      tabOpen?: boolean;
+      tabOrder?: number;
+      isActiveTab?: boolean;
+    },
+  ) => Promise<DaemonIpcResponse<{ thread?: Thread; message?: string }>>;
+  readonly reorderThreads: (
+    botId: string,
+    orderedThreadIds: string[],
+  ) => Promise<DaemonIpcResponse<{ threads?: Thread[]; message?: string }>>;
+  readonly deleteThread: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
   readonly listMessages: (
     threadId: string,
     afterSeq?: number,
@@ -346,6 +367,59 @@ export interface SanctumBridgeApi {
     contentMd: string,
     idempotencyKey?: string,
   ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; deduplicated?: boolean; messageText?: string }>>;
+  readonly editUserMessage: (
+    threadId: string,
+    messageId: string,
+    contentMd: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; messageText?: string }>>;
+  readonly deleteUserMessage: (
+    threadId: string,
+    messageId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly rerunFromMessage: (
+    threadId: string,
+    messageId: string,
+    contentMd?: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      message?: Message;
+      run?: Run;
+      deletedMessages?: number;
+      priorSideEffectsCount?: number;
+    }>
+  >;
+  readonly getGlobalBackground: () => Promise<
+    DaemonIpcResponse<{ background?: ChatBackground; message?: string }>
+  >;
+  readonly setGlobalBackground: (
+    background: ChatBackground,
+  ) => Promise<DaemonIpcResponse<{ background?: ChatBackground; message?: string }>>;
+  readonly setBotBackground: (
+    botId: string,
+    background: ChatBackground | null,
+  ) => Promise<
+    DaemonIpcResponse<{ bot?: Bot; background?: ChatBackground | null; message?: string }>
+  >;
+  readonly uploadBackgroundImage: (
+    filename: string,
+    dataBase64: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      filename?: string;
+      mimeType?: string;
+      bytes?: number;
+      message?: string;
+    }>
+  >;
+  readonly getBackgroundImageUrl: (
+    filename: string,
+  ) => Promise<DaemonIpcResponse<{ dataUrl?: string; mimeType?: string; message?: string }>>;
+  readonly searchMessages: (params: {
+    query: string;
+    sender?: 'all' | 'user';
+    botId?: string | null;
+    limit?: number;
+  }) => Promise<DaemonIpcResponse<{ results?: SearchResult[]; message?: string }>>;
   readonly subscribeThread: (threadId: string, afterSeq?: number) => Promise<{ ok: boolean }>;
   readonly unsubscribeThread: (threadId: string) => Promise<{ ok: boolean }>;
   readonly listApprovals: (botId: string) => Promise<DaemonIpcResponse<{ approvals?: Approval[] }>>;
@@ -457,10 +531,30 @@ const sanctumApi: SanctumBridgeApi = {
   setWindowTheme: (theme) => ipcRenderer.invoke('sanctum:set-window-theme', theme),
   listThreads: (botId) => ipcRenderer.invoke('sanctum:list-threads', botId),
   createThread: (input) => ipcRenderer.invoke('sanctum:create-thread', input),
+  updateThread: (threadId, patch) => ipcRenderer.invoke('sanctum:update-thread', threadId, patch),
+  reorderThreads: (botId, orderedThreadIds) =>
+    ipcRenderer.invoke('sanctum:reorder-threads', botId, orderedThreadIds),
+  deleteThread: (threadId) => ipcRenderer.invoke('sanctum:delete-thread', threadId),
   listMessages: (threadId, afterSeq = 0) =>
     ipcRenderer.invoke('sanctum:list-messages', threadId, afterSeq),
   sendMessage: (threadId, contentMd, idempotencyKey) =>
     ipcRenderer.invoke('sanctum:send-message', threadId, contentMd, idempotencyKey),
+  editUserMessage: (threadId, messageId, contentMd) =>
+    ipcRenderer.invoke('sanctum:edit-user-message', threadId, messageId, contentMd),
+  deleteUserMessage: (threadId, messageId) =>
+    ipcRenderer.invoke('sanctum:delete-user-message', threadId, messageId),
+  rerunFromMessage: (threadId, messageId, contentMd) =>
+    ipcRenderer.invoke('sanctum:rerun-from-message', threadId, messageId, contentMd),
+  getGlobalBackground: () => ipcRenderer.invoke('sanctum:get-global-background'),
+  setGlobalBackground: (background) =>
+    ipcRenderer.invoke('sanctum:set-global-background', background),
+  setBotBackground: (botId, background) =>
+    ipcRenderer.invoke('sanctum:set-bot-background', botId, background),
+  uploadBackgroundImage: (filename, dataBase64) =>
+    ipcRenderer.invoke('sanctum:upload-background-image', filename, dataBase64),
+  getBackgroundImageUrl: (filename) =>
+    ipcRenderer.invoke('sanctum:get-background-image-url', filename),
+  searchMessages: (params) => ipcRenderer.invoke('sanctum:search-messages', params),
   subscribeThread: (threadId, afterSeq = 0) =>
     ipcRenderer.invoke('sanctum:subscribe-thread', threadId, afterSeq),
   unsubscribeThread: (threadId) => ipcRenderer.invoke('sanctum:unsubscribe-thread', threadId),

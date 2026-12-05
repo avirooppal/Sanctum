@@ -6,6 +6,7 @@ import type {
   Bot,
   BotMemory,
   BotSkill,
+  ChatBackground,
   ComputerSession,
   ModelInfo,
   ProviderId,
@@ -19,6 +20,8 @@ import type {
   UpdateMemoryInput,
   UpdateRoutineInput,
 } from '../types.js';
+import { parseBotBackground } from '../utils/chat-background.js';
+import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BotAvatar } from './BotAvatar.js';
 import { ActivityLogView } from './panel/ActivityLogView.js';
 import { ComputerTab } from './panel/ComputerTab.js';
@@ -36,8 +39,13 @@ interface RightPanelShellProps {
   readonly bot: Bot | null;
   readonly theme: ThemeMode;
   readonly open: boolean;
+  readonly globalBackground: ChatBackground;
+  readonly resolvedImageUrls: Readonly<Record<string, string>>;
+  readonly onEnsureImageUrl: (filename: string) => void;
+  readonly onUpdateBotBackground: (botId: string, bg: ChatBackground | null) => Promise<void>;
   readonly onClose: () => void;
   readonly onEditBot: (bot: Bot) => void;
+  readonly onRequestDeleteBot: (bot: Bot) => void;
   readonly onBotUpdated: (updated: Bot) => void;
 }
 
@@ -61,6 +69,8 @@ function drillTitle(drill: Exclude<PanelDrillView, null>): string {
       return 'Skills';
     case 'model':
       return 'Model';
+    case 'background':
+      return 'Chat background';
   }
 }
 
@@ -83,8 +93,13 @@ export function RightPanelShell({
   bot,
   theme,
   open,
+  globalBackground,
+  resolvedImageUrls,
+  onEnsureImageUrl,
+  onUpdateBotBackground,
   onClose,
   onEditBot,
+  onRequestDeleteBot,
   onBotUpdated,
 }: RightPanelShellProps) {
   const [tab, setTab] = useState<PanelTab>('overview');
@@ -477,9 +492,26 @@ export function RightPanelShell({
             )}
 
             {tab === 'settings' && (
-              <SettingsTab bot={bot} skills={skills} onDrill={setDrill} />
+              <SettingsTab
+                bot={bot}
+                skills={skills}
+                onDrill={setDrill}
+                onRequestDeleteBot={onRequestDeleteBot}
+              />
             )}
           </>
+        )}
+
+        {drill === 'background' && (
+          <BackgroundSettingsPanel
+            mode="bot"
+            theme={theme}
+            value={parseBotBackground(bot.backgroundJson)}
+            globalBackground={globalBackground}
+            resolvedImageUrls={resolvedImageUrls}
+            onEnsureImageUrl={onEnsureImageUrl}
+            onChange={(next) => onUpdateBotBackground(bot.id, next)}
+          />
         )}
 
         {drill === 'routines' && (

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Archive, Download, KeyRound, Plug, Shield, X } from 'lucide-react';
-import type { Bot, ProviderId } from '@sanctum/contracts';
-import type { SettingsTabId } from '../types.js';
+import { Archive, Download, Image, KeyRound, Plug, Shield, X } from 'lucide-react';
+import type { Bot, ChatBackground, ProviderId } from '@sanctum/contracts';
+import type { SettingsTabId, ThemeMode } from '../types.js';
+import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BackupTab } from './settings/BackupTab.js';
 import { ConnectAppsTab } from './settings/ConnectAppsTab.js';
 import { MoveInTab } from './settings/MoveInTab.js';
@@ -10,10 +11,15 @@ import { SecretsTab } from './settings/SecretsTab.js';
 
 interface SettingsModalProps {
   readonly initialTab: SettingsTabId;
+  readonly theme: ThemeMode;
   readonly bots: readonly Bot[];
   readonly offlineMode: boolean;
   readonly defaultProviderId: ProviderId;
   readonly defaultModelId: string;
+  readonly globalBackground: ChatBackground;
+  readonly resolvedImageUrls: Readonly<Record<string, string>>;
+  readonly onEnsureImageUrl: (filename: string) => void;
+  readonly onUpdateGlobalBackground: (next: ChatBackground) => Promise<void>;
   readonly onClose: () => void;
   readonly onOfflineModeChanged: (enabled: boolean) => void;
   readonly onBotCreated: (bot: Bot) => void;
@@ -27,6 +33,7 @@ const NAV_ITEMS: ReadonlyArray<{
   readonly icon: typeof Plug;
 }> = [
   { id: 'apps', label: 'Connect apps', title: 'Connect apps & MCP', icon: Plug },
+  { id: 'appearance', label: 'Chat background', title: 'Chat background', icon: Image },
   { id: 'secrets', label: 'Secrets Vault', title: 'Secrets Vault', icon: KeyRound },
   { id: 'move_in', label: 'Move In', title: 'Move in from ChatGPT or Claude', icon: Download },
   { id: 'backup', label: 'Backup & Restore', title: 'Backup & Restore', icon: Archive },
@@ -35,10 +42,15 @@ const NAV_ITEMS: ReadonlyArray<{
 
 export function SettingsModal({
   initialTab,
+  theme,
   bots,
   offlineMode,
   defaultProviderId,
   defaultModelId,
+  globalBackground,
+  resolvedImageUrls,
+  onEnsureImageUrl,
+  onUpdateGlobalBackground,
   onClose,
   onOfflineModeChanged,
   onBotCreated,
@@ -98,6 +110,19 @@ export function SettingsModal({
 
           <div className="settings-main-body">
             {activeTab === 'apps' && <ConnectAppsTab bots={bots} />}
+            {activeTab === 'appearance' && (
+              <BackgroundSettingsPanel
+                mode="global"
+                theme={theme}
+                value={globalBackground}
+                globalBackground={globalBackground}
+                resolvedImageUrls={resolvedImageUrls}
+                onEnsureImageUrl={onEnsureImageUrl}
+                onChange={async (next) => {
+                  if (next) await onUpdateGlobalBackground(next);
+                }}
+              />
+            )}
             {activeTab === 'secrets' && <SecretsTab bots={bots} />}
             {activeTab === 'move_in' && (
               <MoveInTab

@@ -157,8 +157,20 @@ const EXPECTED_SANCTUM_METHODS = [
   'setWindowTheme',
   'listThreads',
   'createThread',
+  'updateThread',
+  'reorderThreads',
+  'deleteThread',
   'listMessages',
   'sendMessage',
+  'editUserMessage',
+  'deleteUserMessage',
+  'rerunFromMessage',
+  'getGlobalBackground',
+  'setGlobalBackground',
+  'setBotBackground',
+  'uploadBackgroundImage',
+  'getBackgroundImageUrl',
+  'searchMessages',
   'subscribeThread',
   'unsubscribeThread',
   'listApprovals',
@@ -400,11 +412,11 @@ test.describe('T-08 Adversarial Security, Egress, XSS, Shortcuts & Design Policy
     await page.keyboard.press('Control+b');
     await expect(page.locator('.app-shell')).not.toHaveClass(/sidebar-collapsed/);
 
-    // Ctrl+K opens switcher/search input, Esc closes it
+    // Ctrl+K opens Universal Search modal, Esc closes it
     await page.keyboard.press('Control+k');
-    await expect(page.locator('.sidebar-search')).toBeVisible();
+    await expect(page.getByTestId('universal-search-input')).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.sidebar-search')).toHaveCount(0);
+    await expect(page.getByTestId('universal-search-modal')).toHaveCount(0);
 
     // Ctrl+Shift+K opens Create Bot modal, Esc closes it
     await page.keyboard.press('Control+Shift+K');

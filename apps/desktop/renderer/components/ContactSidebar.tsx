@@ -1,5 +1,4 @@
-import { useRef } from 'react';
-import { Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun } from 'lucide-react';
+import { Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun, Trash2 } from 'lucide-react';
 import type { Bot } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
@@ -10,14 +9,12 @@ interface ContactSidebarProps {
   readonly selectedBotId: string | null;
   readonly botPreviews: Readonly<Record<string, string>>;
   readonly theme: ThemeMode;
-  readonly searchOpen: boolean;
-  readonly searchQuery: string;
   readonly hasActiveRuns: boolean;
-  readonly onToggleSearch: () => void;
-  readonly onSearchChange: (value: string) => void;
+  readonly onOpenSearch: () => void;
   readonly onSelectBot: (botId: string) => void;
   readonly onOpenCreateBot: () => void;
   readonly onEditBot: (bot: Bot) => void;
+  readonly onRequestDeleteBot: (bot: Bot) => void;
   readonly onOpenSettings: (tab: SettingsTabId) => void;
   readonly onToggleTheme: () => void;
   readonly onGlobalStop: () => void;
@@ -44,29 +41,16 @@ export function ContactSidebar({
   selectedBotId,
   botPreviews,
   theme,
-  searchOpen,
-  searchQuery,
   hasActiveRuns,
-  onToggleSearch,
-  onSearchChange,
+  onOpenSearch,
   onSelectBot,
   onOpenCreateBot,
   onEditBot,
+  onRequestDeleteBot,
   onOpenSettings,
   onToggleTheme,
   onGlobalStop,
 }: ContactSidebarProps) {
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleBots = normalizedQuery
-    ? bots.filter(
-        (b) =>
-          b.name.toLowerCase().includes(normalizedQuery) ||
-          b.job.toLowerCase().includes(normalizedQuery),
-      )
-    : bots;
-
   return (
     <aside className="sidebar" aria-label="Bot contacts">
       <div className="sidebar-top" data-testid="sidebar-top">
@@ -78,12 +62,10 @@ export function ContactSidebar({
           <button
             type="button"
             className="icon-circle"
-            aria-label="Search bots"
-            title="Search bots (Ctrl+K)"
-            onClick={() => {
-              onToggleSearch();
-              window.setTimeout(() => searchInputRef.current?.focus(), 0);
-            }}
+            data-testid="sidebar-search-btn"
+            aria-label="Search chats and messages"
+            title="Search all chats (Ctrl+K)"
+            onClick={onOpenSearch}
           >
             <Search size={16} strokeWidth={1.6} />
           </button>
@@ -100,30 +82,14 @@ export function ContactSidebar({
         </div>
       </div>
 
-      {searchOpen && (
-        <div className="sidebar-search-wrap">
-          <input
-            ref={searchInputRef}
-            type="search"
-            className="sidebar-search"
-            placeholder="Find a bot..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Filter bots"
-          />
-        </div>
-      )}
-
       <div className="sidebar-list" role="listbox" aria-label="Your bots">
         <div className="group-label">Bots</div>
-        {visibleBots.length === 0 ? (
+        {bots.length === 0 ? (
           <div className="empty-state" style={{ padding: '20px 10px' }}>
-            <div className="empty-state-sub">
-              {bots.length === 0 ? 'No bots yet. Create your first bot.' : 'No matching bots.'}
-            </div>
+            <div className="empty-state-sub">No bots yet. Create your first bot.</div>
           </div>
         ) : (
-          visibleBots.map((bot) => {
+          bots.map((bot) => {
             const isSelected = bot.id === selectedBotId;
             const statusClass =
               bot.status === 'needs_you'
@@ -164,16 +130,28 @@ export function ContactSidebar({
                     </span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  className="icon-mini contact-edit-btn"
-                  data-testid={`edit-bot-btn-${bot.id}`}
-                  aria-label={`Edit ${bot.name}`}
-                  title={`Edit ${bot.name}`}
-                  onClick={() => onEditBot(bot)}
-                >
-                  <Pencil size={13} strokeWidth={1.7} />
-                </button>
+                <div className="contact-row-actions">
+                  <button
+                    type="button"
+                    className="icon-mini contact-action-btn"
+                    data-testid={`edit-bot-btn-${bot.id}`}
+                    aria-label={`Edit ${bot.name}`}
+                    title={`Edit ${bot.name}`}
+                    onClick={() => onEditBot(bot)}
+                  >
+                    <Pencil size={13} strokeWidth={1.7} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-mini icon-mini-danger contact-action-btn"
+                    data-testid={`delete-bot-btn-${bot.id}`}
+                    aria-label={`Delete ${bot.name}`}
+                    title={`Delete ${bot.name}`}
+                    onClick={() => onRequestDeleteBot(bot)}
+                  >
+                    <Trash2 size={13} strokeWidth={1.7} />
+                  </button>
+                </div>
               </div>
             );
           })
