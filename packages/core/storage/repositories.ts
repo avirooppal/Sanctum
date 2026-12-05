@@ -904,6 +904,15 @@ export class StorageRepositories {
           }
         }
 
+        // Keep is_active_tab consistent with targetBot's persisted active_workspace_slot
+        this.db
+          .prepare(
+            `UPDATE threads
+             SET is_active_tab = CASE WHEN workspace_slot = ? THEN 1 ELSE 0 END
+             WHERE primary_bot_id = ?`,
+          )
+          .run(target.activeWorkspaceSlot, targetBotId);
+
         // 2. Re-attribute messages sent by sourceBotId to targetBotId
         this.db
           .prepare('UPDATE messages SET sender_bot_id = ? WHERE sender_bot_id = ?')
@@ -1070,6 +1079,11 @@ export class StorageRepositories {
         let isActiveTab = input.isActiveTab;
 
         if (primaryBotId) {
+          const targetBot = this.bots.getById(primaryBotId);
+          if (!targetBot) {
+            throw new StorageError('not_found', `Bot ${primaryBotId} not found.`);
+          }
+
           const stats = this.db
             .prepare(
               `SELECT
@@ -1118,7 +1132,7 @@ export class StorageRepositories {
           if (workspaceSlot !== null) {
             const existingSlotted = stats.slottedCnt ?? 0;
             if (isActiveTab === undefined) {
-              isActiveTab = existingSlotted === 0;
+              isActiveTab = existingSlotted === 0 || targetBot.activeWorkspaceSlot === workspaceSlot;
             }
             if (isActiveTab) {
               this.db
@@ -1212,6 +1226,13 @@ export class StorageRepositories {
       const tx = this.db.transaction(() => {
         const existing = this.threads.getById(id);
         if (!existing) return null;
+
+        if (!existing.primaryBotId && patch.workspaceSlot !== undefined && patch.workspaceSlot !== null) {
+          throw new StorageError(
+            'validation_error',
+            'Threads without primaryBotId cannot be assigned a workspace slot.',
+          );
+        }
 
         const now = new Date().toISOString();
         const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
