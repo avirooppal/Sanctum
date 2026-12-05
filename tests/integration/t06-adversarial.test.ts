@@ -893,6 +893,7 @@ describe('T-06 Adversarial 1: Per-Bot Opt-In, Allowlists, Env Stripping, SSRF & 
       const mcpResolvedTools = await registry.resolveToolsForBot(bot.id);
       const mcpHarnessTool = mcpResolvedTools.find((t) => t.name.includes('fetch_note'));
       expect(mcpHarnessTool).toBeDefined();
+      harness.setBotSuperpower(bot.id, 'apps_mcp', 'allow');
       harness.registerTool(mcpHarnessTool!);
 
       mockProvider.enqueueTurns([

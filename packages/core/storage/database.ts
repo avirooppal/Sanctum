@@ -2,11 +2,13 @@ import Database from 'better-sqlite3';
 import { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
 import { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 import { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
+import { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
   V11_TABS_BACKGROUNDS_RERUN_MIGRATION,
   V12_WORKSPACE_SLOTS_MIGRATION,
+  V13_SUPERPOWERS_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

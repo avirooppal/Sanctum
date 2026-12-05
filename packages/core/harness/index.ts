@@ -19,8 +19,11 @@ export {
 export {
   AgentHarness,
   type AgentHarnessOptions,
+  type BotToolResolver,
   type HarnessTool,
+  type SuperpowerAvailabilityProvider,
   type ToolExecutionContext,
+  type ToolInvocationMeta,
   type RunHandle,
   type RerunResult,
 } from './agent-harness.js';

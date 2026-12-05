@@ -566,7 +566,7 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
       expect(db2.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(db2.pragma('foreign_keys', { simple: true })).toBe(1);
       expect(runMigrations(db2)).toEqual([]);
-      expect(listAppliedMigrations(db2)).toHaveLength(3);
+      expect(listAppliedMigrations(db2)).toHaveLength(4);
 
       expect(db2.prepare('SELECT id FROM bots WHERE id = ?').get('bot_1')).toEqual({ id: 'bot_1' });
       expect(

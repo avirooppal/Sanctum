@@ -96,7 +96,10 @@ export class ConnectorRegistry {
         }
         for (const t of appTools) {
           if (resolved.length >= budget) break;
-          resolved.push(t);
+          resolved.push({
+            ...t,
+            powerId: 'apps_mcp',
+          });
         }
       } else if (
         (integration.kind === 'mcp_stdio' || integration.kind === 'mcp_url') &&
@@ -108,6 +111,7 @@ export class ConnectorRegistry {
           if (resolved.length >= budget) break;
           resolved.push({
             name: `mcp_${integration.id}_${descriptor.name}`,
+            powerId: 'apps_mcp',
             description: descriptor.description,
             parameters: descriptor.inputSchema,
             riskClass: 'app_write',

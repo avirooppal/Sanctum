@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RoutineTriggerTypeSchema } from '@sanctum/contracts';
+import { RoutineTriggerTypeSchema, type SuperpowerId } from '@sanctum/contracts';
 import type { HarnessTool } from '../harness/index.js';
 import type { RoutineEngine } from './routine-engine.js';
 
@@ -19,9 +19,13 @@ export type CreateRoutineToolInput = z.infer<typeof CreateRoutineToolInputSchema
  * Ready-to-register HarnessTool (`create_routine`) so bots can create routines from chat (REQ-009).
  * Uses `riskClass: 'routine_create'`, ensuring tainted runs always require user approval.
  */
-export function createRoutineTool(engine: RoutineEngine): HarnessTool {
+export function createRoutineTool(
+  engine: RoutineEngine,
+  opts?: { powerId?: SuperpowerId },
+): HarnessTool {
   return {
     name: 'create_routine',
+    ...(opts?.powerId ? { powerId: opts.powerId } : {}),
     description:
       'Create a scheduled, event-driven, or localhost webhook routine for the current bot.',
     parameters: {
@@ -82,6 +86,36 @@ export function createRoutineTool(engine: RoutineEngine): HarnessTool {
         keepAwakeAc: saved.keepAwakeAc,
         catchupLimitHours: saved.catchupLimitHours,
         nextRunAt: saved.nextRunAt,
+      });
+    },
+  };
+}
+
+export function createListRoutinesTool(
+  engine: RoutineEngine,
+  opts?: { powerId?: SuperpowerId },
+): HarnessTool {
+  return {
+    name: 'list_routines',
+    ...(opts?.powerId ? { powerId: opts.powerId } : {}),
+    description: 'List all configured routines for the current bot.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+    riskClass: 'read',
+    summarize: () => 'List bot routines',
+    execute: async (_args, ctx) => {
+      const routines = engine.listForBot(ctx.bot.id);
+      return JSON.stringify({
+        routines: routines.map((r) => ({
+          id: r.id,
+          name: r.name,
+          triggerType: r.triggerType,
+          enabled: r.enabled,
+          nextRunAt: r.nextRunAt,
+          lastRunAt: r.lastRunAt,
+        })),
       });
     },
   };

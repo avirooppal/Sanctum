@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { SuperpowerId } from '@sanctum/contracts';
 import type { HarnessTool } from '../harness/index.js';
 import { wrapUntrustedContent } from '../security/index.js';
+import { isCanonicalPathInside, type HostFolderSandbox } from './folder-sandbox.js';
+import { extractPdfText } from './pdf-extract.js';
 
 export interface RagDocumentInput {
   readonly docId: string;
@@ -255,6 +258,90 @@ export class RagVault {
     return results;
   }
 
+  /**
+   * Scans user-granted host folders for `.pdf` and text/markdown documents,
+   * extracting PDF text offline and strictly skipping symlinks/junctions escaping grants.
+   */
+  public syncBotFolders(botId: string, grantedFolders: readonly string[]): RagIngestResult[] {
+    const results: RagIngestResult[] = [];
+    for (const rawFolder of grantedFolders) {
+      let canonicalRoot: string;
+      try {
+        canonicalRoot = fs.realpathSync(rawFolder);
+        if (!fs.statSync(canonicalRoot).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+
+      const walk = (dir: string) => {
+        let entries: fs.Dirent[];
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (entry.isSymbolicLink()) continue;
+          if (entry.name === 'node_modules' || entry.name === '.git') continue;
+          const full = path.join(dir, entry.name);
+          let realEntry: string;
+          try {
+            const lst = fs.lstatSync(full);
+            if (lst.isSymbolicLink()) continue;
+            realEntry = fs.realpathSync(full);
+          } catch {
+            continue;
+          }
+          if (!isCanonicalPathInside(canonicalRoot, realEntry)) {
+            continue;
+          }
+          if (entry.isDirectory()) {
+            walk(realEntry);
+            continue;
+          }
+          if (!entry.isFile()) continue;
+
+          const ext = path.extname(entry.name).toLowerCase();
+          if (ext === '.pdf') {
+            try {
+              const buf = fs.readFileSync(realEntry);
+              const content = extractPdfText(buf);
+              results.push(
+                this.ingestDocument(botId, {
+                  docId: `folder:${realEntry}`,
+                  title: entry.name,
+                  content,
+                  sourcePath: realEntry,
+                }),
+              );
+            } catch {
+              // Skip unreadable/encrypted/scanned PDFs gracefully
+            }
+          } else if (TEXT_EXTENSIONS.has(ext)) {
+            try {
+              const stat = fs.statSync(realEntry);
+              if (stat.size > 2 * 1024 * 1024) continue;
+              const content = fs.readFileSync(realEntry, 'utf8');
+              results.push(
+                this.ingestDocument(botId, {
+                  docId: `folder:${realEntry}`,
+                  title: entry.name,
+                  content,
+                  sourcePath: realEntry,
+                }),
+              );
+            } catch {
+              // Skip unreadable files
+            }
+          }
+        }
+      };
+
+      walk(canonicalRoot);
+    }
+    return results;
+  }
+
   public removeDocument(botId: string, docId: string): boolean {
     const index = this.loadIndex(botId);
     if (!index.documents[docId]) return false;
@@ -333,10 +420,15 @@ export class RagVault {
     return scored.slice(0, Math.max(1, topK));
   }
 
-  public buildSearchTool(): HarnessTool {
+  public buildSearchTool(options?: {
+    powerId?: SuperpowerId;
+    folderSandbox?: HostFolderSandbox;
+  }): HarnessTool {
     return {
       name: 'rag_search',
-      description: 'Search the current bot\'s local Document Vault using hybrid keyword + n-gram retrieval.',
+      description:
+        "Search the current bot's local Document Vault and granted folders (including PDFs and notes) using hybrid keyword + n-gram retrieval.",
+      ...(options?.powerId ? { powerId: options.powerId } : {}),
       riskClass: 'read',
       untrustedOutput: 'file',
       parameters: {
@@ -347,7 +439,14 @@ export class RagVault {
         },
         required: ['query'],
       },
+      summarize: (args) => `Search documents for "${String(args.query ?? '')}"`,
       execute: async (args, ctx) => {
+        if (options?.folderSandbox) {
+          const roots = options.folderSandbox.getGrantedRoots(ctx.bot.id);
+          if (roots.length > 0) {
+            this.syncBotFolders(ctx.bot.id, roots);
+          }
+        }
         const query = String(args.query ?? '');
         const topK = typeof args.topK === 'number' ? Math.min(20, Math.max(1, args.topK)) : 5;
         const hits = this.search(ctx.bot.id, query, topK);

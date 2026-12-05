@@ -9,6 +9,7 @@ export {
 export { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
 export { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 export { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
+export { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
 export {
   StorageRepositories,
   StorageError,
@@ -34,6 +35,8 @@ export {
   type UpsertBotSkillInput,
   type RecordSideEffectInput,
   type SearchMessagesOptions,
+  type CreateToolInvocationInput,
+  type CompleteToolInvocationInput,
 } from './repositories.js';
 export {
   MAX_BACKGROUND_IMAGE_BYTES,

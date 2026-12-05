@@ -373,3 +373,86 @@ export const BotDeletePreviewSchema = z.object({
   routineCount: z.number().int().nonnegative(),
 });
 export type BotDeletePreview = z.infer<typeof BotDeletePreviewSchema>;
+
+// --- v1.3 Bot Superpowers, Host Folder Grants & Tool Invocations ---
+export const SUPERPOWER_IDS = [
+  'read_files',
+  'write_files',
+  'delete_files',
+  'run_commands',
+  'web_search',
+  'web_read',
+  'browser_control',
+  'documents',
+  'memory',
+  'routines',
+  'apps_mcp',
+] as const;
+
+export const SuperpowerIdSchema = z.enum(SUPERPOWER_IDS);
+export type SuperpowerId = z.infer<typeof SuperpowerIdSchema>;
+
+export const SuperpowerModeSchema = z.enum(['off', 'ask', 'allow']);
+export type SuperpowerMode = z.infer<typeof SuperpowerModeSchema>;
+
+export const BotSuperpowerSchema = z.object({
+  botId: z.string().min(1),
+  powerId: SuperpowerIdSchema,
+  mode: SuperpowerModeSchema,
+  configJson: z.string().nullable().optional(),
+  updatedAt: IsoTimestampSchema,
+});
+export type BotSuperpower = z.infer<typeof BotSuperpowerSchema>;
+
+export const SuperpowerStatusSchema = z.object({
+  powerId: SuperpowerIdSchema,
+  mode: SuperpowerModeSchema,
+  maxMode: z.enum(['ask', 'allow']),
+  available: z.boolean(),
+  unavailableReason: z.string().optional(),
+  configJson: z.string().nullable().optional(),
+});
+export type SuperpowerStatus = z.infer<typeof SuperpowerStatusSchema>;
+
+export const BotFolderGrantSchema = z.object({
+  id: z.string().min(1),
+  botId: z.string().min(1),
+  folderPath: z.string().min(1),
+  createdAt: IsoTimestampSchema,
+});
+export type BotFolderGrant = z.infer<typeof BotFolderGrantSchema>;
+
+export const ToolInvocationStatusSchema = z.enum([
+  'running',
+  'completed',
+  'failed',
+  'denied',
+  'stopped',
+]);
+export type ToolInvocationStatus = z.infer<typeof ToolInvocationStatusSchema>;
+
+export const SourceCitationSchema = z.object({
+  title: z.string().optional(),
+  url: z.string().min(1),
+  snippet: z.string().optional(),
+});
+export type SourceCitation = z.infer<typeof SourceCitationSchema>;
+
+export const ToolInvocationSchema = z.object({
+  id: z.string().min(1),
+  callId: z.string().min(1),
+  runId: z.string().min(1),
+  threadId: z.string().min(1),
+  botId: z.string().min(1),
+  toolName: z.string().min(1),
+  powerId: z.string().min(1),
+  summary: z.string(),
+  status: ToolInvocationStatusSchema,
+  detailJson: z.string().nullable().optional(),
+  diffText: z.string().nullable().optional(),
+  checkpointId: z.string().nullable().optional(),
+  citationsJson: z.string().nullable().optional(),
+  createdAt: IsoTimestampSchema,
+  finishedAt: IsoTimestampSchema.nullable().optional(),
+});
+export type ToolInvocation = z.infer<typeof ToolInvocationSchema>;

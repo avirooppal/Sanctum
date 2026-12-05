@@ -5,6 +5,8 @@ import {
   IsoTimestampSchema,
   MessageSchema,
   RunStatusSchema,
+  SuperpowerIdSchema,
+  ToolInvocationStatusSchema,
 } from './domain.js';
 
 export const PROTOCOL_VERSION = 'v1' as const;
@@ -71,6 +73,7 @@ export const ProtocolEventSchema = z.discriminatedUnion('type', [
     runId: z.string().min(1),
     callId: z.string().min(1),
     toolName: z.string().min(1),
+    powerId: SuperpowerIdSchema.optional(),
     summary: z.string(),
   }),
   z.object({
@@ -79,8 +82,14 @@ export const ProtocolEventSchema = z.discriminatedUnion('type', [
     runId: z.string().min(1),
     callId: z.string().min(1),
     toolName: z.string().min(1),
+    powerId: SuperpowerIdSchema.optional(),
     ok: z.boolean(),
+    status: ToolInvocationStatusSchema.optional(),
     summary: z.string(),
+    detailJson: z.string().nullable().optional(),
+    diffText: z.string().nullable().optional(),
+    checkpointId: z.string().nullable().optional(),
+    citationsJson: z.string().nullable().optional(),
   }),
   z.object({
     ...BaseEventFields,
