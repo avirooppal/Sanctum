@@ -41,18 +41,20 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
 | `status` | `TEXT NOT NULL DEFAULT 'idle'` | `idle` \| `working` \| `needs_you` \| `failed` \| `offline` |
 | `computer_enabled` | `INTEGER NOT NULL DEFAULT 1` | Whether bot may spin up WSL2 container |
 | `background_json` | `TEXT` | Optional per-bot custom background JSON (`{ kind, presetId?, imageFilename?, dim }`); NULL inherits global setting |
+| `active_workspace_slot` | `INTEGER NOT NULL DEFAULT 1` | Persisted active workspace slot (`1`–`5`) per bot across restarts |
 | `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |
 
-### `threads` *(supports multi-tab 1:1 bot chats in v1.1 and multi-bot Rooms)*
+### `threads` *(supports 5 workspace slots per bot + History overflow, plus multi-bot Rooms)*
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `TEXT PK` | `thr_<nanoid>` |
 | `kind` | `TEXT NOT NULL` | `direct` \| `room` |
-| `title` | `TEXT NOT NULL` | Tab / Thread or Room name |
+| `title` | `TEXT NOT NULL` | Workspace / Conversation or Room name |
 | `primary_bot_id` | `TEXT FK(bots.id) ON DELETE CASCADE` | Nullable for rooms |
-| `tab_open` | `INTEGER NOT NULL DEFAULT 1` | `1` = open in tab strip; `0` = closed (history kept, reopenable) |
-| `tab_order` | `INTEGER NOT NULL DEFAULT 0` | Persistent horizontal tab order per bot |
-| `is_active_tab` | `INTEGER NOT NULL DEFAULT 0` | `1` = last active tab for this bot across restarts |
+| `tab_open` | `INTEGER NOT NULL DEFAULT 1` | Legacy/mirror flag synced with `workspace_slot IS NOT NULL` |
+| `tab_order` | `INTEGER NOT NULL DEFAULT 0` | Persistent zero-based slot/list ordering (`workspace_slot - 1` when slotted) |
+| `workspace_slot` | `INTEGER` | `1`–`5` when mapped to a workspace slot; `NULL` when in History (unique partial index per `(primary_bot_id, workspace_slot)`) |
+| `is_active_tab` | `INTEGER NOT NULL DEFAULT 0` | `1` = active conversation thread when its slot is selected |
 | `max_turns_per_msg` | `INTEGER NOT NULL DEFAULT 8` | Room turn ceiling (`LAT-001`) |
 | `max_ping_pong` | `INTEGER NOT NULL DEFAULT 2` | Consecutive pair handoff cap |
 | `created_at` / `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC |

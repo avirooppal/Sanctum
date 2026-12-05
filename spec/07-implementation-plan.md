@@ -189,3 +189,40 @@ Wave 5:  T-11 (Backend: Tabs, Edit/Delete/Safe Rerun, Bot Transfer, Backgrounds,
 - **Acceptance Criteria:**
   1. `npm run test:e2e -- tests/e2e/v11_tabs_backgrounds_search.spec.ts` proves: tab new/rename/reorder/close/reopen/overflow/persistence/background-working badge; bot/tab/message edit & delete with loss confirmation + safe rerun approval; global & per-bot custom background preset/image + dim + reset in Light & Dark; `Ctrl+K` universal search with `"My prompts only"` filter, jump-to-message, and 0 deleted results; 0 outbound non-localhost requests.
   2. Before/after Light & Dark screenshot comparison passes `06-ui-design.md` checklist.
+
+---
+
+## 5. v1.2 Minimal Workspace Indicator Tickets (`T-14` – `T-15`)
+
+```text
+Wave 6:  T-14 (Backend: 5 Workspace Slots Schema, Overflow Migration & Slot Persistence)
+           |
+           v
+         T-15 (Frontend: Floating 5-Slot Workspace Pill, Shortcuts, History, Replace Modal & Per-Slot Draft/Scroll)
+```
+
+### `T-14` — Workspace Slots Schema, Overflow Migration (`>5` Tabs -> History), & Active Slot Persistence *(Backend)*
+- **Blockers:** `T-13`
+- **Read first:** `spec/02-requirements.md` (`REQ-026`), `spec/04-data-model.md`, `spec/05-security-privacy.md`
+- **Scope:**
+  - Add SQLite migration `003_v12_workspace_slots.ts`: adds `bots.active_workspace_slot` (`1..5`, default `1`), adds `threads.workspace_slot` (`1..5` nullable) with partial unique index `(primary_bot_id, workspace_slot) WHERE workspace_slot IS NOT NULL AND primary_bot_id IS NOT NULL`.
+  - Non-destructively migrate existing per-bot open threads (`tab_open = 1`): keep the **5 most recent** per bot in slots `1..5` (`workspace_slot = 1..5`, preserving active slot in `bots.active_workspace_slot`) and move remaining threads to History (`workspace_slot = NULL`, `tab_open = 0`, `is_active_tab = 0`). Update `bots.transferData` to place transferred threads into free target slots `1..5` and overflow extras into History without violating uniqueness.
+  - Update `packages/contracts/domain.ts`, `packages/core/storage/repositories.ts`, `AgentHarness`, and `apps/daemon/server.ts`:
+    - `PATCH /v1/bots/:id/workspace-slot` (trusted Named Pipe): sets `bots.active_workspace_slot` (`1..5`) and syncs `threads.is_active_tab`.
+    - `POST /v1/bots/:id/threads/:threadId/assign-slot` (trusted Named Pipe): places thread into slot `1..5` (returns `409 slot_occupied` if full/occupied unless `displaceToHistory: true`, which atomically moves the displaced chat to History without deletion).
+    - Update `POST /v1/threads` and `PATCH /v1/threads/:id` to support `workspaceSlot` (`1..5 | null`), reject invalid slot numbers (`<1` or `>5`) or occupied-slot collisions (`409`), and sync `tab_open` (`workspaceSlot !== null`).
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v12_workspace_slots.test.ts` proves: migration `003` keeps 5 most recent open threads in slots `1..5` and moves overflow `>5` non-destructively to History (`0` lost messages); active slot persists per bot across DB reopen; `assign-slot` rejects occupied collision without `displaceToHistory` (`409`) and moves displaced thread safely to History when `displaceToHistory: true`; HTTP mutations return `403 trusted_channel_required` while Named Pipe succeeds; `transferData` respects the 5-slot cap cleanly.
+
+### `T-15` — Floating Workspace Indicator Pill, Shortcuts, Context Menu, Replace Modal & Per-Slot Draft/Scroll *(Frontend)*
+- **Blockers:** `T-14`
+- **Read first:** `spec/02-requirements.md` (`REQ-026`), `spec/06-ui-design.md` (§7, §9, §10)
+- **Scope:**
+  - Replace `ChatTabBar.tsx` and the whole `.chat-tab-bar` row (plus remove the `+` new-tab button) so `.chat-stage` and its custom background move up cleanly into that freed vertical space.
+  - Build `WorkspaceIndicator.tsx`: floating opaque capsule pill centered just below `.chat-header-pill` in matching `--bg-surface-elevated` style (`--shadow-pill`, `9999px` radius), with `.chat-scroll` starting clear below it (`margin-top` clearance so messages are never covered by the pill at any scroll position), paired right beside the **History** button (`History` icon + badge when history non-empty).
+  - Render 5 fixed slots (`1..5`, each `>= 24×24 px` target): active slot = filled rounded square in `--bot-accent`; used slots = bright numeral; empty slots = dim numeral; background working slots pulse gently (`sanctumPulse`, disabled under `prefers-reduced-motion: reduce`); unread reply (`circle` shape + cobalt/accent marker) vs waiting-for-approval (`diamond` rotated square shape + amber `--status-needs-you-dot`) differ by shape as well as color.
+  - Full interaction & accessibility: click switches (empty slot starts a new chat there); `Ctrl+1`–`Ctrl+5` jump directly to slots 1–5; wheel scroll over the pill cycles slots without polluting DB with blank threads; hover & keyboard `:focus-visible` display a crisp tooltip (`role="tooltip"`) showing chat title + status; right-click and `Shift+F10` open slot menu (`Rename`, `Clear slot (move to history)`, `Delete chat...` with confirmation); when all 5 slots are full, opening a chat from History or `Ctrl+K` Universal Search prompts a calm **Replace workspace slot (`1`–`5`)** dialog (moving replaced chat to History without deletion).
+  - Per-slot draft preservation and scroll position preservation per `(botId, slot)`, plus active slot persistence per bot across restarts and clean alignment at `820 × 580` minimum window size (no overlap with `140 × 40` window controls or right panel).
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/v12_workspace_indicator.spec.ts` proves: tab row & `+` button removed and chat stage moves up; floating pill readable over custom background and never overlaps messages; 5 slots render accent square / bright used / dim empty / working pulse / shape-distinct unread & needs-you markers; `>= 24×24px` hit targets; `Ctrl+1..5`, wheel scroll, click empty slot, hover/focus tooltip, right-click/`Shift+F10` rename/clear/delete confirmation; History & `Ctrl+K` Search slot-replace dialog when all 5 full; per-slot draft & scroll persistence + reload persistence of active slot; min-window `820×580` & `prefers-reduced-motion: reduce` checks; 0 outbound non-localhost requests.
+  2. Fresh subagent audits every item and compares Light & Dark before/after screenshots against `spec/06-ui-design.md`.
