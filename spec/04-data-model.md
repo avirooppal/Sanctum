@@ -133,9 +133,12 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
 - **`activity_events`:** `id`, `bot_id FK`, `run_id FK`, `kind` (`tool_call` | `approval` | `egress` | `takeover` | `routine` | `global_stop` | `error`), `summary` (plain English), `detail_json` (redacted), `created_at`. Indexed on `(bot_id, created_at DESC)`.
 - **`usage_daily`:** `(bot_id, date_utc, model_id)` PK, `runs_count`, `tool_calls_count`, `prompt_tokens`, `completion_tokens`, `container_seconds`.
 
-### `bot_skills`, `settings` & `executed_side_effects`
+### `bot_skills`, `bot_superpowers`, `bot_folder_grants`, `tool_invocations`, `settings` & `executed_side_effects`
 - **`bot_skills`:** `(bot_id, skill_id, enabled, config_json)` — attaches reusable skills (RAG, OCR, STT, Plan mode, custom `.sanctum/skills`) per bot.
-- **`settings`:** `key TEXT PK`, `value_json TEXT NOT NULL`, `updated_at` (stores `offline_mode`, `chat_background_global`, etc.).
+- **`bot_superpowers` *(migration `004`)*:** `(bot_id TEXT FK(bots.id) ON DELETE CASCADE, power_id TEXT, mode TEXT CHECK (mode IN ('off','ask','allow')), config_json TEXT, updated_at TEXT)`, PK `(bot_id, power_id)`. Absence implies `'off'`. `delete_files` mode ceiling `'ask'`.
+- **`bot_folder_grants` *(migration `004`)*:** `id TEXT PK`, `bot_id TEXT FK(bots.id) ON DELETE CASCADE`, `folder_path TEXT NOT NULL`, `created_at TEXT NOT NULL`, UNIQUE `(bot_id, folder_path)` — canonicalized user-picked host directories accessible to file/document superpowers.
+- **`tool_invocations` *(migration `004`)*:** `id TEXT PK`, `call_id TEXT NOT NULL`, `run_id TEXT NOT NULL FK(runs.id) ON DELETE CASCADE`, `thread_id TEXT NOT NULL FK(threads.id) ON DELETE CASCADE`, `bot_id TEXT NOT NULL FK(bots.id) ON DELETE CASCADE`, `tool_name TEXT NOT NULL`, `power_id TEXT NOT NULL`, `summary TEXT NOT NULL`, `status TEXT NOT NULL CHECK (status IN ('running','completed','failed','denied','stopped'))`, `detail_json TEXT`, `diff_text TEXT`, `checkpoint_id TEXT`, `citations_json TEXT`, `created_at TEXT NOT NULL`, `finished_at TEXT` — powers expandable in-chat tool rows, Undo checkpoints, and web source citations across restarts.
+- **`settings`:** `key TEXT PK`, `value_json TEXT NOT NULL`, `updated_at` (stores `offline_mode`, `chat_background_global`, `searxng_url`, `firecrawl_local_url`, etc.).
 - **`executed_side_effects`:** `id TEXT PK`, `thread_id TEXT NOT NULL FK(threads.id) ON DELETE CASCADE`, `run_id TEXT NOT NULL`, `message_seq INTEGER NOT NULL`, `tool_name TEXT NOT NULL`, `risk_class TEXT NOT NULL`, `args_sha256 TEXT NOT NULL`, `created_at TEXT NOT NULL` — records previously executed external side-effect calls so editing/rerunning a message never repeats an already-taken action without explicit user approval.
 
 ---

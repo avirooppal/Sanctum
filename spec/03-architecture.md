@@ -57,24 +57,24 @@ Five deep modules inside the background daemon keep coupling low and testability
   - `resolveApproval(approvalId, decision, editedArgs?): Promise<void>`
   - `stopRun(runId)` / `stopAll(reason: 'user_global_stop')`
   - `subscribeEvents(threadId, afterSeq): AsyncIterable<ProtocolEvent>`
-- **Internal logic:** Serialized inference queue (1 active on Min tier), model tiering (`minimal`/`standard`/`full`), active tool budget (`<= 10` tools/turn), step/loop breakers (10/16/24 steps; 2x repeat), persistent taint tracking ([05-security-privacy.md](./05-security-privacy.md#4-prompt-injection--taint)), Plan mode, and future Room turn router (`LAT-001`).
+- **Internal logic:** Serialized inference queue (1 active on Min tier), model tiering (`minimal`/`standard`/`full`), active tool budget (`<= 10` tools/turn) dynamically filtered in the backend by the bot's enabled superpowers (`mode !== 'off'`) + app grants, step/time/loop breakers (10/16/24 steps, wall-clock run timeout, 2x repeat), persistent taint tracking ([05-security-privacy.md](./05-security-privacy.md#4-prompt-injection--taint)), Plan mode, Undo checkpoints, and future Room turn router (`LAT-001`).
 
 ### 2.3 `ContainerRuntime` (`packages/core/computer/`)
 - **Interface:**
   - `ensureRunning(botId): Promise<ComputerSession>` (returns localhost noVNC WS URL + Playwright bridge endpoint)
   - `execBrowserAction(botId, action): Promise<ActionResult>` (DOM-first Playwright + blind `fill_secret` + masked screenshot)
+  - `execCommand(botId, command, timeoutMs?): Promise<SandboxExecResult>` (non-root `/home/bot` execution only)
   - `pauseForHuman(botId)` / `resumeFromHuman(botId)`
   - `stop(botId)` / `freezeAll()`
-- **Implementations:** `PodmanWslRuntime` (preferred), `DockerWslRuntime`, `MockContainerRuntime` (fake DOM/frames/login gates for offline CI).
-- **Internal logic:** On-demand start, 10-min idle auto-stop, 2 GB RAM / 2 vCPU cgroup cap on Min tier, zero host mounts, egress proxy injection.
+- **Implementations:** `PodmanWslRuntime` (preferred), `DockerWslRuntime`, `MockContainerRuntime` (fake DOM/frames/exec/login gates for offline CI). Auto-detected lazily on live daemon startup without blocking launch.
 
 ### 2.4 `RoutineEngine` (`packages/core/routines/`)
 - **Interface:** `upsert(routine)`, `delete(id)`, `triggerNow(id)`, `handleWebhook(path, payload)`, `onSystemResume()`.
 - **Internal logic:** Cron/interval/weekday/once scheduler, AC-only Windows `SetThreadExecutionState` wake-lock (5 min pre-run), 12-hour coalesced catch-up on wake/startup, 24-hour unattended approval expiry.
 
-### 2.5 `ToolRegistry & SecurityGate` (`packages/core/security/`, `packages/core/connectors/`)
-- **Interface:** `listToolsForBot(botId)`, `evaluateCall(ctx, tool, args): PermissionDecision`, `executeTool(ctx, tool, args, approvalToken?)`.
-- **Internal logic:** Single enforcement point ([05-security-privacy.md](./05-security-privacy.md#1-trust-boundaries--single-enforcement-point)), DPAPI secret vault + redactor, stdio+URL MCP client manager, curated GitHub/Linear/Gmail connectors, local RAG/OCR/STT sidecar adapters, and HMAC-chained `AuditLog`.
+### 2.5 `ToolRegistry & SecurityGate` (`packages/core/security/`, `packages/core/connectors/`, `packages/core/capabilities/`)
+- **Interface:** `listToolsForBot(botId)`, `listSuperpowers(botId)`, `evaluateCall(ctx, tool, args): PermissionDecision`, `executeTool(ctx, tool, args, approvalToken?)`.
+- **Internal logic:** Single enforcement point ([05-security-privacy.md](./05-security-privacy.md#1-trust-boundaries--single-enforcement-point)), per-bot superpower modes (`off`/`ask`/`allow`, max `'ask'` ceiling on delete/send) + `HostFolderSandbox` (real-path junction/symlink containment) + Windows Recycle Bin delete adapter, DPAPI secret vault + redactor, stdio+URL MCP client manager, curated GitHub/Linear/Gmail connectors, local RAG/PDF/OCR/STT sidecar bridges, loopback-only SearXNG (`web_search`) & external companion Firecrawl Local (`web_read`/`web_crawl`, `FIRECRAWL_CLOUD=off`) adapters with pre-flight SSRF policy checks, and HMAC-chained `AuditLog`.
 
 ---
 
