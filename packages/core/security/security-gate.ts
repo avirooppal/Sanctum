@@ -198,7 +198,11 @@ export class SecurityGate {
     }
 
     // 2. Persistent Run Taint Override (05-security-privacy.md §4)
-    if (ctx.runTainted && TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass)) {
+    if (
+      ctx.runTainted &&
+      (TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass) ||
+        (ctx.powerId !== undefined && ctx.riskClass === 'bot_local_write'))
+    ) {
       return {
         decision: 'ask',
         riskCategory,

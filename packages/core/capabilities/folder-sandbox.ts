@@ -42,6 +42,13 @@ function assertSafeInputString(candidatePath: string): string {
   if (/^[a-zA-Z]:(?![\\/])/.test(trimmed)) {
     throw new StorageError('forbidden', 'Drive-relative paths are not permitted.');
   }
+  if (process.platform === 'win32') {
+    const colonIdx = trimmed.indexOf(':');
+    const secondColonIdx = colonIdx !== -1 ? trimmed.indexOf(':', colonIdx + 1) : -1;
+    if ((colonIdx !== -1 && colonIdx !== 1) || secondColonIdx !== -1) {
+      throw new StorageError('forbidden', 'NTFS Alternate Data Streams and malformed colons are not permitted.');
+    }
+  }
   const segments = trimmed.split(/[\\/]+/);
   if (segments.includes('..')) {
     throw new StorageError(

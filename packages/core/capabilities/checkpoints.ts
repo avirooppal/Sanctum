@@ -235,7 +235,9 @@ export class CheckpointStore {
     if (!safeId) return null;
     const metaPath = path.join(this.getBotCheckpointsDir(botId), `${safeId}.json`);
     if (!fs.existsSync(metaPath)) return null;
-    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as FileCheckpointMetadata;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as FileCheckpointMetadata;
+    if (meta.botId !== botId) return null;
+    return meta;
   }
 
   public listCheckpoints(botId: string): FileCheckpointMetadata[] {

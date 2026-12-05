@@ -2620,11 +2620,12 @@ export class StorageRepositories {
       if (
         trimmed.startsWith('\\\\') ||
         trimmed.startsWith('//') ||
-        /^[a-zA-Z]:(?![\\/])/.test(trimmed)
+        /^[a-zA-Z]:(?![\\/])/.test(trimmed) ||
+        !path.isAbsolute(trimmed)
       ) {
         throw new StorageError(
           'validation_error',
-          'UNC network shares, device paths, and drive-relative paths cannot be granted.',
+          'Folder path must be an absolute local directory (UNC, device, and drive-relative paths are rejected).',
         );
       }
 

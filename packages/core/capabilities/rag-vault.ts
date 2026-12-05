@@ -264,6 +264,9 @@ export class RagVault {
    */
   public syncBotFolders(botId: string, grantedFolders: readonly string[]): RagIngestResult[] {
     const results: RagIngestResult[] = [];
+    const seenFolderDocIds = new Set<string>();
+    const MAX_FOLDER_PDF_BYTES = 10 * 1024 * 1024;
+
     for (const rawFolder of grantedFolders) {
       let canonicalRoot: string;
       try {
@@ -304,11 +307,15 @@ export class RagVault {
           const ext = path.extname(entry.name).toLowerCase();
           if (ext === '.pdf') {
             try {
+              const stat = fs.statSync(realEntry);
+              if (stat.size > MAX_FOLDER_PDF_BYTES) continue;
               const buf = fs.readFileSync(realEntry);
               const content = extractPdfText(buf);
+              const docId = `folder:${realEntry}`;
+              seenFolderDocIds.add(docId);
               results.push(
                 this.ingestDocument(botId, {
-                  docId: `folder:${realEntry}`,
+                  docId,
                   title: entry.name,
                   content,
                   sourcePath: realEntry,
@@ -322,9 +329,11 @@ export class RagVault {
               const stat = fs.statSync(realEntry);
               if (stat.size > 2 * 1024 * 1024) continue;
               const content = fs.readFileSync(realEntry, 'utf8');
+              const docId = `folder:${realEntry}`;
+              seenFolderDocIds.add(docId);
               results.push(
                 this.ingestDocument(botId, {
-                  docId: `folder:${realEntry}`,
+                  docId,
                   title: entry.name,
                   content,
                   sourcePath: realEntry,
@@ -339,6 +348,21 @@ export class RagVault {
 
       walk(canonicalRoot);
     }
+
+    // Prune stale `folder:*` documents from revoked grants or deleted/symlinked files
+    const index = this.loadIndex(botId);
+    const staleDocIds = Object.keys(index.documents).filter(
+      (docId) => docId.startsWith('folder:') && !seenFolderDocIds.has(docId),
+    );
+    if (staleDocIds.length > 0) {
+      const staleSet = new Set(staleDocIds);
+      for (const id of staleDocIds) {
+        delete index.documents[id];
+      }
+      index.chunks = index.chunks.filter((c) => !staleSet.has(c.docId));
+      this.saveIndex(botId, index);
+    }
+
     return results;
   }
 
@@ -443,12 +467,13 @@ export class RagVault {
       execute: async (args, ctx) => {
         if (options?.folderSandbox) {
           const roots = options.folderSandbox.getGrantedRoots(ctx.bot.id);
-          if (roots.length > 0) {
-            this.syncBotFolders(ctx.bot.id, roots);
-          }
+          this.syncBotFolders(ctx.bot.id, roots);
         }
         const query = String(args.query ?? '');
-        const topK = typeof args.topK === 'number' ? Math.min(20, Math.max(1, args.topK)) : 5;
+        const topK =
+          typeof args.topK === 'number' && Number.isFinite(args.topK)
+            ? Math.min(20, Math.max(1, Math.floor(args.topK)))
+            : 5;
         const hits = this.search(ctx.bot.id, query, topK);
         const payload = JSON.stringify({
           query,

@@ -77,18 +77,40 @@ function decodePdfHexString(hex: string): string {
   return bytes.toString('latin1');
 }
 
-function extractTextOperatorsFromStream(content: string): string[] {
-  const lines: string[] = [];
-  // Scan BT ... ET text blocks (or whole content if operators appear directly)
+const MAX_PDF_INPUT_BYTES = 10 * 1024 * 1024;
+const MAX_PDF_INFLATE_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_STREAMS = 512;
+const MAX_PDF_TEXT_CHARS = 4 * 1024 * 1024;
+
+function extractBtEtBlocks(content: string): string[] {
   const blocks: string[] = [];
-  const btRegex = /\bBT\b([\s\S]*?)\bET\b/g;
-  let btMatch: RegExpExecArray | null;
-  while ((btMatch = btRegex.exec(content)) !== null) {
-    if (btMatch[1]) blocks.push(btMatch[1]);
+  let cursor = 0;
+  while (cursor < content.length) {
+    const btIdx = content.indexOf('BT', cursor);
+    if (btIdx === -1) break;
+    const beforeOk = btIdx === 0 || /[\s/<>[\]()]/.test(content[btIdx - 1]!);
+    const afterOk = btIdx + 2 >= content.length || /[\s/<>[\]()]/.test(content[btIdx + 2]!);
+    if (!beforeOk || !afterOk) {
+      cursor = btIdx + 2;
+      continue;
+    }
+    const etIdx = content.indexOf('ET', btIdx + 2);
+    if (etIdx === -1) {
+      blocks.push(content.slice(btIdx + 2));
+      break;
+    }
+    blocks.push(content.slice(btIdx + 2, etIdx));
+    cursor = etIdx + 2;
   }
   if (blocks.length === 0) {
     blocks.push(content);
   }
+  return blocks;
+}
+
+function extractTextOperatorsFromStream(content: string): string[] {
+  const lines: string[] = [];
+  const blocks = extractBtEtBlocks(content);
 
   for (const block of blocks) {
     let currentLine = '';
@@ -258,6 +280,9 @@ export function extractPdfText(buffer: Buffer): string {
   if (!Buffer.isBuffer(buffer) || buffer.length < 5) {
     throw new Error('Invalid PDF buffer.');
   }
+  if (buffer.length > MAX_PDF_INPUT_BYTES) {
+    throw new Error(`PDF exceeds maximum supported size of ${MAX_PDF_INPUT_BYTES} bytes.`);
+  }
   const header = buffer.subarray(0, 16).toString('latin1');
   if (!header.includes('%PDF-')) {
     throw new Error('File does not have a valid %PDF- header.');
@@ -269,6 +294,8 @@ export function extractPdfText(buffer: Buffer): string {
   }
 
   const collectedLines: string[] = [];
+  let totalChars = 0;
+  let streamCount = 0;
   let cursor = 0;
   while (cursor < latin.length) {
     const streamIdx = latin.indexOf('stream', cursor);
@@ -288,6 +315,9 @@ export function extractPdfText(buffer: Buffer): string {
     const endIdx = latin.indexOf('endstream', dataStart);
     if (endIdx === -1) break;
 
+    streamCount += 1;
+    if (streamCount > MAX_PDF_STREAMS) break;
+
     let dataEnd = endIdx;
     if (dataEnd > dataStart && latin[dataEnd - 1] === '\n') dataEnd -= 1;
     if (dataEnd > dataStart && latin[dataEnd - 1] === '\r') dataEnd -= 1;
@@ -303,23 +333,32 @@ export function extractPdfText(buffer: Buffer): string {
 
     if (isFlate) {
       try {
-        decodedStream = zlib.inflateSync(rawBytes).toString('latin1');
+        decodedStream = zlib
+          .inflateSync(rawBytes, { maxOutputLength: MAX_PDF_INFLATE_BYTES })
+          .toString('latin1');
       } catch {
         try {
-          decodedStream = zlib.inflateRawSync(rawBytes).toString('latin1');
+          decodedStream = zlib
+            .inflateRawSync(rawBytes, { maxOutputLength: MAX_PDF_INFLATE_BYTES })
+            .toString('latin1');
         } catch {
           decodedStream = null;
         }
       }
-    } else {
+    } else if (rawBytes.length <= MAX_PDF_INFLATE_BYTES) {
       decodedStream = rawBytes.toString('latin1');
     }
 
     if (decodedStream) {
       const lines = extractTextOperatorsFromStream(decodedStream);
       for (const line of lines) {
-        if (line) collectedLines.push(line);
+        if (line) {
+          collectedLines.push(line);
+          totalChars += line.length;
+          if (totalChars >= MAX_PDF_TEXT_CHARS) break;
+        }
       }
+      if (totalChars >= MAX_PDF_TEXT_CHARS) break;
     }
 
     cursor = endIdx + 9;

@@ -1081,8 +1081,6 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
 
     // Active tools sent to provider MUST stay <= 10 even with 13+ tools enabled
     env.mockProvider.enqueueTurns([
-      { toolCalls: [{ id: 'c_list', name: 'list_dir', arguments: {} }], content: '' },
-      { toolCalls: [{ id: 'c_search', name: 'search_files', arguments: { query: 'needle' } }], content: '' },
       {
         toolCalls: [
           {
@@ -1093,6 +1091,8 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
         ],
         content: '',
       },
+      { toolCalls: [{ id: 'c_list', name: 'list_dir', arguments: {} }], content: '' },
+      { toolCalls: [{ id: 'c_search', name: 'search_files', arguments: { query: 'needle' } }], content: '' },
       { toolCalls: [{ id: 'c_hang', name: 'hang_tool', arguments: {} }], content: '' },
       { content: 'Finished local checks.' },
     ]);

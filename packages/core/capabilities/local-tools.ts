@@ -12,6 +12,7 @@ import type { RagVault } from './rag-vault.js';
 import { WindowsRecycleBinAdapter, type RecycleBinAdapter } from './recycle-bin.js';
 
 const MAX_READ_BYTES = 512 * 1024;
+const MAX_PDF_READ_BYTES = 10 * 1024 * 1024;
 const MAX_CHECKPOINT_DELETE_BYTES = 10 * 1024 * 1024;
 
 export interface LocalSuperpowerToolsOptions {
@@ -169,15 +170,22 @@ export function createLocalSuperpowerTools(
         const parsed = ReadFileInputSchema.parse(args);
         const canonicalPath = folderSandbox.resolveExistingFile(ctx.bot.id, parsed.path);
         const stat = fs.statSync(canonicalPath);
-        if (stat.size > MAX_READ_BYTES && path.extname(canonicalPath).toLowerCase() !== '.pdf') {
+        const isPdf = path.extname(canonicalPath).toLowerCase() === '.pdf';
+        if (!isPdf && stat.size > MAX_READ_BYTES) {
           throw new StorageError(
             'validation_error',
             `File "${canonicalPath}" (${stat.size} bytes) exceeds ${MAX_READ_BYTES} byte read limit. Use startLine/endLine or search_files.`,
           );
         }
+        if (isPdf && stat.size > MAX_PDF_READ_BYTES) {
+          throw new StorageError(
+            'validation_error',
+            `PDF "${canonicalPath}" (${stat.size} bytes) exceeds ${MAX_PDF_READ_BYTES} byte read limit.`,
+          );
+        }
 
         let text: string;
-        if (path.extname(canonicalPath).toLowerCase() === '.pdf') {
+        if (isPdf) {
           text = extractPdfText(fs.readFileSync(canonicalPath));
         } else {
           const buf = fs.readFileSync(canonicalPath);

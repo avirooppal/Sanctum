@@ -1957,6 +1957,7 @@ export class AgentHarness {
           const onRunAbortForTool = () => toolController.abort();
           runSignal.addEventListener('abort', onRunAbortForTool, { once: true });
           let toolTimer: NodeJS.Timeout | undefined;
+          let onRunAbortRace: (() => void) | undefined;
 
           try {
             const execPromise = tool.execute(finalArgs, {
@@ -1969,19 +1970,34 @@ export class AgentHarness {
                 invocationMeta = meta;
               },
             });
+            void execPromise.catch(() => undefined);
+
+            const racers: Array<Promise<string>> = [execPromise];
+            racers.push(
+              new Promise<never>((_, reject) => {
+                if (runSignal.aborted) {
+                  reject(new Error(`Tool "${tool.name}" aborted.`));
+                  return;
+                }
+                onRunAbortRace = () => {
+                  reject(new Error(`Tool "${tool.name}" aborted.`));
+                };
+                runSignal.addEventListener('abort', onRunAbortRace, { once: true });
+              }),
+            );
             if (timeouts.toolTimeoutMs > 0 && Number.isFinite(timeouts.toolTimeoutMs)) {
-              const timeoutPromise = new Promise<never>((_, reject) => {
-                toolTimer = setTimeout(() => {
-                  toolController.abort();
-                  reject(
-                    new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
-                  );
-                }, timeouts.toolTimeoutMs);
-              });
-              toolOutput = await Promise.race([execPromise, timeoutPromise]);
-            } else {
-              toolOutput = await execPromise;
+              racers.push(
+                new Promise<never>((_, reject) => {
+                  toolTimer = setTimeout(() => {
+                    toolController.abort();
+                    reject(
+                      new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
+                    );
+                  }, timeouts.toolTimeoutMs);
+                }),
+              );
             }
+            toolOutput = await Promise.race(racers);
           } catch (toolErr) {
             toolOk = false;
             toolOutput = `Tool error: ${
@@ -1989,6 +2005,7 @@ export class AgentHarness {
             }`;
           } finally {
             if (toolTimer) clearTimeout(toolTimer);
+            if (onRunAbortRace) runSignal.removeEventListener('abort', onRunAbortRace);
             runSignal.removeEventListener('abort', onRunAbortForTool);
           }
 
