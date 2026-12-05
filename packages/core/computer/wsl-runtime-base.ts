@@ -5,6 +5,8 @@ import type {
   BrowserAction,
   ComputerSession,
   IContainerRuntime,
+  SandboxExecRequest,
+  SandboxExecResult,
 } from '@sanctum/contracts';
 
 export interface ExecResult {
@@ -23,6 +25,11 @@ export type BridgeRequestFn = (
   endpoint: string,
   action: BrowserAction,
 ) => Promise<ActionResult>;
+
+export type ExecBridgeRequestFn = (
+  endpoint: string,
+  req: SandboxExecRequest,
+) => Promise<SandboxExecResult>;
 
 export type PortAllocatorFn = () => Promise<number>;
 
@@ -49,6 +56,8 @@ export interface WslRuntimeOptions {
   exec?: ExecFn;
   /** Injectable Playwright bridge requester for offline unit tests. */
   bridgeRequest?: BridgeRequestFn;
+  /** Injectable container /exec bridge requester for offline unit tests. */
+  execBridgeRequest?: ExecBridgeRequestFn;
   /** Injectable loopback port allocator. */
   allocatePort?: PortAllocatorFn;
   /** Injectable clock. */
@@ -132,6 +141,63 @@ export async function defaultBridgeRequest(
   return (await response.json()) as ActionResult;
 }
 
+export async function defaultExecBridgeRequest(
+  endpoint: string,
+  req: SandboxExecRequest,
+): Promise<SandboxExecResult> {
+  const timeoutMs = Math.min(60_000, Math.max(100, Math.floor(req.timeoutMs ?? 15_000)));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs + 2_000);
+  try {
+    const response = await fetch(`${endpoint.replace(/\/$/, '')}/exec`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: req.command, timeoutMs }),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      try {
+        const parsed = JSON.parse(text) as Partial<SandboxExecResult>;
+        return {
+          ok: false,
+          exitCode: parsed.exitCode ?? null,
+          stdout: parsed.stdout ?? '',
+          stderr: parsed.stderr ?? '',
+          timedOut: Boolean(parsed.timedOut),
+          error: parsed.error ?? `Bridge HTTP error ${response.status}`,
+        };
+      } catch {
+        return {
+          ok: false,
+          exitCode: null,
+          stdout: '',
+          stderr: '',
+          timedOut: false,
+          error: `Bridge HTTP error ${response.status}`,
+        };
+      }
+    }
+    return JSON.parse(text) as SandboxExecResult;
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      exitCode: null,
+      stdout: '',
+      stderr: '',
+      timedOut: isAbort,
+      error: isAbort
+        ? `Container exec bridge timed out after ${timeoutMs}ms.`
+        : err instanceof Error
+          ? err.message
+          : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function sanitizeBotContainerId(botId: string): string {
   const cleaned = botId
     .trim()
@@ -190,6 +256,7 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
   protected readonly wslDistro?: string;
   protected readonly execFn: ExecFn;
   protected readonly bridgeRequestFn: BridgeRequestFn;
+  protected readonly execBridgeRequestFn: ExecBridgeRequestFn;
   protected readonly allocatePortFn: PortAllocatorFn;
   protected readonly now: () => number;
   protected readonly readinessTimeoutMs: number;
@@ -211,6 +278,7 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
     this.wslDistro = options.wslDistro;
     this.execFn = options.exec ?? defaultExec;
     this.bridgeRequestFn = options.bridgeRequest ?? defaultBridgeRequest;
+    this.execBridgeRequestFn = options.execBridgeRequest ?? defaultExecBridgeRequest;
     this.allocatePortFn = options.allocatePort ?? allocateLoopbackPort;
     this.now = options.now ?? (() => Date.now());
     this.readinessTimeoutMs =
@@ -410,6 +478,68 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
       record.lastUrl = result.url;
     }
     return result;
+  }
+
+  public async execCommand(
+    botId: string,
+    command: string,
+    timeoutMs = 15_000,
+  ): Promise<SandboxExecResult> {
+    if (typeof command !== 'string' || command.trim().length === 0) {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: 'Command must be a non-empty string.',
+      };
+    }
+    if (command.length > 8192) {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: 'Command exceeds 8192 character limit.',
+      };
+    }
+
+    const record = this.containers.get(botId);
+    if (!record || record.session.status === 'stopped') {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: `Container for bot "${botId}" is not running.`,
+      };
+    }
+
+    if (record.session.status === 'paused_for_human') {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: `Container for bot "${botId}" is paused for human takeover.`,
+      };
+    }
+
+    const clampedTimeoutMs = Math.min(60_000, Math.max(100, Math.floor(timeoutMs)));
+    record.session = {
+      ...record.session,
+      lastActivityAt: new Date(this.now()).toISOString(),
+    };
+    this.resetIdleTimer(record);
+
+    return this.execBridgeRequestFn(record.session.playwrightEndpoint, {
+      command,
+      timeoutMs: clampedTimeoutMs,
+    });
   }
 
   public async pauseForHuman(botId: string): Promise<void> {

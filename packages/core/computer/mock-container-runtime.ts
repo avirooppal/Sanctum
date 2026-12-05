@@ -3,7 +3,12 @@ import type {
   BrowserAction,
   ComputerSession,
   IContainerRuntime,
+  SandboxExecResult,
 } from '@sanctum/contracts';
+
+export type MockExecHandler =
+  | Partial<SandboxExecResult>
+  | ((command: string, timeoutMs?: number) => SandboxExecResult | Promise<SandboxExecResult>);
 
 export interface MockPageFixture {
   readonly url: string;
@@ -17,6 +22,7 @@ export interface MockPageFixture {
 export interface MockContainerRuntimeOptions {
   readonly now?: () => number;
   readonly pages?: MockPageFixture[];
+  readonly execHandlers?: Array<{ pattern: string | RegExp; handler: MockExecHandler }>;
 }
 
 interface InternalBotState {
@@ -46,9 +52,11 @@ export class MockContainerRuntime implements IContainerRuntime {
   private readonly now: () => number;
   private readonly pages = new Map<string, MockPageFixture>();
   private readonly containers = new Map<string, InternalBotState>();
+  private readonly execHandlers: Array<{ pattern: string | RegExp; handler: MockExecHandler }> = [];
   private nextPort = 6080;
 
   public readonly recordedActions: Array<{ botId: string; action: BrowserAction }> = [];
+  public readonly recordedExecs: Array<{ botId: string; command: string; timeoutMs?: number }> = [];
   public freezeCount = 0;
 
   constructor(options: MockContainerRuntimeOptions = {}) {
@@ -57,6 +65,13 @@ export class MockContainerRuntime implements IContainerRuntime {
     for (const page of options.pages ?? []) {
       this.pages.set(page.url, page);
     }
+    for (const entry of options.execHandlers ?? []) {
+      this.execHandlers.push(entry);
+    }
+  }
+
+  public setExecHandler(pattern: string | RegExp, handler: MockExecHandler): void {
+    this.execHandlers.unshift({ pattern, handler });
   }
 
   public setPage(fixture: MockPageFixture): void {
@@ -288,6 +303,106 @@ export class MockContainerRuntime implements IContainerRuntime {
         };
       }
     }
+  }
+
+  public async execCommand(
+    botId: string,
+    command: string,
+    timeoutMs = 15_000,
+  ): Promise<SandboxExecResult> {
+    this.recordedExecs.push({ botId, command, timeoutMs });
+
+    if (typeof command !== 'string' || command.trim().length === 0) {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: 'Command must be a non-empty string.',
+      };
+    }
+    if (command.length > 8192) {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: 'Command exceeds 8192 character limit.',
+      };
+    }
+
+    const state = this.containers.get(botId);
+    if (!state || state.session.status === 'stopped') {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: `Container for bot "${botId}" is not running.`,
+      };
+    }
+
+    if (state.session.status === 'paused_for_human') {
+      return {
+        ok: false,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        error: `Container for bot "${botId}" is paused for human takeover.`,
+      };
+    }
+
+    const nowMs = this.now();
+    state.lastActivityMs = nowMs;
+    state.session = {
+      ...state.session,
+      lastActivityAt: new Date(nowMs).toISOString(),
+    };
+
+    const clampedTimeout = Math.min(60_000, Math.max(100, Math.floor(timeoutMs)));
+    let rawResult: SandboxExecResult = {
+      ok: true,
+      exitCode: 0,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+    };
+
+    for (const entry of this.execHandlers) {
+      const matched =
+        typeof entry.pattern === 'string'
+          ? command.includes(entry.pattern)
+          : entry.pattern.test(command);
+      if (!matched) continue;
+      if (typeof entry.handler === 'function') {
+        rawResult = await entry.handler(command, clampedTimeout);
+      } else {
+        rawResult = {
+          ok: entry.handler.ok ?? (entry.handler.timedOut ? false : (entry.handler.exitCode ?? 0) === 0),
+          exitCode: entry.handler.exitCode ?? (entry.handler.timedOut ? null : 0),
+          stdout: entry.handler.stdout ?? '',
+          stderr: entry.handler.stderr ?? '',
+          timedOut: entry.handler.timedOut ?? false,
+          ...(entry.handler.error ? { error: entry.handler.error } : {}),
+        };
+      }
+      break;
+    }
+
+    const cap16KiB = (text: string) => {
+      const buf = Buffer.from(text, 'utf8');
+      return buf.length > 16 * 1024 ? buf.subarray(0, 16 * 1024).toString('utf8') : text;
+    };
+
+    return {
+      ...rawResult,
+      stdout: cap16KiB(rawResult.stdout ?? ''),
+      stderr: cap16KiB(rawResult.stderr ?? ''),
+    };
   }
 
   public async pauseForHuman(botId: string): Promise<void> {

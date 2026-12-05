@@ -1,4 +1,5 @@
 /* global document, HTMLElement */
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { chromium } from 'playwright-core';
 
@@ -6,6 +7,10 @@ const BRIDGE_PORT = Number(process.env.BRIDGE_PORT || 9223);
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
 const USER_DATA_DIR = `${process.env.HOME || '/home/bot'}/.chromium-profile`;
 const PROXY_SERVER = process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '';
+const MAX_EXEC_COMMAND_CHARS = 8192;
+const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
+const MAX_EXEC_TIMEOUT_MS = 60_000;
+const MAX_EXEC_OUTPUT_BYTES = 16 * 1024;
 
 let contextPromise = null;
 let activePage = null;
@@ -217,10 +222,158 @@ function readJsonBody(req) {
   });
 }
 
+function buildSanitizedExecEnv() {
+  const env = {
+    HOME: process.env.HOME || '/home/bot',
+    USER: 'bot',
+    LOGNAME: 'bot',
+    PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    LANG: process.env.LANG || 'C.UTF-8',
+    TERM: 'xterm-256color',
+  };
+  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']) {
+    if (typeof process.env[key] === 'string' && process.env[key].length > 0) {
+      env[key] = process.env[key];
+    }
+  }
+  return env;
+}
+
+function appendBoundedChunk(state, chunk) {
+  const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  if (state.totalBytes >= MAX_EXEC_OUTPUT_BYTES) {
+    return;
+  }
+  const remaining = MAX_EXEC_OUTPUT_BYTES - state.totalBytes;
+  const slice = buf.length > remaining ? buf.subarray(0, remaining) : buf;
+  state.chunks.push(slice);
+  state.totalBytes += slice.length;
+}
+
+function executeShellCommand(command, requestedTimeoutMs) {
+  const rawTimeout =
+    typeof requestedTimeoutMs === 'number' && Number.isFinite(requestedTimeoutMs)
+      ? requestedTimeoutMs
+      : DEFAULT_EXEC_TIMEOUT_MS;
+  const timeoutMs = Math.min(MAX_EXEC_TIMEOUT_MS, Math.max(100, Math.floor(rawTimeout)));
+
+  return new Promise((resolve) => {
+    const stdoutState = { chunks: [], totalBytes: 0 };
+    const stderrState = { chunks: [], totalBytes: 0 };
+    let timedOut = false;
+    let settled = false;
+
+    const child = spawn('/bin/sh', ['-lc', command], {
+      cwd: '/home/bot',
+      env: buildSanitizedExecEnv(),
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const killProcessGroup = () => {
+      try {
+        if (child.pid) {
+          process.kill(-child.pid, 'SIGKILL');
+          return;
+        }
+      } catch {
+        // Fallback to direct kill
+      }
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignore already exited
+      }
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killProcessGroup();
+    }, timeoutMs);
+
+    child.stdout?.on('data', (chunk) => appendBoundedChunk(stdoutState, chunk));
+    child.stderr?.on('data', (chunk) => appendBoundedChunk(stderrState, chunk));
+
+    const finish = (exitCode, errMsg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        ok: !timedOut && !errMsg && exitCode === 0,
+        exitCode: typeof exitCode === 'number' ? exitCode : null,
+        stdout: Buffer.concat(stdoutState.chunks).toString('utf8'),
+        stderr: Buffer.concat(stderrState.chunks).toString('utf8'),
+        timedOut,
+        ...(errMsg ? { error: errMsg } : {}),
+      });
+    };
+
+    child.on('error', (err) => {
+      finish(null, err instanceof Error ? err.message : String(err));
+    });
+
+    child.on('close', (code) => {
+      finish(code);
+    });
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true, status: 'ready' }));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/exec') {
+    try {
+      const body = await readJsonBody(req);
+      const command = body?.command;
+      if (typeof command !== 'string' || command.trim().length === 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            timedOut: false,
+            error: 'Field "command" must be a non-empty string.',
+          }),
+        );
+        return;
+      }
+      if (command.length > MAX_EXEC_COMMAND_CHARS) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            timedOut: false,
+            error: `Command exceeds ${MAX_EXEC_COMMAND_CHARS} character limit.`,
+          }),
+        );
+        return;
+      }
+      const result = await executeShellCommand(command, body?.timeoutMs);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: false,
+          exitCode: null,
+          stdout: '',
+          stderr: '',
+          timedOut: false,
+          error: message,
+        }),
+      );
+    }
     return;
   }
 

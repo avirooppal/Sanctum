@@ -24,6 +24,10 @@ import {
   type ProtocolEvent,
 } from '@sanctum/contracts';
 import type { AgentHarness } from '@sanctum/core/harness';
+import {
+  DEFAULT_FIRECRAWL_LOCAL_URL,
+  DEFAULT_SEARXNG_URL,
+} from '@sanctum/core/capabilities';
 import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import {
   MOVE_IN_EXPORT_PROMPT,
@@ -31,6 +35,7 @@ import {
   parseMoveInExport,
   type MoveInPreview,
 } from '@sanctum/core/importers';
+import { assertLoopbackUrl, LoopbackValidationError } from '@sanctum/core/providers';
 import type { RoutineEngine } from '@sanctum/core/routines';
 import { SecretVaultError, type SecretsVault } from '@sanctum/core/security';
 import {
@@ -215,7 +220,7 @@ function requireTrustedChannel(
  */
 export class DaemonServer {
   private readonly harness: AgentHarness;
-  private readonly containerRuntime?: IContainerRuntime;
+  private containerRuntime?: IContainerRuntime;
   private readonly routineEngine?: RoutineEngine;
   private readonly secretsVault?: SecretsVault;
   private readonly connectorRegistry?: ConnectorRegistry;
@@ -242,6 +247,10 @@ export class DaemonServer {
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
     this.bearerToken = options.bearerToken ?? crypto.randomBytes(32).toString('hex');
+  }
+
+  public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
+    this.containerRuntime = runtime;
   }
 
   public async start(): Promise<DaemonServerAddress> {
@@ -387,6 +396,67 @@ export class DaemonServer {
         return;
       }
 
+      // --- Web Tools Settings (SearXNG & Firecrawl Local Loopback URLs) ---
+      if (pathname === '/v1/settings/web-tools') {
+        if (method === 'GET') {
+          const searxngUrl = this.harness.repos.settings.getString(
+            'searxng_url',
+            DEFAULT_SEARXNG_URL,
+          );
+          const firecrawlLocalUrl = this.harness.repos.settings.getString(
+            'firecrawl_local_url',
+            DEFAULT_FIRECRAWL_LOCAL_URL,
+          );
+          sendJson(res, 200, { searxngUrl, firecrawlLocalUrl });
+          return;
+        }
+        if (method === 'PUT') {
+          if (!requireTrustedChannel(channel, res, 'settings.web_tools.update')) return;
+          const body = await readJsonBody(req);
+          if (body.searxngUrl !== undefined) {
+            if (typeof body.searxngUrl !== 'string') {
+              sendError(res, 400, 'validation_error', 'Field "searxngUrl" must be a string.');
+              return;
+            }
+            const validated = assertLoopbackUrl(body.searxngUrl);
+            this.harness.repos.settings.set(
+              'searxng_url',
+              validated.toString().replace(/\/+$/, ''),
+            );
+          }
+          if (body.firecrawlLocalUrl !== undefined) {
+            if (typeof body.firecrawlLocalUrl !== 'string') {
+              sendError(
+                res,
+                400,
+                'validation_error',
+                'Field "firecrawlLocalUrl" must be a string.',
+              );
+              return;
+            }
+            const validated = assertLoopbackUrl(body.firecrawlLocalUrl);
+            this.harness.repos.settings.set(
+              'firecrawl_local_url',
+              validated.toString().replace(/\/+$/, ''),
+            );
+          }
+          const searxngUrl = this.harness.repos.settings.getString(
+            'searxng_url',
+            DEFAULT_SEARXNG_URL,
+          );
+          const firecrawlLocalUrl = this.harness.repos.settings.getString(
+            'firecrawl_local_url',
+            DEFAULT_FIRECRAWL_LOCAL_URL,
+          );
+          this.harness.auditLog.append('web_tools_settings_updated', {
+            searxngUrl,
+            firecrawlLocalUrl,
+          });
+          sendJson(res, 200, { searxngUrl, firecrawlLocalUrl });
+          return;
+        }
+      }
+
       // --- Chat Backgrounds (Global, Per-Bot & Local Image Storage) ---
       if (pathname === '/v1/settings/background') {
         if (method === 'GET') {
@@ -523,7 +593,11 @@ export class DaemonServer {
       const computerGetMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/computer$/);
       if (method === 'GET' && computerGetMatch?.[1]) {
         const botId = decodeURIComponent(computerGetMatch[1]);
-        const session = this.computerSessions.get(botId) ?? null;
+        const runtimeWithSession = this.containerRuntime as
+          | (IContainerRuntime & { getSession?: (id: string) => ComputerSession | undefined })
+          | undefined;
+        const session =
+          runtimeWithSession?.getSession?.(botId) ?? this.computerSessions.get(botId) ?? null;
         sendJson(res, 200, {
           available: Boolean(this.containerRuntime),
           session,
@@ -559,7 +633,10 @@ export class DaemonServer {
           return;
         }
         if (action === 'handback') {
-          await this.containerRuntime.resumeFromHuman(botId);
+          const resumedRun = await this.harness.resumeTakeover(botId);
+          if (!resumedRun) {
+            await this.containerRuntime.resumeFromHuman(botId);
+          }
           const existing = this.computerSessions.get(botId);
           if (existing) {
             this.computerSessions.set(botId, { ...existing, status: 'running' });
@@ -955,7 +1032,7 @@ export class DaemonServer {
       const botSuperpowersMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/superpowers$/);
       if (method === 'GET' && botSuperpowersMatch?.[1]) {
         const botId = decodeURIComponent(botSuperpowersMatch[1]);
-        const superpowers = this.harness.listSuperpowers(botId);
+        const superpowers = await this.harness.listSuperpowersAsync(botId);
         const folders = this.harness.listBotFolders(botId);
         sendJson(res, 200, { superpowers, folders });
         return;
@@ -998,7 +1075,7 @@ export class DaemonServer {
           modeParsed.data,
           configJson,
         );
-        const superpowers = this.harness.listSuperpowers(botId);
+        const superpowers = await this.harness.listSuperpowersAsync(botId);
         sendJson(res, 200, { superpower, superpowers });
         return;
       }
@@ -1925,6 +2002,10 @@ export class DaemonServer {
               ? 403
               : 400;
         sendError(res, status, err.code, err.message);
+        return;
+      }
+      if (err instanceof LoopbackValidationError) {
+        sendError(res, 400, 'non_loopback_provider_rejected', err.message);
         return;
       }
       if (err instanceof BackupError) {
