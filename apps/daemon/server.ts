@@ -178,6 +178,10 @@ function sendError(
   });
 }
 
+function isValidWorkspaceSlot(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
 function defaultPipePath(): string {
   const suffix = crypto.randomBytes(6).toString('hex');
   if (process.platform === 'win32') {
@@ -1239,6 +1243,73 @@ export class DaemonServer {
         return;
       }
 
+      const botWorkspaceSlotMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/workspace-slot$/);
+      if (method === 'PATCH' && botWorkspaceSlotMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.workspaceSlot')) return;
+        const botId = decodeURIComponent(botWorkspaceSlotMatch[1]);
+        const body = await readJsonBody(req);
+        if (!isValidWorkspaceSlot(body.activeSlot)) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "activeSlot" must be an integer between 1 and 5.',
+          );
+          return;
+        }
+        const bot = this.harness.setActiveWorkspaceSlot(botId, body.activeSlot);
+        if (!bot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { bot });
+        return;
+      }
+
+      const botThreadAssignSlotMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/threads\/([^/]+)\/assign-slot$/,
+      );
+      if (method === 'POST' && botThreadAssignSlotMatch?.[1] && botThreadAssignSlotMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'threads.assignSlot')) return;
+        const botId = decodeURIComponent(botThreadAssignSlotMatch[1]);
+        const threadId = decodeURIComponent(botThreadAssignSlotMatch[2]);
+        const body = await readJsonBody(req);
+        if (!isValidWorkspaceSlot(body.slot)) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "slot" must be an integer between 1 and 5.',
+          );
+          return;
+        }
+        if (body.displaceToHistory !== undefined && typeof body.displaceToHistory !== 'boolean') {
+          sendError(res, 400, 'validation_error', 'Field "displaceToHistory" must be a boolean.');
+          return;
+        }
+        try {
+          const result = this.harness.assignThreadToSlot(
+            botId,
+            threadId,
+            body.slot,
+            body.displaceToHistory === true,
+          );
+          sendJson(res, 200, result);
+        } catch (err) {
+          if (err instanceof StorageError && err.code === 'conflict') {
+            sendError(res, 409, 'slot_occupied', err.message, {
+              reason: 'slot_occupied',
+              botId,
+              threadId,
+              slot: body.slot,
+            });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+
       const botIdMatch = pathname.match(/^\/v1\/bots\/([^/]+)$/);
       if (botIdMatch?.[1]) {
         const botId = decodeURIComponent(botIdMatch[1]);
@@ -1418,15 +1489,42 @@ export class DaemonServer {
         const body = await readJsonBody(req);
         const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'New Chat';
         const primaryBotId = typeof body.primaryBotId === 'string' ? body.primaryBotId : null;
-        const thread = this.harness.createThread({
-          kind: body.kind === 'room' ? 'room' : 'direct',
-          title,
-          primaryBotId,
-          ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
-          ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
-          ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
-        });
-        sendJson(res, 201, { thread });
+        if (
+          body.workspaceSlot !== undefined &&
+          body.workspaceSlot !== null &&
+          !isValidWorkspaceSlot(body.workspaceSlot)
+        ) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "workspaceSlot" must be null or an integer between 1 and 5.',
+          );
+          return;
+        }
+        try {
+          const thread = this.harness.createThread({
+            kind: body.kind === 'room' ? 'room' : 'direct',
+            title,
+            primaryBotId,
+            ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
+            ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
+            ...(body.workspaceSlot !== undefined
+              ? { workspaceSlot: body.workspaceSlot as number | null }
+              : {}),
+            ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
+          });
+          sendJson(res, 201, { thread });
+        } catch (err) {
+          if (err instanceof StorageError && err.code === 'conflict') {
+            sendError(res, 409, 'slot_occupied', err.message, {
+              reason: 'slot_occupied',
+              workspaceSlot: body.workspaceSlot ?? null,
+            });
+            return;
+          }
+          throw err;
+        }
         return;
       }
 
@@ -1457,21 +1555,49 @@ export class DaemonServer {
             sendError(res, 400, 'validation_error', 'Field "tabOrder" must be a number.');
             return;
           }
+          if (
+            body.workspaceSlot !== undefined &&
+            body.workspaceSlot !== null &&
+            !isValidWorkspaceSlot(body.workspaceSlot)
+          ) {
+            sendError(
+              res,
+              400,
+              'validation_error',
+              'Field "workspaceSlot" must be null or an integer between 1 and 5.',
+            );
+            return;
+          }
           if (body.isActiveTab !== undefined && typeof body.isActiveTab !== 'boolean') {
             sendError(res, 400, 'validation_error', 'Field "isActiveTab" must be a boolean.');
             return;
           }
-          const updated = this.harness.updateThread(threadId, {
-            ...(typeof body.title === 'string' ? { title: body.title } : {}),
-            ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
-            ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
-            ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
-          });
-          if (!updated) {
-            sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
-            return;
+          try {
+            const updated = this.harness.updateThread(threadId, {
+              ...(typeof body.title === 'string' ? { title: body.title } : {}),
+              ...(typeof body.tabOpen === 'boolean' ? { tabOpen: body.tabOpen } : {}),
+              ...(typeof body.tabOrder === 'number' ? { tabOrder: body.tabOrder } : {}),
+              ...(body.workspaceSlot !== undefined
+                ? { workspaceSlot: body.workspaceSlot as number | null }
+                : {}),
+              ...(typeof body.isActiveTab === 'boolean' ? { isActiveTab: body.isActiveTab } : {}),
+            });
+            if (!updated) {
+              sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+              return;
+            }
+            sendJson(res, 200, { thread: updated });
+          } catch (err) {
+            if (err instanceof StorageError && err.code === 'conflict') {
+              sendError(res, 409, 'slot_occupied', err.message, {
+                reason: 'slot_occupied',
+                threadId,
+                workspaceSlot: body.workspaceSlot ?? null,
+              });
+              return;
+            }
+            throw err;
           }
-          sendJson(res, 200, { thread: updated });
           return;
         }
         if (method === 'DELETE') {
@@ -1656,7 +1782,9 @@ export class DaemonServer {
             ? 404
             : err.code === 'forbidden'
               ? 403
-              : err.code === 'conflict' || err.code === 'memory_cap_exceeded'
+              : err.code === 'conflict' ||
+                  err.code === 'memory_cap_exceeded' ||
+                  err.code === 'slot_occupied'
                 ? 409
                 : 400;
         sendError(res, status, err.code, err.message);

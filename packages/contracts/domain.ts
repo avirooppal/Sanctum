@@ -47,6 +47,7 @@ export const BotSchema = z.object({
   status: BotStatusSchema,
   computerEnabled: z.boolean(),
   backgroundJson: z.string().nullable().optional(),
+  activeWorkspaceSlot: z.number().int().min(1).max(5).default(1),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -63,6 +64,7 @@ export const ThreadSchema = z.object({
   primaryBotId: z.string().nullable().optional(),
   tabOpen: z.boolean().default(true),
   tabOrder: z.number().int().nonnegative().default(0),
+  workspaceSlot: z.number().int().min(1).max(5).nullable().default(null),
   isActiveTab: z.boolean().default(false),
   maxTurnsPerMsg: z.number().int().positive().default(8),
   maxPingPong: z.number().int().positive().default(2),

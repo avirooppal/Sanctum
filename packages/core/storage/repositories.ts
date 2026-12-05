@@ -82,6 +82,7 @@ interface BotRow {
   status: BotStatus;
   computer_enabled: number;
   background_json?: string | null;
+  active_workspace_slot?: number;
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +101,7 @@ function mapBot(row: BotRow): Bot {
     status: row.status,
     computerEnabled: row.computer_enabled === 1,
     backgroundJson: row.background_json ?? null,
+    activeWorkspaceSlot: row.active_workspace_slot ?? 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -112,6 +114,7 @@ interface ThreadRow {
   primary_bot_id: string | null;
   tab_open?: number;
   tab_order?: number;
+  workspace_slot?: number | null;
   is_active_tab?: number;
   max_turns_per_msg: number;
   max_ping_pong: number;
@@ -127,6 +130,7 @@ function mapThread(row: ThreadRow): Thread {
     primaryBotId: row.primary_bot_id,
     tabOpen: row.tab_open !== undefined ? row.tab_open === 1 : true,
     tabOrder: row.tab_order ?? 0,
+    workspaceSlot: row.workspace_slot ?? null,
     isActiveTab: row.is_active_tab !== undefined ? row.is_active_tab === 1 : false,
     maxTurnsPerMsg: row.max_turns_per_msg,
     maxPingPong: row.max_ping_pong,
@@ -464,6 +468,17 @@ function sanitizeFts5Query(raw: string): string | null {
   return tokens.map((t) => `"${t}"*`).join(' ');
 }
 
+function validateWorkspaceSlot(slot: unknown, allowNull: boolean): number | null {
+  if (slot === null) {
+    if (allowNull) return null;
+    throw new StorageError('validation_error', 'Workspace slot must be an integer between 1 and 5.');
+  }
+  if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 1 || slot > 5) {
+    throw new StorageError('validation_error', 'Workspace slot must be an integer between 1 and 5.');
+  }
+  return slot;
+}
+
 // --- Input Types ---
 
 export interface CreateBotInput {
@@ -510,6 +525,7 @@ export interface CreateThreadInput {
   readonly primaryBotId?: string | null;
   readonly tabOpen?: boolean;
   readonly tabOrder?: number;
+  readonly workspaceSlot?: number | null;
   readonly isActiveTab?: boolean;
   readonly maxTurnsPerMsg?: number;
   readonly maxPingPong?: number;
@@ -520,7 +536,13 @@ export interface UpdateThreadInput {
   readonly title?: string;
   readonly tabOpen?: boolean;
   readonly tabOrder?: number;
+  readonly workspaceSlot?: number | null;
   readonly isActiveTab?: boolean;
+}
+
+export interface AssignThreadToSlotResult {
+  readonly thread: Thread;
+  readonly displacedThread: Thread | null;
 }
 
 export interface RecordSideEffectInput {
@@ -750,6 +772,27 @@ export class StorageRepositories {
       return this.bots.getById(id);
     },
 
+    setActiveWorkspaceSlot: (botId: string, slot: number): Bot | null => {
+      const validSlot = validateWorkspaceSlot(slot, false)!;
+      const tx = this.db.transaction(() => {
+        const existing = this.bots.getById(botId);
+        if (!existing) return null;
+        const now = new Date().toISOString();
+        this.db
+          .prepare('UPDATE bots SET active_workspace_slot = ?, updated_at = ? WHERE id = ?')
+          .run(validSlot, now, botId);
+        this.db
+          .prepare(
+            `UPDATE threads
+             SET is_active_tab = CASE WHEN workspace_slot = ? THEN 1 ELSE 0 END
+             WHERE primary_bot_id = ?`,
+          )
+          .run(validSlot, botId);
+        return this.bots.getById(botId)!;
+      });
+      return tx();
+    },
+
     getDeletePreview: (botId: string): BotDeletePreview | null => {
       const existing = this.bots.getById(botId);
       if (!existing) return null;
@@ -805,26 +848,60 @@ export class StorageRepositories {
       const txResult = this.db.transaction(() => {
         const now = new Date().toISOString();
 
-        // 1. Move threads to target bot, appending after target's existing tab_order
+        // 1. Move threads to target bot, assigning up to remaining free slots 1..5
+        // and moving any overflow / closed threads to History without violating uniqueness.
         const maxOrderRow = this.db
           .prepare(
             'SELECT COALESCE(MAX(tab_order), -1) AS maxOrder FROM threads WHERE primary_bot_id = ?',
           )
           .get(targetBotId) as { maxOrder: number };
-        let nextOrder = maxOrderRow.maxOrder + 1;
+        let nextOrder = Math.max(5, maxOrderRow.maxOrder + 1);
+
+        const occupiedRows = this.db
+          .prepare(
+            'SELECT workspace_slot FROM threads WHERE primary_bot_id = ? AND workspace_slot IS NOT NULL',
+          )
+          .all(targetBotId) as Array<{ workspace_slot: number }>;
+        const occupied = new Set(occupiedRows.map((r) => r.workspace_slot));
+        const freeSlots = [1, 2, 3, 4, 5].filter((s) => !occupied.has(s));
 
         const sourceThreads = this.db
           .prepare(
-            'SELECT id FROM threads WHERE primary_bot_id = ? ORDER BY tab_order ASC, created_at ASC',
+            `SELECT id, tab_open, workspace_slot
+             FROM threads
+             WHERE primary_bot_id = ?
+             ORDER BY
+               CASE WHEN workspace_slot IS NOT NULL THEN 0 WHEN tab_open = 1 THEN 1 ELSE 2 END ASC,
+               workspace_slot ASC,
+               updated_at DESC,
+               tab_order ASC,
+               created_at ASC`,
           )
-          .all(sourceBotId) as Array<{ id: string }>;
+          .all(sourceBotId) as Array<{
+          id: string;
+          tab_open: number;
+          workspace_slot: number | null;
+        }>;
 
-        const moveThreadStmt = this.db.prepare(
-          'UPDATE threads SET primary_bot_id = ?, tab_order = ?, is_active_tab = 0, updated_at = ? WHERE id = ?',
+        const moveToSlotStmt = this.db.prepare(
+          `UPDATE threads
+           SET primary_bot_id = ?, workspace_slot = ?, tab_open = 1, tab_order = ?, is_active_tab = 0, updated_at = ?
+           WHERE id = ?`,
+        );
+        const moveToHistoryStmt = this.db.prepare(
+          `UPDATE threads
+           SET primary_bot_id = ?, workspace_slot = NULL, tab_open = 0, tab_order = ?, is_active_tab = 0, updated_at = ?
+           WHERE id = ?`,
         );
         for (const thr of sourceThreads) {
-          moveThreadStmt.run(targetBotId, nextOrder, now, thr.id);
-          nextOrder += 1;
+          const isOpen = thr.workspace_slot !== null || thr.tab_open === 1;
+          if (isOpen && freeSlots.length > 0) {
+            const slot = freeSlots.shift()!;
+            moveToSlotStmt.run(targetBotId, slot, slot - 1, now, thr.id);
+          } else {
+            moveToHistoryStmt.run(targetBotId, nextOrder, now, thr.id);
+            nextOrder += 1;
+          }
         }
 
         // 2. Re-attribute messages sent by sourceBotId to targetBotId
@@ -952,50 +1029,137 @@ export class StorageRepositories {
     },
   };
 
+  private findFreeWorkspaceSlot(botId: string): number | null {
+    const rows = this.db
+      .prepare(
+        'SELECT workspace_slot FROM threads WHERE primary_bot_id = ? AND workspace_slot IS NOT NULL',
+      )
+      .all(botId) as Array<{ workspace_slot: number }>;
+    const used = new Set(rows.map((r) => r.workspace_slot));
+    for (let slot = 1; slot <= 5; slot += 1) {
+      if (!used.has(slot)) return slot;
+    }
+    return null;
+  }
+
   // --- Threads ---
   public readonly threads = {
     create: (input: CreateThreadInput): Thread => {
+      if (input.workspaceSlot !== undefined) {
+        validateWorkspaceSlot(input.workspaceSlot, true);
+      }
+      if (
+        input.workspaceSlot !== undefined &&
+        input.workspaceSlot !== null &&
+        input.tabOpen === false
+      ) {
+        throw new StorageError(
+          'validation_error',
+          'Cannot assign a workspace slot to a closed history thread.',
+        );
+      }
+
       const tx = this.db.transaction(() => {
         const now = input.createdAt ?? new Date().toISOString();
         const id = input.id ?? generateId('thr');
         const primaryBotId = input.primaryBotId ?? null;
 
+        let workspaceSlot: number | null = null;
+        let tabOpen = input.tabOpen !== false;
         let tabOrder = input.tabOrder;
         let isActiveTab = input.isActiveTab;
 
         if (primaryBotId) {
           const stats = this.db
             .prepare(
-              'SELECT COUNT(*) AS cnt, COALESCE(MAX(tab_order), -1) AS maxOrder FROM threads WHERE primary_bot_id = ?',
+              `SELECT
+                 COUNT(*) AS cnt,
+                 SUM(CASE WHEN workspace_slot IS NOT NULL THEN 1 ELSE 0 END) AS slottedCnt,
+                 COALESCE(MAX(tab_order), -1) AS maxOrder
+               FROM threads WHERE primary_bot_id = ?`,
             )
-            .get(primaryBotId) as { cnt: number; maxOrder: number };
+            .get(primaryBotId) as { cnt: number; slottedCnt: number | null; maxOrder: number };
+
+          if (input.workspaceSlot !== undefined && input.workspaceSlot !== null) {
+            const occupant = this.db
+              .prepare(
+                'SELECT id FROM threads WHERE primary_bot_id = ? AND workspace_slot = ?',
+              )
+              .get(primaryBotId, input.workspaceSlot) as { id: string } | undefined;
+            if (occupant) {
+              throw new StorageError('conflict', 'Workspace slot is already occupied.');
+            }
+            workspaceSlot = input.workspaceSlot;
+            tabOpen = true;
+            tabOrder = workspaceSlot - 1;
+          } else if (input.workspaceSlot === null || input.tabOpen === false) {
+            workspaceSlot = null;
+            tabOpen = false;
+            isActiveTab = false;
+            if (tabOrder === undefined) {
+              tabOrder = stats.maxOrder + 1;
+            }
+          } else {
+            const freeSlot = this.findFreeWorkspaceSlot(primaryBotId);
+            if (freeSlot !== null) {
+              workspaceSlot = freeSlot;
+              tabOpen = true;
+              tabOrder = freeSlot - 1;
+            } else {
+              workspaceSlot = null;
+              tabOpen = false;
+              isActiveTab = false;
+              if (tabOrder === undefined) {
+                tabOrder = stats.maxOrder + 1;
+              }
+            }
+          }
+
+          if (workspaceSlot !== null) {
+            const existingSlotted = stats.slottedCnt ?? 0;
+            if (isActiveTab === undefined) {
+              isActiveTab = existingSlotted === 0;
+            }
+            if (isActiveTab) {
+              this.db
+                .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ?')
+                .run(primaryBotId);
+              this.db
+                .prepare('UPDATE bots SET active_workspace_slot = ?, updated_at = ? WHERE id = ?')
+                .run(workspaceSlot, now, primaryBotId);
+            }
+          } else {
+            isActiveTab = false;
+          }
+        } else {
+          if (input.workspaceSlot !== undefined && input.workspaceSlot !== null) {
+            throw new StorageError(
+              'validation_error',
+              'Threads without primaryBotId cannot be assigned a workspace slot.',
+            );
+          }
+          workspaceSlot = null;
+          isActiveTab = isActiveTab ?? false;
           if (tabOrder === undefined) {
-            tabOrder = stats.maxOrder + 1;
-          }
-          if (isActiveTab === undefined) {
-            isActiveTab = stats.cnt === 0;
-          }
-          if (isActiveTab) {
-            this.db
-              .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ?')
-              .run(primaryBotId);
+            tabOrder = 0;
           }
         }
 
         this.db
           .prepare(
             `INSERT INTO threads (
-              id, kind, title, primary_bot_id, tab_open, tab_order, is_active_tab,
+              id, kind, title, primary_bot_id, tab_open, tab_order, workspace_slot, is_active_tab,
               max_turns_per_msg, max_ping_pong, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
             input.kind ?? 'direct',
             input.title,
             primaryBotId,
-            input.tabOpen === false ? 0 : 1,
+            tabOpen ? 1 : 0,
             Math.max(0, tabOrder ?? 0),
+            workspaceSlot,
             isActiveTab ? 1 : 0,
             input.maxTurnsPerMsg ?? 8,
             input.maxPingPong ?? 2,
@@ -1031,6 +1195,20 @@ export class StorageRepositories {
     },
 
     update: (id: string, patch: UpdateThreadInput): Thread | null => {
+      if (patch.workspaceSlot !== undefined) {
+        validateWorkspaceSlot(patch.workspaceSlot, true);
+      }
+      if (
+        patch.workspaceSlot !== undefined &&
+        patch.workspaceSlot !== null &&
+        patch.tabOpen === false
+      ) {
+        throw new StorageError(
+          'validation_error',
+          'Cannot assign a workspace slot while closing a thread to History.',
+        );
+      }
+
       const tx = this.db.transaction(() => {
         const existing = this.threads.getById(id);
         if (!existing) return null;
@@ -1041,34 +1219,149 @@ export class StorageRepositories {
           throw new StorageError('validation_error', 'Thread title cannot be empty.');
         }
 
-        const nextTabOpen = patch.tabOpen !== undefined ? patch.tabOpen : existing.tabOpen;
-        const nextTabOrder =
+        let nextWorkspaceSlot = existing.workspaceSlot ?? null;
+        let nextTabOpen = patch.tabOpen !== undefined ? patch.tabOpen : existing.tabOpen;
+        let nextTabOrder =
           patch.tabOrder !== undefined ? Math.max(0, Math.floor(patch.tabOrder)) : existing.tabOrder;
-        const nextIsActiveTab =
+        let nextIsActiveTab =
           patch.isActiveTab !== undefined ? patch.isActiveTab : existing.isActiveTab;
 
-        if (nextIsActiveTab && existing.primaryBotId) {
-          this.db
-            .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ? AND id != ?')
-            .run(existing.primaryBotId, id);
+        if (existing.primaryBotId) {
+          if (patch.workspaceSlot !== undefined) {
+            if (patch.workspaceSlot === null) {
+              nextWorkspaceSlot = null;
+              nextTabOpen = false;
+              nextIsActiveTab = false;
+            } else {
+              const occupant = this.db
+                .prepare(
+                  'SELECT id FROM threads WHERE primary_bot_id = ? AND workspace_slot = ? AND id != ?',
+                )
+                .get(existing.primaryBotId, patch.workspaceSlot, id) as { id: string } | undefined;
+              if (occupant) {
+                throw new StorageError('conflict', 'Workspace slot is already occupied.');
+              }
+              nextWorkspaceSlot = patch.workspaceSlot;
+              nextTabOpen = true;
+              if (patch.tabOrder === undefined) {
+                nextTabOrder = patch.workspaceSlot - 1;
+              }
+            }
+          } else if (patch.tabOpen === false) {
+            nextWorkspaceSlot = null;
+            nextTabOpen = false;
+            nextIsActiveTab = false;
+          } else if (patch.tabOpen === true && nextWorkspaceSlot === null) {
+            const freeSlot = this.findFreeWorkspaceSlot(existing.primaryBotId);
+            if (freeSlot === null) {
+              throw new StorageError('conflict', 'All 5 workspace slots are full.');
+            }
+            nextWorkspaceSlot = freeSlot;
+            nextTabOpen = true;
+            if (patch.tabOrder === undefined) {
+              nextTabOrder = freeSlot - 1;
+            }
+          }
+
+          if (nextWorkspaceSlot === null) {
+            nextIsActiveTab = false;
+          } else if (nextIsActiveTab) {
+            this.db
+              .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ? AND id != ?')
+              .run(existing.primaryBotId, id);
+            this.db
+              .prepare('UPDATE bots SET active_workspace_slot = ?, updated_at = ? WHERE id = ?')
+              .run(nextWorkspaceSlot, now, existing.primaryBotId);
+          }
         }
 
         this.db
           .prepare(
             `UPDATE threads
-             SET title = ?, tab_open = ?, tab_order = ?, is_active_tab = ?, updated_at = ?
+             SET title = ?, tab_open = ?, tab_order = ?, workspace_slot = ?, is_active_tab = ?, updated_at = ?
              WHERE id = ?`,
           )
           .run(
             nextTitle,
             nextTabOpen ? 1 : 0,
             nextTabOrder,
+            nextWorkspaceSlot,
             nextIsActiveTab ? 1 : 0,
             now,
             id,
           );
 
         return this.threads.getById(id);
+      });
+      return tx();
+    },
+
+    assignToSlot: (
+      botId: string,
+      threadId: string,
+      slot: number,
+      displaceToHistory = false,
+    ): AssignThreadToSlotResult => {
+      const validSlot = validateWorkspaceSlot(slot, false)!;
+      const tx = this.db.transaction(() => {
+        const bot = this.bots.getById(botId);
+        if (!bot) {
+          throw new StorageError('not_found', `Bot ${botId} not found.`);
+        }
+        const thread = this.threads.getById(threadId);
+        if (!thread) {
+          throw new StorageError('not_found', `Thread ${threadId} not found.`);
+        }
+        if (thread.primaryBotId !== botId) {
+          throw new StorageError(
+            'validation_error',
+            `Thread ${threadId} does not belong to bot ${botId}.`,
+          );
+        }
+
+        const occupant = this.db
+          .prepare(
+            'SELECT id FROM threads WHERE primary_bot_id = ? AND workspace_slot = ? AND id != ?',
+          )
+          .get(botId, validSlot, threadId) as { id: string } | undefined;
+
+        const now = new Date().toISOString();
+        let displacedThread: Thread | null = null;
+
+        if (occupant) {
+          if (!displaceToHistory) {
+            throw new StorageError('conflict', 'Workspace slot is occupied.');
+          }
+          this.db
+            .prepare(
+              `UPDATE threads
+               SET workspace_slot = NULL, tab_open = 0, is_active_tab = 0, updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(now, occupant.id);
+          displacedThread = this.threads.getById(occupant.id)!;
+        }
+
+        this.db
+          .prepare('UPDATE threads SET is_active_tab = 0 WHERE primary_bot_id = ? AND id != ?')
+          .run(botId, threadId);
+
+        this.db
+          .prepare(
+            `UPDATE threads
+             SET workspace_slot = ?, tab_open = 1, tab_order = ?, is_active_tab = 1, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(validSlot, validSlot - 1, now, threadId);
+
+        this.db
+          .prepare('UPDATE bots SET active_workspace_slot = ?, updated_at = ? WHERE id = ?')
+          .run(validSlot, now, botId);
+
+        return {
+          thread: this.threads.getById(threadId)!,
+          displacedThread,
+        };
       });
       return tx();
     },

@@ -25,6 +25,7 @@ import type {
 import {
   StorageError,
   StorageRepositories,
+  type AssignThreadToSlotResult,
   type CreateBotInput,
   type CreateMemoryInput,
   type CreateThreadInput,
@@ -312,6 +313,14 @@ export class AgentHarness {
     return deleted;
   }
 
+  public setActiveWorkspaceSlot(botId: string, slot: number): Bot | null {
+    const updated = this.repos.bots.setActiveWorkspaceSlot(botId, slot);
+    if (updated) {
+      this.auditLog.append('bot_workspace_slot_changed', { activeWorkspaceSlot: slot }, { botId });
+    }
+    return updated;
+  }
+
   // --- Threads & Messages ---
 
   public createThread(input: CreateThreadInput): Thread {
@@ -328,6 +337,25 @@ export class AgentHarness {
 
   public updateThread(threadId: string, patch: UpdateThreadInput): Thread | null {
     return this.repos.threads.update(threadId, patch);
+  }
+
+  public assignThreadToSlot(
+    botId: string,
+    threadId: string,
+    slot: number,
+    displaceToHistory = false,
+  ): AssignThreadToSlotResult {
+    const result = this.repos.threads.assignToSlot(botId, threadId, slot, displaceToHistory);
+    this.auditLog.append(
+      'thread_slot_assigned',
+      {
+        threadId,
+        slot,
+        displacedThreadId: result.displacedThread?.id ?? null,
+      },
+      { botId },
+    );
+    return result;
   }
 
   public reorderThreads(botId: string, orderedThreadIds: readonly string[]): Thread[] {
