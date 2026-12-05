@@ -2,11 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StorageError } from '../storage/index.js';
+import type { HostFolderSandbox } from './folder-sandbox.js';
 
 export interface FileCheckpointMetadata {
   readonly id: string;
   readonly botId: string;
   readonly relativePath: string;
+  readonly scope?: 'bot_files' | 'host_folder';
+  readonly targetAbsolutePath?: string;
   readonly existed: boolean;
   readonly originalSha256: string | null;
   readonly reason?: string;
@@ -173,6 +176,51 @@ export class CheckpointStore {
       id,
       botId,
       relativePath: normalizedRelPath,
+      scope: 'bot_files',
+      existed,
+      originalSha256,
+      reason,
+      createdAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(path.join(cpDir, `${id}.json`), JSON.stringify(meta, null, 2), 'utf8');
+    return meta;
+  }
+
+  public createHostCheckpoint(
+    botId: string,
+    canonicalFilePath: string,
+    reason?: string,
+  ): FileCheckpointMetadata {
+    const cpDir = this.getBotCheckpointsDir(botId);
+    fs.mkdirSync(cpDir, { recursive: true });
+
+    const id = `chk_${crypto.randomBytes(8).toString('hex')}`;
+    const lstat = (() => {
+      try {
+        return fs.lstatSync(canonicalFilePath);
+      } catch {
+        return null;
+      }
+    })();
+    if (lstat?.isSymbolicLink()) {
+      throw new StorageError('forbidden', 'Cannot checkpoint a symlink or junction.');
+    }
+
+    const existed = Boolean(lstat && lstat.isFile());
+    let originalSha256: string | null = null;
+    if (existed) {
+      const rawBytes = fs.readFileSync(canonicalFilePath);
+      originalSha256 = crypto.createHash('sha256').update(rawBytes).digest('hex');
+      fs.writeFileSync(path.join(cpDir, `${id}.bak`), rawBytes);
+    }
+
+    const pathHash = crypto.createHash('sha256').update(canonicalFilePath, 'utf8').digest('hex').slice(0, 12);
+    const meta: FileCheckpointMetadata = {
+      id,
+      botId,
+      relativePath: `host:${pathHash}:${path.basename(canonicalFilePath)}`,
+      scope: 'host_folder',
+      targetAbsolutePath: canonicalFilePath,
       existed,
       originalSha256,
       reason,
@@ -187,7 +235,9 @@ export class CheckpointStore {
     if (!safeId) return null;
     const metaPath = path.join(this.getBotCheckpointsDir(botId), `${safeId}.json`);
     if (!fs.existsSync(metaPath)) return null;
-    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as FileCheckpointMetadata;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as FileCheckpointMetadata;
+    if (meta.botId !== botId) return null;
+    return meta;
   }
 
   public listCheckpoints(botId: string): FileCheckpointMetadata[] {
@@ -213,19 +263,35 @@ export class CheckpointStore {
     if (!meta) {
       throw new StorageError('not_found', `Checkpoint "${checkpointId}" not found.`);
     }
-    const { absolutePath } = this.resolveContainedFilePath(botId, meta.relativePath);
+    const absolutePath =
+      meta.scope === 'host_folder' && meta.targetAbsolutePath
+        ? meta.targetAbsolutePath
+        : this.resolveContainedFilePath(botId, meta.relativePath).absolutePath;
     const bakPath = path.join(this.getBotCheckpointsDir(botId), `${meta.id}.bak`);
     const beforeText = meta.existed && fs.existsSync(bakPath) ? fs.readFileSync(bakPath, 'utf8') : '';
     const afterText = fs.existsSync(absolutePath) ? fs.readFileSync(absolutePath, 'utf8') : '';
     return generateUnifiedDiff(meta.relativePath, beforeText, afterText);
   }
 
-  public rewind(botId: string, checkpointId: string): RewindResult {
+  public rewind(
+    botId: string,
+    checkpointId: string,
+    sandbox?: HostFolderSandbox,
+  ): RewindResult {
     const meta = this.getCheckpoint(botId, checkpointId);
     if (!meta) {
       throw new StorageError('not_found', `Checkpoint "${checkpointId}" not found.`);
     }
-    const { absolutePath } = this.resolveContainedFilePath(botId, meta.relativePath);
+
+    let absolutePath: string;
+    if (meta.scope === 'host_folder' && meta.targetAbsolutePath) {
+      absolutePath = sandbox
+        ? sandbox.resolveWritableFilePath(botId, meta.targetAbsolutePath)
+        : meta.targetAbsolutePath;
+    } else {
+      absolutePath = this.resolveContainedFilePath(botId, meta.relativePath).absolutePath;
+    }
+
     const bakPath = path.join(this.getBotCheckpointsDir(botId), `${meta.id}.bak`);
 
     if (!meta.existed) {
@@ -254,5 +320,13 @@ export class CheckpointStore {
       restoredPath: absolutePath,
       deletedNewFile: false,
     };
+  }
+
+  public rewindById(
+    botId: string,
+    checkpointId: string,
+    sandbox?: HostFolderSandbox,
+  ): RewindResult {
+    return this.rewind(botId, checkpointId, sandbox);
   }
 }

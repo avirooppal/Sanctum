@@ -5,6 +5,8 @@ import type Database from 'better-sqlite3';
 import {
   MAX_MEMORIES_PER_BOT,
   MAX_MEMORY_CHARS,
+  SuperpowerIdSchema,
+  SuperpowerModeSchema,
   type ActivityEvent,
   type ActivityEventKind,
   type Approval,
@@ -12,10 +14,12 @@ import {
   type AutonomyLevel,
   type Bot,
   type BotDeletePreview,
+  type BotFolderGrant,
   type BotIntegration,
   type BotMemory,
   type BotSkill,
   type BotStatus,
+  type BotSuperpower,
   type ErrorCode,
   type ExecutedSideEffect,
   type Integration,
@@ -35,8 +39,12 @@ import {
   type SearchResult,
   type SenderType,
   type Setting,
+  type SuperpowerId,
+  type SuperpowerMode,
   type Thread,
   type ThreadKind,
+  type ToolInvocation,
+  type ToolInvocationStatus,
   type TriggerKind,
   type UsageDaily,
 } from '@sanctum/contracts';
@@ -479,6 +487,115 @@ function validateWorkspaceSlot(slot: unknown, allowNull: boolean): number | null
   return slot;
 }
 
+interface BotSuperpowerRow {
+  bot_id: string;
+  power_id: SuperpowerId;
+  mode: SuperpowerMode;
+  config_json: string | null;
+  updated_at: string;
+}
+
+function mapBotSuperpower(row: BotSuperpowerRow): BotSuperpower {
+  return {
+    botId: row.bot_id,
+    powerId: row.power_id,
+    mode: row.mode,
+    configJson: row.config_json,
+    updatedAt: row.updated_at,
+  };
+}
+
+interface BotFolderGrantRow {
+  id: string;
+  bot_id: string;
+  folder_path: string;
+  created_at: string;
+}
+
+function mapBotFolderGrant(row: BotFolderGrantRow): BotFolderGrant {
+  return {
+    id: row.id,
+    botId: row.bot_id,
+    folderPath: row.folder_path,
+    createdAt: row.created_at,
+  };
+}
+
+interface ToolInvocationRow {
+  id: string;
+  call_id: string;
+  run_id: string;
+  thread_id: string;
+  bot_id: string;
+  tool_name: string;
+  power_id: string;
+  summary: string;
+  status: ToolInvocationStatus;
+  detail_json: string | null;
+  diff_text: string | null;
+  checkpoint_id: string | null;
+  citations_json: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+function mapToolInvocation(row: ToolInvocationRow): ToolInvocation {
+  return {
+    id: row.id,
+    callId: row.call_id,
+    runId: row.run_id,
+    threadId: row.thread_id,
+    botId: row.bot_id,
+    toolName: row.tool_name,
+    powerId: row.power_id,
+    summary: row.summary,
+    status: row.status,
+    detailJson: row.detail_json,
+    diffText: row.diff_text,
+    checkpointId: row.checkpoint_id,
+    citationsJson: row.citations_json,
+    createdAt: row.created_at,
+    finishedAt: row.finished_at,
+  };
+}
+
+function isForbiddenSystemFolder(canonicalPath: string): boolean {
+  const parsedRoot = path.parse(canonicalPath).root;
+  if (
+    parsedRoot &&
+    canonicalPath.replace(/[\\/]+$/, '').toLowerCase() ===
+      parsedRoot.replace(/[\\/]+$/, '').toLowerCase()
+  ) {
+    return true;
+  }
+
+  if (process.platform === 'win32') {
+    const lower = canonicalPath.toLowerCase().replace(/\//g, '\\').replace(/\\+$/, '');
+    if (/^[a-z]:$/.test(lower)) return true;
+    if (/^[a-z]:\\users$/.test(lower)) return true;
+    if (
+      /^[a-z]:\\(windows|program files|program files \(x86\)|recovery|system volume information|boot)($|\\)/.test(
+        lower,
+      )
+    ) {
+      return true;
+    }
+    const sysRoot = process.env.SystemRoot
+      ? path.resolve(process.env.SystemRoot).toLowerCase().replace(/\\+$/, '')
+      : null;
+    if (sysRoot && (lower === sysRoot || lower.startsWith(`${sysRoot}\\`))) {
+      return true;
+    }
+    return false;
+  }
+
+  const posixNorm = canonicalPath.replace(/\/+$/, '') || '/';
+  if (posixNorm === '/') return true;
+  return /^\/(bin|sbin|etc|usr|lib|lib64|sys|proc|dev|boot|root|System|Library)($|\/)/.test(
+    posixNorm,
+  );
+}
+
 // --- Input Types ---
 
 export interface CreateBotInput {
@@ -685,6 +802,34 @@ export interface UpsertBotSkillInput {
   readonly skillId: string;
   readonly enabled?: boolean;
   readonly configJson?: string | null;
+}
+
+export interface CreateToolInvocationInput {
+  readonly id?: string;
+  readonly callId: string;
+  readonly runId: string;
+  readonly threadId: string;
+  readonly botId: string;
+  readonly toolName: string;
+  readonly powerId: string;
+  readonly summary: string;
+  readonly status?: ToolInvocationStatus;
+  readonly detailJson?: string | null;
+  readonly diffText?: string | null;
+  readonly checkpointId?: string | null;
+  readonly citationsJson?: string | null;
+  readonly createdAt?: string;
+  readonly finishedAt?: string | null;
+}
+
+export interface CompleteToolInvocationInput {
+  readonly status: ToolInvocationStatus;
+  readonly summary?: string;
+  readonly detailJson?: string | null;
+  readonly diffText?: string | null;
+  readonly checkpointId?: string | null;
+  readonly citationsJson?: string | null;
+  readonly finishedAt?: string;
 }
 
 // --- Repository Bundle ---
@@ -925,6 +1070,9 @@ export class StorageRepositories {
         this.db
           .prepare('UPDATE approvals SET bot_id = ? WHERE bot_id = ?')
           .run(targetBotId, sourceBotId);
+        this.db
+          .prepare('UPDATE tool_invocations SET bot_id = ? WHERE bot_id = ?')
+          .run(targetBotId, sourceBotId);
 
         // 4. Move memories respecting MAX_MEMORIES_PER_BOT cap on target
         const targetMemCount = this.memories.countByBot(targetBotId);
@@ -1010,6 +1158,13 @@ export class StorageRepositories {
              WHERE thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
           )
           .run(id);
+        this.db
+          .prepare(
+            `DELETE FROM tool_invocations
+             WHERE bot_id = ?
+                OR thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+          )
+          .run(id, id);
         this.db
           .prepare(
             `DELETE FROM approvals
@@ -1419,6 +1574,7 @@ export class StorageRepositories {
       const tx = this.db.transaction(() => {
         // Explicitly delete messages first so messages_ad trigger purges messages_fts
         this.db.prepare('DELETE FROM messages WHERE thread_id = ?').run(id);
+        this.db.prepare('DELETE FROM tool_invocations WHERE thread_id = ?').run(id);
         this.db.prepare('DELETE FROM executed_side_effects WHERE thread_id = ?').run(id);
         this.db
           .prepare('DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE thread_id = ?)')
@@ -2368,6 +2524,247 @@ export class StorageRepositories {
         .prepare('DELETE FROM bot_skills WHERE bot_id = ? AND skill_id = ?')
         .run(botId, skillId);
       return info.changes > 0;
+    },
+  };
+
+  // --- v1.3 Bot Superpowers ---
+  public readonly superpowers = {
+    listByBot: (botId: string): BotSuperpower[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_superpowers WHERE bot_id = ? ORDER BY power_id ASC')
+        .all(botId) as BotSuperpowerRow[];
+      return rows.map(mapBotSuperpower);
+    },
+
+    get: (botId: string, powerId: SuperpowerId): BotSuperpower | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_superpowers WHERE bot_id = ? AND power_id = ?')
+        .get(botId, powerId) as BotSuperpowerRow | undefined;
+      return row ? mapBotSuperpower(row) : null;
+    },
+
+    getMode: (botId: string, powerId: SuperpowerId): SuperpowerMode => {
+      const row = this.db
+        .prepare('SELECT mode FROM bot_superpowers WHERE bot_id = ? AND power_id = ?')
+        .get(botId, powerId) as { mode: SuperpowerMode } | undefined;
+      return row?.mode ?? 'off';
+    },
+
+    setMode: (
+      botId: string,
+      powerId: SuperpowerId,
+      mode: SuperpowerMode,
+      configJson?: string | null,
+    ): BotSuperpower => {
+      const parsedPower = SuperpowerIdSchema.safeParse(powerId);
+      if (!parsedPower.success) {
+        throw new StorageError('validation_error', `Unknown superpower "${String(powerId)}".`);
+      }
+      const parsedMode = SuperpowerModeSchema.safeParse(mode);
+      if (!parsedMode.success) {
+        throw new StorageError('validation_error', `Invalid superpower mode "${String(mode)}".`);
+      }
+      if (parsedPower.data === 'delete_files' && parsedMode.data === 'allow') {
+        throw new StorageError('validation_error', 'Delete files cannot exceed Ask first.');
+      }
+      const bot = this.bots.getById(botId);
+      if (!bot) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+
+      const existing = this.superpowers.get(botId, parsedPower.data);
+      const nextConfig =
+        configJson !== undefined ? configJson : (existing?.configJson ?? null);
+      const now = new Date().toISOString();
+
+      this.db
+        .prepare(
+          `INSERT INTO bot_superpowers (bot_id, power_id, mode, config_json, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(bot_id, power_id) DO UPDATE SET
+             mode = excluded.mode,
+             config_json = excluded.config_json,
+             updated_at = excluded.updated_at`,
+        )
+        .run(botId, parsedPower.data, parsedMode.data, nextConfig, now);
+
+      return this.superpowers.get(botId, parsedPower.data)!;
+    },
+  };
+
+  // --- v1.3 Host Folder Grants ---
+  public readonly folders = {
+    listByBot: (botId: string): BotFolderGrant[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_folder_grants WHERE bot_id = ? ORDER BY created_at ASC, id ASC')
+        .all(botId) as BotFolderGrantRow[];
+      return rows.map(mapBotFolderGrant);
+    },
+
+    getById: (folderId: string): BotFolderGrant | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_folder_grants WHERE id = ?')
+        .get(folderId) as BotFolderGrantRow | undefined;
+      return row ? mapBotFolderGrant(row) : null;
+    },
+
+    add: (botId: string, rawPath: string): BotFolderGrant => {
+      const bot = this.bots.getById(botId);
+      if (!bot) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+      const trimmed = typeof rawPath === 'string' ? rawPath.trim() : '';
+      if (!trimmed || trimmed.includes('\0')) {
+        throw new StorageError('validation_error', 'Folder path must be a non-empty string.');
+      }
+      if (
+        trimmed.startsWith('\\\\') ||
+        trimmed.startsWith('//') ||
+        /^[a-zA-Z]:(?![\\/])/.test(trimmed) ||
+        !path.isAbsolute(trimmed)
+      ) {
+        throw new StorageError(
+          'validation_error',
+          'Folder path must be an absolute local directory (UNC, device, and drive-relative paths are rejected).',
+        );
+      }
+
+      let canonicalPath: string;
+      try {
+        const stat = fs.statSync(trimmed);
+        if (!stat.isDirectory()) {
+          throw new StorageError('validation_error', `Path "${trimmed}" is not a directory.`);
+        }
+        canonicalPath = fs.realpathSync(trimmed);
+        const realStat = fs.statSync(canonicalPath);
+        if (!realStat.isDirectory()) {
+          throw new StorageError('validation_error', `Path "${trimmed}" is not a directory.`);
+        }
+      } catch (err) {
+        if (err instanceof StorageError) throw err;
+        throw new StorageError(
+          'validation_error',
+          `Folder "${trimmed}" does not exist or cannot be accessed.`,
+        );
+      }
+
+      if (isForbiddenSystemFolder(canonicalPath)) {
+        throw new StorageError(
+          'validation_error',
+          `OS system or drive root "${canonicalPath}" cannot be granted to a bot.`,
+        );
+      }
+
+      const existing = this.db
+        .prepare('SELECT * FROM bot_folder_grants WHERE bot_id = ? AND folder_path = ?')
+        .get(botId, canonicalPath) as BotFolderGrantRow | undefined;
+      if (existing) {
+        return mapBotFolderGrant(existing);
+      }
+
+      const id = generateId('fld');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO bot_folder_grants (id, bot_id, folder_path, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(id, botId, canonicalPath, now);
+      return this.folders.getById(id)!;
+    },
+
+    remove: (botId: string, folderId: string): boolean => {
+      const info = this.db
+        .prepare('DELETE FROM bot_folder_grants WHERE id = ? AND bot_id = ?')
+        .run(folderId, botId);
+      return info.changes > 0;
+    },
+  };
+
+  // --- v1.3 Persistent Tool Invocations ---
+  public readonly toolInvocations = {
+    create: (input: CreateToolInvocationInput): ToolInvocation => {
+      const id = input.id ?? generateId('tinv');
+      const createdAt = input.createdAt ?? new Date().toISOString();
+      const status = input.status ?? 'running';
+      this.db
+        .prepare(
+          `INSERT INTO tool_invocations (
+            id, call_id, run_id, thread_id, bot_id, tool_name, power_id, summary,
+            status, detail_json, diff_text, checkpoint_id, citations_json, created_at, finished_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.callId,
+          input.runId,
+          input.threadId,
+          input.botId,
+          input.toolName,
+          input.powerId,
+          input.summary,
+          status,
+          input.detailJson ?? null,
+          input.diffText ?? null,
+          input.checkpointId ?? null,
+          input.citationsJson ?? null,
+          createdAt,
+          input.finishedAt ?? null,
+        );
+      return this.toolInvocations.getById(id)!;
+    },
+
+    getById: (id: string): ToolInvocation | null => {
+      const row = this.db
+        .prepare('SELECT * FROM tool_invocations WHERE id = ?')
+        .get(id) as ToolInvocationRow | undefined;
+      return row ? mapToolInvocation(row) : null;
+    },
+
+    complete: (
+      id: string,
+      patch: CompleteToolInvocationInput,
+    ): ToolInvocation | null => {
+      const existing = this.toolInvocations.getById(id);
+      if (!existing) return null;
+      const finishedAt = patch.finishedAt ?? new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE tool_invocations
+           SET status = ?,
+               summary = ?,
+               detail_json = ?,
+               diff_text = ?,
+               checkpoint_id = ?,
+               citations_json = ?,
+               finished_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          patch.status,
+          patch.summary !== undefined ? patch.summary : existing.summary,
+          patch.detailJson !== undefined ? patch.detailJson : existing.detailJson,
+          patch.diffText !== undefined ? patch.diffText : existing.diffText,
+          patch.checkpointId !== undefined ? patch.checkpointId : existing.checkpointId,
+          patch.citationsJson !== undefined ? patch.citationsJson : existing.citationsJson,
+          finishedAt,
+          id,
+        );
+      return this.toolInvocations.getById(id);
+    },
+
+    listByThread: (threadId: string): ToolInvocation[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM tool_invocations WHERE thread_id = ? ORDER BY created_at ASC, rowid ASC')
+        .all(threadId) as ToolInvocationRow[];
+      return rows.map(mapToolInvocation);
+    },
+
+    listByRun: (runId: string): ToolInvocation[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM tool_invocations WHERE run_id = ? ORDER BY created_at ASC, rowid ASC')
+        .all(runId) as ToolInvocationRow[];
+      return rows.map(mapToolInvocation);
     },
   };
 }

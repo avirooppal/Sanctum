@@ -34,3 +34,21 @@ export {
   type FileCheckpointMetadata,
   type RewindResult,
 } from './checkpoints.js';
+
+export {
+  HostFolderSandbox,
+  isCanonicalPathInside,
+  type FolderGrantsReader,
+} from './folder-sandbox.js';
+
+export {
+  WindowsRecycleBinAdapter,
+  type RecycleBinAdapter,
+} from './recycle-bin.js';
+
+export { extractPdfText } from './pdf-extract.js';
+
+export {
+  createLocalSuperpowerTools,
+  type LocalSuperpowerToolsOptions,
+} from './local-tools.js';

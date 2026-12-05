@@ -15,6 +15,8 @@ import {
   ProviderIdSchema,
   RoutineTriggerTypeSchema,
   SecretKindSchema,
+  SuperpowerIdSchema,
+  SuperpowerModeSchema,
   type ChatBackground,
   type ComputerSession,
   type ErrorCode,
@@ -943,8 +945,117 @@ export class DaemonServer {
             name: t.name,
             description: t.description,
             riskClass: t.riskClass,
+            ...(t.powerId ? { powerId: t.powerId } : {}),
           })),
         });
+        return;
+      }
+
+      // --- Bot Superpowers, Host Folder Grants & Checkpoint Rewind ---
+      const botSuperpowersMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/superpowers$/);
+      if (method === 'GET' && botSuperpowersMatch?.[1]) {
+        const botId = decodeURIComponent(botSuperpowersMatch[1]);
+        const superpowers = this.harness.listSuperpowers(botId);
+        const folders = this.harness.listBotFolders(botId);
+        sendJson(res, 200, { superpowers, folders });
+        return;
+      }
+
+      const botSuperpowerItemMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/superpowers\/([^/]+)$/,
+      );
+      if (method === 'PUT' && botSuperpowerItemMatch?.[1] && botSuperpowerItemMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'bots.superpowers.update')) return;
+        const botId = decodeURIComponent(botSuperpowerItemMatch[1]);
+        const rawPowerId = decodeURIComponent(botSuperpowerItemMatch[2]);
+        const powerParsed = SuperpowerIdSchema.safeParse(rawPowerId);
+        if (!powerParsed.success) {
+          sendError(res, 400, 'validation_error', `Unknown superpower "${rawPowerId}".`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const modeParsed = SuperpowerModeSchema.safeParse(body.mode);
+        if (!modeParsed.success) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "mode" must be off | ask | allow.',
+          );
+          return;
+        }
+        const configJson =
+          body.configJson !== undefined
+            ? typeof body.configJson === 'string'
+              ? body.configJson
+              : body.configJson === null
+                ? null
+                : JSON.stringify(body.configJson)
+            : undefined;
+        const superpower = this.harness.setBotSuperpower(
+          botId,
+          powerParsed.data,
+          modeParsed.data,
+          configJson,
+        );
+        const superpowers = this.harness.listSuperpowers(botId);
+        sendJson(res, 200, { superpower, superpowers });
+        return;
+      }
+
+      const botFoldersMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/folders$/);
+      if (botFoldersMatch?.[1]) {
+        const botId = decodeURIComponent(botFoldersMatch[1]);
+        if (method === 'GET') {
+          sendJson(res, 200, { folders: this.harness.listBotFolders(botId) });
+          return;
+        }
+        if (method === 'POST') {
+          if (!requireTrustedChannel(channel, res, 'bots.folders.add')) return;
+          const body = await readJsonBody(req);
+          const folderPath = typeof body.folderPath === 'string' ? body.folderPath : '';
+          if (!folderPath.trim()) {
+            sendError(res, 400, 'validation_error', 'Field "folderPath" is required.');
+            return;
+          }
+          const folder = this.harness.addBotFolder(botId, folderPath);
+          const folders = this.harness.listBotFolders(botId);
+          sendJson(res, 201, { folder, folders });
+          return;
+        }
+      }
+
+      const botFolderItemMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/folders\/([^/]+)$/);
+      if (method === 'DELETE' && botFolderItemMatch?.[1] && botFolderItemMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'bots.folders.remove')) return;
+        const botId = decodeURIComponent(botFolderItemMatch[1]);
+        const folderId = decodeURIComponent(botFolderItemMatch[2]);
+        if (!this.harness.getBot(botId)) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const removed = this.harness.removeBotFolder(botId, folderId);
+        if (!removed) {
+          sendError(res, 404, 'not_found', `Folder grant ${folderId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { ok: true, folders: this.harness.listBotFolders(botId) });
+        return;
+      }
+
+      const botCheckpointRewindMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/checkpoints\/([^/]+)\/rewind$/,
+      );
+      if (
+        method === 'POST' &&
+        botCheckpointRewindMatch?.[1] &&
+        botCheckpointRewindMatch?.[2]
+      ) {
+        if (!requireTrustedChannel(channel, res, 'bots.checkpoints.rewind')) return;
+        const botId = decodeURIComponent(botCheckpointRewindMatch[1]);
+        const checkpointId = decodeURIComponent(botCheckpointRewindMatch[2]);
+        const result = this.harness.rewindCheckpoint(botId, checkpointId);
+        sendJson(res, 200, { result });
         return;
       }
 
@@ -1713,6 +1824,20 @@ export class DaemonServer {
           });
           return;
         }
+      }
+
+      const threadToolInvocationsMatch = pathname.match(
+        /^\/v1\/threads\/([^/]+)\/tool-invocations$/,
+      );
+      if (method === 'GET' && threadToolInvocationsMatch?.[1]) {
+        const threadId = decodeURIComponent(threadToolInvocationsMatch[1]);
+        const thread = this.harness.getThread(threadId);
+        if (!thread) {
+          sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { invocations: this.harness.listToolInvocations(threadId) });
+        return;
       }
 
       // --- Thread SSE Stream (?after=<seq>) ---

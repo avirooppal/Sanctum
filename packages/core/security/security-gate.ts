@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
-import type { Approval, AutonomyLevel, RiskCategory } from '@sanctum/contracts';
+import type {
+  Approval,
+  AutonomyLevel,
+  RiskCategory,
+  SuperpowerId,
+  SuperpowerMode,
+} from '@sanctum/contracts';
 
 export type ToolRiskClass =
   | 'read'
@@ -24,6 +30,8 @@ export interface SecurityEvaluationContext {
   readonly toolName: string;
   readonly args: Record<string, unknown>;
   readonly priorSideEffectExecuted?: boolean;
+  readonly powerId?: SuperpowerId;
+  readonly superpowerMode?: SuperpowerMode;
 }
 
 export type PermissionDecision =
@@ -34,6 +42,11 @@ export type PermissionDecision =
   | {
       readonly decision: 'ask';
       readonly riskCategory: RiskCategory;
+      readonly reason: string;
+      readonly argsSha256: string;
+    }
+  | {
+      readonly decision: 'deny';
       readonly reason: string;
       readonly argsSha256: string;
     };
@@ -153,6 +166,17 @@ export class SecurityGate {
     const argsSha256 = canonicalArgsSha256(ctx.args);
     const riskCategory = toRiskCategory(ctx.riskClass);
 
+    // -1. Superpowers gate (when tool is governed by a Superpower)
+    if (ctx.powerId !== undefined) {
+      if (!ctx.superpowerMode || ctx.superpowerMode === 'off') {
+        return {
+          decision: 'deny',
+          reason: `Superpower "${ctx.powerId}" is Off for this bot; "${ctx.toolName}" is blocked.`,
+          argsSha256,
+        };
+      }
+    }
+
     // 0. Safe Rerun Guard: never auto-repeat an already-executed external side-effect action
     if (ctx.priorSideEffectExecuted && EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(ctx.riskClass)) {
       return {
@@ -163,18 +187,22 @@ export class SecurityGate {
       };
     }
 
-    // 1. Hard Always-Ask Floor (cannot be bypassed by any autonomy level)
-    if (ALWAYS_ASK_CLASSES.has(ctx.riskClass)) {
+    // 1. Hard Always-Ask Floor (cannot be bypassed by any autonomy level or superpower Allow)
+    if (ALWAYS_ASK_CLASSES.has(ctx.riskClass) || ctx.powerId === 'delete_files') {
       return {
         decision: 'ask',
-        riskCategory,
+        riskCategory: ctx.powerId === 'delete_files' ? 'delete' : riskCategory,
         reason: `Action "${ctx.toolName}" (${ctx.riskClass}) is in the Always-Ask floor.`,
         argsSha256,
       };
     }
 
     // 2. Persistent Run Taint Override (05-security-privacy.md §4)
-    if (ctx.runTainted && TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass)) {
+    if (
+      ctx.runTainted &&
+      (TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass) ||
+        (ctx.powerId !== undefined && ctx.riskClass === 'bot_local_write'))
+    ) {
       return {
         decision: 'ask',
         riskCategory,
@@ -183,7 +211,29 @@ export class SecurityGate {
       };
     }
 
-    // 3. Separate "Send in my name" toggle
+    // 3. Superpower 'send' ceiling & 'ask' mode
+    if (ctx.powerId !== undefined) {
+      if (ctx.riskClass === 'send') {
+        return {
+          decision: 'ask',
+          riskCategory: 'send',
+          reason: `External send action "${ctx.toolName}" always requires approval.`,
+          argsSha256,
+        };
+      }
+      if (ctx.superpowerMode === 'ask') {
+        return {
+          decision: 'ask',
+          riskCategory,
+          reason: `Superpower "${ctx.powerId}" is set to Ask first for "${ctx.toolName}".`,
+          argsSha256,
+        };
+      }
+      // superpowerMode === 'allow' and all hard floors / taint checks passed
+      return { decision: 'allow', argsSha256 };
+    }
+
+    // 4. Separate "Send in my name" toggle (legacy tools without powerId)
     if (ctx.riskClass === 'send') {
       if (ctx.autonomyLevel === 'full_access' && ctx.allowSendAsUser) {
         return { decision: 'allow', argsSha256 };

@@ -3,16 +3,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DaemonServer } from './server.js';
-import { openDatabase } from '@sanctum/core/storage';
+import { openDatabase, StorageRepositories } from '@sanctum/core/storage';
 import { LmStudioProvider, OllamaProvider } from '@sanctum/core/providers';
 import { AgentHarness } from '@sanctum/core/harness';
+import {
+  CheckpointStore,
+  createLocalSuperpowerTools,
+  HostFolderSandbox,
+  PlanModeManager,
+  RagVault,
+  WindowsRecycleBinAdapter,
+} from '@sanctum/core/capabilities';
 import {
   AuditLog,
   SecretScrubber,
   SecretsVault,
   WindowsDpapiCipher,
 } from '@sanctum/core/security';
-import { RoutineEngine } from '@sanctum/core/routines';
+import {
+  createListRoutinesTool,
+  createRoutineTool,
+  RoutineEngine,
+} from '@sanctum/core/routines';
 import { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import type { IContainerRuntime, IModelProvider, ProviderId } from '@sanctum/contracts';
 
@@ -67,22 +79,27 @@ async function main(): Promise<void> {
   // Start daemon immediately without blocking on cold WSL2 startup
   const containerRuntime: IContainerRuntime | undefined = undefined;
 
-  const harness = new AgentHarness({
-    db,
-    providers,
-    auditLog,
-    containerRuntime,
-    secretScrubber,
+  const repos = new StorageRepositories(db);
+  const folderSandbox = new HostFolderSandbox(repos);
+  const checkpointStore = new CheckpointStore(dataDir);
+  const planModeManager = new PlanModeManager(dataDir);
+  const ragVault = new RagVault({ dataDir });
+  const recycleBin = new WindowsRecycleBinAdapter();
+
+  const localTools = createLocalSuperpowerTools({
+    repos,
+    folderSandbox,
+    checkpointStore,
+    planModeManager,
+    ragVault,
+    recycleBin,
   });
 
-  const routineEngine = new RoutineEngine({
-    db,
-    harness,
-  });
+  let harnessRef: AgentHarness | null = null;
 
   const mcpManager = new McpClientManager({
     db,
-    isOfflineMode: () => harness.isOfflineMode(),
+    isOfflineMode: () => harnessRef?.isOfflineMode() ?? false,
   });
 
   const connectorRegistry = new ConnectorRegistry({
@@ -90,6 +107,27 @@ async function main(): Promise<void> {
     secretsVault,
     mcpManager,
   });
+
+  const harness = new AgentHarness({
+    db,
+    providers,
+    auditLog,
+    containerRuntime,
+    secretScrubber,
+    tools: localTools,
+    connectorRegistry,
+    checkpointStore,
+    folderSandbox,
+  });
+  harnessRef = harness;
+
+  const routineEngine = new RoutineEngine({
+    db,
+    harness,
+  });
+
+  harness.registerTool(createRoutineTool(routineEngine, { powerId: 'routines' }));
+  harness.registerTool(createListRoutinesTool(routineEngine, { powerId: 'routines' }));
 
   const bearerToken = crypto.randomBytes(32).toString('hex');
   const pipePath = `\\\\.\\pipe\\sanctum-desktop-${process.pid}`;

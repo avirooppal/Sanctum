@@ -1,27 +1,41 @@
 import type Database from 'better-sqlite3';
 import type { z } from 'zod';
-import type {
-  ActivityEvent,
-  Approval,
-  AutonomyLevel,
-  Bot,
-  BotDeletePreview,
-  BotMemory,
-  ChatMessage,
-  ExecutedSideEffect,
-  IContainerRuntime,
-  IModelProvider,
-  Message,
-  ModelInfo,
-  ProtocolEvent,
-  ProviderId,
-  Run,
-  SearchResult,
-  Thread,
-  ToolDefinition,
-  TriggerKind,
-  UsageDaily,
+import {
+  SUPERPOWER_IDS,
+  type ActivityEvent,
+  type Approval,
+  type AutonomyLevel,
+  type Bot,
+  type BotDeletePreview,
+  type BotFolderGrant,
+  type BotMemory,
+  type BotSuperpower,
+  type ChatMessage,
+  type ExecutedSideEffect,
+  type IContainerRuntime,
+  type IModelProvider,
+  type Message,
+  type ModelInfo,
+  type ProtocolEvent,
+  type ProviderId,
+  type Run,
+  type SearchResult,
+  type SourceCitation,
+  type SuperpowerId,
+  type SuperpowerMode,
+  type SuperpowerStatus,
+  type Thread,
+  type ToolDefinition,
+  type ToolInvocation,
+  type ToolInvocationStatus,
+  type TriggerKind,
+  type UsageDaily,
 } from '@sanctum/contracts';
+import type {
+  CheckpointStore,
+  HostFolderSandbox,
+  RewindResult,
+} from '../capabilities/index.js';
 import {
   StorageError,
   StorageRepositories,
@@ -48,16 +62,25 @@ import {
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
 
+export interface ToolInvocationMeta {
+  readonly diffText?: string;
+  readonly checkpointId?: string;
+  readonly citations?: SourceCitation[];
+  readonly detail?: Record<string, unknown>;
+}
+
 export interface ToolExecutionContext {
   readonly bot: Bot;
   readonly threadId: string;
   readonly runId: string;
   readonly callId: string;
   readonly signal: AbortSignal;
+  readonly setInvocationMeta?: (meta: ToolInvocationMeta) => void;
 }
 
 export interface HarnessTool {
   readonly name: string;
+  readonly powerId?: SuperpowerId;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly zodSchema?: z.ZodType<Record<string, unknown>>;
@@ -69,6 +92,18 @@ export interface HarnessTool {
     ctx: ToolExecutionContext,
   ) => Promise<string>;
 }
+
+export interface BotToolResolver {
+  resolveToolsForBot(
+    botId: string,
+    maxTools?: number,
+    signal?: AbortSignal,
+  ): Promise<HarnessTool[]>;
+}
+
+export type SuperpowerAvailabilityProvider = () => Partial<
+  Record<SuperpowerId, { available: boolean; unavailableReason?: string }>
+>;
 
 export interface RunHandle {
   readonly run: Run;
@@ -88,11 +123,18 @@ export interface AgentHarnessOptions {
   readonly auditLog: AuditLog;
   readonly containerRuntime?: IContainerRuntime;
   readonly tools?: HarnessTool[];
+  readonly connectorRegistry?: BotToolResolver;
+  readonly dynamicToolProviders?: readonly BotToolResolver[];
+  readonly checkpointStore?: CheckpointStore;
+  readonly folderSandbox?: HostFolderSandbox;
+  readonly superpowerAvailabilityProvider?: SuperpowerAvailabilityProvider;
   readonly securityGate?: SecurityGate;
   readonly secretScrubber?: SecretScrubber;
   readonly maxToolRepairRetries?: number;
   readonly memoryPromptBudgetTokens?: number;
   readonly maxConcurrentInferences?: number;
+  readonly runTimeoutMs?: number;
+  readonly toolTimeoutMs?: number;
 }
 
 interface PendingApprovalWaiter {
@@ -123,9 +165,16 @@ export class AgentHarness {
   private readonly containerRuntime?: IContainerRuntime;
   private readonly secretScrubber?: SecretScrubber;
   private readonly tools = new Map<string, HarnessTool>();
+  private connectorRegistry?: BotToolResolver;
+  private readonly dynamicToolProviders: BotToolResolver[] = [];
+  private checkpointStore?: CheckpointStore;
+  private folderSandbox?: HostFolderSandbox;
+  private superpowerAvailabilityProvider?: SuperpowerAvailabilityProvider;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
+  private readonly runTimeoutMs: number;
+  private readonly toolTimeoutMs: number;
 
   // Serialized inference queue (1 active on Min tier)
   private activeInferences = 0;
@@ -160,10 +209,31 @@ export class AgentHarness {
     this.maxToolRepairRetries = options.maxToolRepairRetries ?? 2;
     this.memoryPromptBudgetTokens = options.memoryPromptBudgetTokens ?? 1500;
     this.maxConcurrentInferences = options.maxConcurrentInferences ?? 1;
+    this.runTimeoutMs = options.runTimeoutMs ?? 120_000;
+    this.toolTimeoutMs = options.toolTimeoutMs ?? 30_000;
+    this.connectorRegistry = options.connectorRegistry;
+    if (options.dynamicToolProviders) {
+      this.dynamicToolProviders.push(...options.dynamicToolProviders);
+    }
+    this.checkpointStore = options.checkpointStore;
+    this.folderSandbox = options.folderSandbox;
+    this.superpowerAvailabilityProvider = options.superpowerAvailabilityProvider;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
     }
+  }
+
+  public setConnectorRegistry(registry: BotToolResolver): void {
+    this.connectorRegistry = registry;
+  }
+
+  public addDynamicToolProvider(provider: BotToolResolver): void {
+    this.dynamicToolProviders.push(provider);
+  }
+
+  public setSuperpowerAvailabilityProvider(provider: SuperpowerAvailabilityProvider): void {
+    this.superpowerAvailabilityProvider = provider;
   }
 
   public registerTool(tool: HarnessTool): void {
@@ -172,6 +242,116 @@ export class AgentHarness {
 
   public listTools(): HarnessTool[] {
     return [...this.tools.values()];
+  }
+
+  // --- v1.3 Superpowers, Folders, Tool Invocations & Checkpoints ---
+
+  public listSuperpowers(botId: string): SuperpowerStatus[] {
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) {
+      throw new StorageError('not_found', `Bot ${botId} not found.`);
+    }
+    const stored = new Map(
+      this.repos.superpowers.listByBot(botId).map((row) => [row.powerId, row]),
+    );
+    const overrides = this.superpowerAvailabilityProvider?.() ?? {};
+
+    return SUPERPOWER_IDS.map((powerId) => {
+      const saved = stored.get(powerId);
+      const maxMode: 'ask' | 'allow' = powerId === 'delete_files' ? 'ask' : 'allow';
+      let available = true;
+      let unavailableReason: string | undefined;
+
+      if (overrides[powerId]) {
+        available = overrides[powerId]!.available;
+        unavailableReason = overrides[powerId]!.unavailableReason;
+      } else if (powerId === 'run_commands') {
+        available = false;
+        unavailableReason = 'Container command execution runtime is not configured.';
+      } else if (powerId === 'web_search') {
+        available = false;
+        unavailableReason = 'Local SearXNG search adapter is not configured.';
+      } else if (powerId === 'web_read') {
+        available = false;
+        unavailableReason = 'Local Firecrawl reader is not configured.';
+      } else if (powerId === 'browser_control') {
+        available = Boolean(this.containerRuntime);
+        if (!available) {
+          unavailableReason = 'Bot computer container runtime is not configured.';
+        }
+      }
+
+      return {
+        powerId,
+        mode: saved?.mode ?? 'off',
+        maxMode,
+        available,
+        ...(unavailableReason ? { unavailableReason } : {}),
+        configJson: saved?.configJson ?? null,
+      };
+    });
+  }
+
+  public setBotSuperpower(
+    botId: string,
+    powerId: SuperpowerId,
+    mode: SuperpowerMode,
+    configJson?: string | null,
+  ): BotSuperpower {
+    const updated = this.repos.superpowers.setMode(botId, powerId, mode, configJson);
+    this.auditLog.append(
+      'bot_superpower_updated',
+      { powerId, mode },
+      { botId },
+    );
+    return updated;
+  }
+
+  public listBotFolders(botId: string): BotFolderGrant[] {
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) {
+      throw new StorageError('not_found', `Bot ${botId} not found.`);
+    }
+    return this.repos.folders.listByBot(botId);
+  }
+
+  public addBotFolder(botId: string, folderPath: string): BotFolderGrant {
+    const grant = this.repos.folders.add(botId, folderPath);
+    this.auditLog.append(
+      'bot_folder_granted',
+      { folderId: grant.id, folderPath: grant.folderPath },
+      { botId },
+    );
+    return grant;
+  }
+
+  public removeBotFolder(botId: string, folderId: string): boolean {
+    const removed = this.repos.folders.remove(botId, folderId);
+    if (removed) {
+      this.auditLog.append('bot_folder_revoked', { folderId }, { botId });
+    }
+    return removed;
+  }
+
+  public listToolInvocations(threadId: string): ToolInvocation[] {
+    return this.repos.toolInvocations.listByThread(threadId);
+  }
+
+  public rewindCheckpoint(botId: string, checkpointId: string): RewindResult {
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) {
+      throw new StorageError('not_found', `Bot ${botId} not found.`);
+    }
+    if (!this.checkpointStore) {
+      throw new StorageError('validation_error', 'CheckpointStore is not configured.');
+    }
+    const result = this.checkpointStore.rewind(botId, checkpointId, this.folderSandbox);
+    this.auditLog.append(
+      'checkpoint_rewound',
+      { checkpointId, restoredPath: result.restoredPath, deletedNewFile: result.deletedNewFile },
+      { botId },
+    );
+    return result;
   }
 
   public setProvider(provider: IModelProvider): void {
@@ -649,6 +829,8 @@ export class AgentHarness {
       initialTainted?: boolean;
       triggerMessageSeq?: number;
       priorSideEffects?: readonly ExecutedSideEffect[];
+      runTimeoutMs?: number;
+      toolTimeoutMs?: number;
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -693,6 +875,10 @@ export class AgentHarness {
       controller.signal,
       triggerMessageSeq,
       options?.priorSideEffects ?? [],
+      {
+        runTimeoutMs: options?.runTimeoutMs ?? this.runTimeoutMs,
+        toolTimeoutMs: options?.toolTimeoutMs ?? this.toolTimeoutMs,
+      },
     );
 
     this.activeRuns.set(run.id, {
@@ -1068,21 +1254,119 @@ export class AgentHarness {
     }
   }
 
+  private async resolveToolsForBotRun(
+    botId: string,
+    maxTools: number,
+    signal: AbortSignal,
+  ): Promise<{
+    activeTools: HarnessTool[];
+    allKnownTools: Map<string, HarnessTool>;
+  }> {
+    const allKnownTools = new Map<string, HarnessTool>();
+    for (const tool of this.tools.values()) {
+      allKnownTools.set(tool.name, tool);
+    }
+
+    const appsMcpMode = this.repos.superpowers.getMode(botId, 'apps_mcp');
+    if (this.connectorRegistry && appsMcpMode !== 'off') {
+      const connectorTools = await this.connectorRegistry.resolveToolsForBot(
+        botId,
+        maxTools,
+        signal,
+      );
+      for (const tool of connectorTools) {
+        if (!allKnownTools.has(tool.name)) {
+          allKnownTools.set(tool.name, tool);
+        }
+      }
+    }
+
+    for (const provider of this.dynamicToolProviders) {
+      const dynTools = await provider.resolveToolsForBot(botId, maxTools, signal);
+      for (const tool of dynTools) {
+        if (!allKnownTools.has(tool.name)) {
+          allKnownTools.set(tool.name, tool);
+        }
+      }
+    }
+
+    const enabledTools: HarnessTool[] = [];
+    for (const tool of allKnownTools.values()) {
+      if (tool.powerId !== undefined) {
+        const mode = this.repos.superpowers.getMode(botId, tool.powerId);
+        if (mode === 'off') continue;
+      }
+      enabledTools.push(tool);
+    }
+
+    return {
+      activeTools: enabledTools.slice(0, maxTools),
+      allKnownTools,
+    };
+  }
+
   private async executeRunLifecycle(
     runId: string,
     botId: string,
     threadId: string,
     queryText: string,
-    signal: AbortSignal,
+    externalSignal: AbortSignal,
     triggerMessageSeq: number,
     priorSideEffects: readonly ExecutedSideEffect[],
+    timeouts: { runTimeoutMs: number; toolTimeoutMs: number } = {
+      runTimeoutMs: this.runTimeoutMs,
+      toolTimeoutMs: this.toolTimeoutMs,
+    },
   ): Promise<Run> {
-    const acquired = await this.acquireInferenceSlot(runId, signal);
-    if (!acquired || signal.aborted) {
+    const acquired = await this.acquireInferenceSlot(runId, externalSignal);
+    if (!acquired || externalSignal.aborted) {
       const stopped = this.repos.runs.updateStatus(runId, 'stopped')!;
       this.repos.bots.update(botId, { status: 'idle' });
       return stopped;
     }
+
+    const runAbortController = new AbortController();
+    const runSignal = runAbortController.signal;
+    let timedOut = false;
+    let remainingMs = timeouts.runTimeoutMs;
+    let timerStartedAt = 0;
+    let runTimer: NodeJS.Timeout | undefined;
+
+    const onExternalAbort = () => {
+      runAbortController.abort();
+    };
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+
+    const startRunTimer = () => {
+      if (timeouts.runTimeoutMs <= 0 || !Number.isFinite(timeouts.runTimeoutMs)) return;
+      if (remainingMs <= 0) {
+        timedOut = true;
+        runAbortController.abort();
+        return;
+      }
+      timerStartedAt = Date.now();
+      runTimer = setTimeout(() => {
+        timedOut = true;
+        runAbortController.abort();
+      }, remainingMs);
+    };
+
+    const pauseRunTimer = () => {
+      if (runTimer) {
+        clearTimeout(runTimer);
+        runTimer = undefined;
+        remainingMs = Math.max(0, remainingMs - (Date.now() - timerStartedAt));
+      }
+    };
+
+    const clearRunTimer = () => {
+      if (runTimer) {
+        clearTimeout(runTimer);
+        runTimer = undefined;
+      }
+    };
+
+    startRunTimer();
 
     try {
       const bot = this.repos.bots.getById(botId);
@@ -1125,7 +1409,11 @@ export class AgentHarness {
       const caps = await provider.getCapabilities(bot.modelId);
       const tier = selectModelTier(caps);
       const maxTools = Math.min(tier.maxTools, MAX_ACTIVE_TOOLS_PER_TURN);
-      const activeTools = [...this.tools.values()].slice(0, maxTools);
+      const { activeTools, allKnownTools } = await this.resolveToolsForBotRun(
+        botId,
+        maxTools,
+        runSignal,
+      );
       const toolDefs: ToolDefinition[] = caps.tools
         ? activeTools.map((t) => ({
             name: t.name,
@@ -1146,7 +1434,9 @@ export class AgentHarness {
               .map((m) => `- [${m.category}] ${m.content}`)
               .join('\n')}`
           : '';
-      const systemPrompt = `${bot.instructions}${memorySection}`;
+      const verificationRule =
+        '\n\nTool Verification Rule: Never claim you read, created, edited, or deleted a file, searched or read the web, saved a memory, created a routine, or used an app unless a tool call in this run actually executed and returned a valid result.';
+      const systemPrompt = `${bot.instructions}${memorySection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -1164,8 +1454,10 @@ export class AgentHarness {
       let repairRetriesUsed = 0;
 
       for (let step = 0; step < tier.maxSteps; step++) {
-        if (signal.aborted) {
-          return this.finishStopped(runId, botId, threadId);
+        if (runSignal.aborted) {
+          return timedOut
+            ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+            : this.finishStopped(runId, botId, threadId);
         }
 
         const scrubbedPromptMessages = this.scrubChatMessages(messages);
@@ -1186,7 +1478,7 @@ export class AgentHarness {
               });
             }
           },
-          signal,
+          runSignal,
         );
 
         this.repos.runs.incrementStep(
@@ -1201,8 +1493,10 @@ export class AgentHarness {
           completionTokens: turn.usage.completionTokens,
         });
 
-        if (signal.aborted || turn.finishReason === 'aborted') {
-          return this.finishStopped(runId, botId, threadId);
+        if (runSignal.aborted || turn.finishReason === 'aborted') {
+          return timedOut
+            ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+            : this.finishStopped(runId, botId, threadId);
         }
 
         // No tool calls -> final assistant reply
@@ -1250,11 +1544,13 @@ export class AgentHarness {
 
         // Process tool calls sequentially
         for (const tc of turn.toolCalls) {
-          if (signal.aborted) {
-            return this.finishStopped(runId, botId, threadId);
+          if (runSignal.aborted) {
+            return timedOut
+              ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+              : this.finishStopped(runId, botId, threadId);
           }
 
-          const tool = this.tools.get(tc.name);
+          const tool = allKnownTools.get(tc.name);
           if (!tool) {
             messages.push({
               role: 'tool',
@@ -1262,6 +1558,49 @@ export class AgentHarness {
               content: `Error: Unknown tool "${tc.name}". Available tools: ${activeTools
                 .map((t) => t.name)
                 .join(', ')}`,
+            });
+            continue;
+          }
+
+          // 0. Superpower mode check BEFORE argument execution
+          const superpowerMode =
+            tool.powerId !== undefined
+              ? this.repos.superpowers.getMode(botId, tool.powerId)
+              : undefined;
+          if (tool.powerId !== undefined && superpowerMode === 'off') {
+            const deniedSummary = `Blocked: superpower "${tool.powerId}" is Off for "${tool.name}"`;
+            const inv = this.repos.toolInvocations.create({
+              callId: tc.id,
+              runId,
+              threadId,
+              botId,
+              toolName: tool.name,
+              powerId: tool.powerId,
+              summary: deniedSummary,
+              status: 'denied',
+              finishedAt: new Date().toISOString(),
+            });
+            this.auditLog.append(
+              'tool_denied_power_off',
+              { callId: tc.id, toolName: tool.name, powerId: tool.powerId, invocationId: inv.id },
+              { botId, runId },
+            );
+            this.emitThreadEvent(threadId, {
+              type: 'tool_call_finished',
+              threadId,
+              botId,
+              runId,
+              callId: tc.id,
+              toolName: tool.name,
+              powerId: tool.powerId,
+              ok: false,
+              status: 'denied',
+              summary: deniedSummary,
+            });
+            messages.push({
+              role: 'tool',
+              toolCallId: tc.id,
+              content: `Error: Tool "${tool.name}" cannot run because superpower "${tool.powerId}" is Off.`,
             });
             continue;
           }
@@ -1375,7 +1714,7 @@ export class AgentHarness {
             return completed;
           }
 
-          // 3. SecurityGate evaluation (reads fresh bot autonomy, persistent run taint, & rerun side-effect guard)
+          // 3. SecurityGate evaluation (reads fresh bot autonomy, superpower mode, persistent run taint, & rerun side-effect guard)
           const freshBot = this.repos.bots.getById(botId) ?? bot;
           const freshRun = this.repos.runs.getById(runId);
           const runTainted = freshRun?.tainted ?? false;
@@ -1393,7 +1732,48 @@ export class AgentHarness {
             toolName: tool.name,
             args: parsed.arguments,
             priorSideEffectExecuted: matchingPriorSideEffect,
+            ...(tool.powerId !== undefined
+              ? { powerId: tool.powerId, superpowerMode }
+              : {}),
           });
+
+          if (decision.decision === 'deny') {
+            const deniedSummary = this.scrubText(decision.reason);
+            this.repos.toolInvocations.create({
+              callId: tc.id,
+              runId,
+              threadId,
+              botId,
+              toolName: tool.name,
+              powerId: tool.powerId ?? 'general',
+              summary: deniedSummary,
+              status: 'denied',
+              finishedAt: new Date().toISOString(),
+            });
+            this.auditLog.append(
+              'tool_denied',
+              { callId: tc.id, toolName: tool.name, reason: deniedSummary },
+              { botId, runId },
+            );
+            this.emitThreadEvent(threadId, {
+              type: 'tool_call_finished',
+              threadId,
+              botId,
+              runId,
+              callId: tc.id,
+              toolName: tool.name,
+              ...(tool.powerId ? { powerId: tool.powerId } : {}),
+              ok: false,
+              status: 'denied',
+              summary: deniedSummary,
+            });
+            messages.push({
+              role: 'tool',
+              toolCallId: tc.id,
+              content: `Error: ${deniedSummary}`,
+            });
+            continue;
+          }
 
           let finalArgs = parsed.arguments;
 
@@ -1452,12 +1832,47 @@ export class AgentHarness {
               status: 'needs_you',
             });
 
-            const resolution = await this.waitForApproval(approval.id, runId, signal);
-            if (signal.aborted || resolution.decision === 'aborted') {
-              return this.finishStopped(runId, botId, threadId);
+            pauseRunTimer();
+            const resolution = await this.waitForApproval(approval.id, runId, runSignal);
+            resumeRunTimerAfterApproval: {
+              if (!runSignal.aborted && resolution.decision !== 'aborted') {
+                startRunTimer();
+              }
+              break resumeRunTimerAfterApproval;
+            }
+
+            if (runSignal.aborted || resolution.decision === 'aborted') {
+              return timedOut
+                ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+                : this.finishStopped(runId, botId, threadId);
             }
 
             if (resolution.decision === 'denied' || resolution.decision === 'expired') {
+              const deniedSummary = `${baseSummary} (${resolution.decision})`;
+              this.repos.toolInvocations.create({
+                callId: tc.id,
+                runId,
+                threadId,
+                botId,
+                toolName: tool.name,
+                powerId: tool.powerId ?? 'general',
+                summary: deniedSummary,
+                status: 'denied',
+                detailJson: this.scrubText(JSON.stringify({ args: parsed.arguments })),
+                finishedAt: new Date().toISOString(),
+              });
+              this.emitThreadEvent(threadId, {
+                type: 'tool_call_finished',
+                threadId,
+                botId,
+                runId,
+                callId: tc.id,
+                toolName: tool.name,
+                ...(tool.powerId ? { powerId: tool.powerId } : {}),
+                ok: false,
+                status: 'denied',
+                summary: deniedSummary,
+              });
               this.repos.runs.updateStatus(runId, 'running');
               this.repos.bots.update(botId, { status: 'working' });
               messages.push({
@@ -1508,10 +1923,22 @@ export class AgentHarness {
             });
           }
 
-          // 4. Execute Tool
+          // 4. Execute Tool (with tool_invocations persistence + per-tool timeout)
           const summary = this.scrubText(
             tool.summarize ? tool.summarize(finalArgs) : `Called ${tool.name}`,
           );
+          const invocation = this.repos.toolInvocations.create({
+            callId: tc.id,
+            runId,
+            threadId,
+            botId,
+            toolName: tool.name,
+            powerId: tool.powerId ?? 'general',
+            summary,
+            status: 'running',
+            detailJson: this.scrubText(JSON.stringify({ args: finalArgs })),
+          });
+
           this.emitThreadEvent(threadId, {
             type: 'tool_call_started',
             threadId,
@@ -1519,24 +1946,67 @@ export class AgentHarness {
             runId,
             callId: tc.id,
             toolName: tool.name,
+            ...(tool.powerId ? { powerId: tool.powerId } : {}),
             summary,
           });
 
           let toolOutput = '';
           let toolOk = true;
+          let invocationMeta: ToolInvocationMeta | undefined;
+          const toolController = new AbortController();
+          const onRunAbortForTool = () => toolController.abort();
+          runSignal.addEventListener('abort', onRunAbortForTool, { once: true });
+          let toolTimer: NodeJS.Timeout | undefined;
+          let onRunAbortRace: (() => void) | undefined;
+
           try {
-            toolOutput = await tool.execute(finalArgs, {
+            const execPromise = tool.execute(finalArgs, {
               bot: freshBot,
               threadId,
               runId,
               callId: tc.id,
-              signal,
+              signal: toolController.signal,
+              setInvocationMeta: (meta) => {
+                invocationMeta = meta;
+              },
             });
+            void execPromise.catch(() => undefined);
+
+            const racers: Array<Promise<string>> = [execPromise];
+            racers.push(
+              new Promise<never>((_, reject) => {
+                if (runSignal.aborted) {
+                  reject(new Error(`Tool "${tool.name}" aborted.`));
+                  return;
+                }
+                onRunAbortRace = () => {
+                  reject(new Error(`Tool "${tool.name}" aborted.`));
+                };
+                runSignal.addEventListener('abort', onRunAbortRace, { once: true });
+              }),
+            );
+            if (timeouts.toolTimeoutMs > 0 && Number.isFinite(timeouts.toolTimeoutMs)) {
+              racers.push(
+                new Promise<never>((_, reject) => {
+                  toolTimer = setTimeout(() => {
+                    toolController.abort();
+                    reject(
+                      new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
+                    );
+                  }, timeouts.toolTimeoutMs);
+                }),
+              );
+            }
+            toolOutput = await Promise.race(racers);
           } catch (toolErr) {
             toolOk = false;
             toolOutput = `Tool error: ${
               toolErr instanceof Error ? toolErr.message : String(toolErr)
             }`;
+          } finally {
+            if (toolTimer) clearTimeout(toolTimer);
+            if (onRunAbortRace) runSignal.removeEventListener('abort', onRunAbortRace);
+            runSignal.removeEventListener('abort', onRunAbortForTool);
           }
 
           // 4b. Scrub any active secret leaks (raw, URL-encoded, Base64, JSON-escaped)
@@ -1564,6 +2034,38 @@ export class AgentHarness {
               { botId, runId },
             );
           }
+
+          const finalToolStatus: ToolInvocationStatus = toolOk
+            ? 'completed'
+            : runSignal.aborted
+              ? 'stopped'
+              : 'failed';
+
+          const scrubbedDetailJson = this.scrubText(
+            JSON.stringify({
+              args: finalArgs,
+              ok: toolOk,
+              outputPreview: toolOutput.slice(0, 4000),
+              ...(invocationMeta?.detail ?? {}),
+            }),
+          );
+          const scrubbedDiffText =
+            invocationMeta?.diffText !== undefined
+              ? this.scrubText(invocationMeta.diffText)
+              : null;
+          const checkpointId = invocationMeta?.checkpointId ?? null;
+          const scrubbedCitationsJson =
+            invocationMeta?.citations && invocationMeta.citations.length > 0
+              ? this.scrubText(JSON.stringify(invocationMeta.citations))
+              : null;
+
+          this.repos.toolInvocations.complete(invocation.id, {
+            status: finalToolStatus,
+            detailJson: scrubbedDetailJson,
+            diffText: scrubbedDiffText,
+            checkpointId,
+            citationsJson: scrubbedCitationsJson,
+          });
 
           this.repos.usageDaily.recordDelta({
             botId,
@@ -1602,8 +2104,14 @@ export class AgentHarness {
             runId,
             callId: tc.id,
             toolName: tool.name,
+            ...(tool.powerId ? { powerId: tool.powerId } : {}),
             ok: toolOk,
+            status: finalToolStatus,
             summary,
+            detailJson: scrubbedDetailJson,
+            diffText: scrubbedDiffText,
+            checkpointId,
+            citationsJson: scrubbedCitationsJson,
           });
 
           messages.push({
@@ -1647,8 +2155,10 @@ export class AgentHarness {
       });
       return completed;
     } catch (err) {
-      if (signal.aborted) {
-        return this.finishStopped(runId, botId, threadId);
+      if (runSignal.aborted) {
+        return timedOut
+          ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+          : this.finishStopped(runId, botId, threadId);
       }
       const errMsg = this.scrubText(err instanceof Error ? err.message : String(err));
       this.repos.activityEvents.append({
@@ -1676,11 +2186,70 @@ export class AgentHarness {
       });
       return failed;
     } finally {
+      clearRunTimer();
+      externalSignal.removeEventListener('abort', onExternalAbort);
       this.releaseInferenceSlot();
     }
   }
 
+  private finishTimedOut(
+    runId: string,
+    botId: string,
+    threadId: string,
+    runTimeoutMs: number,
+  ): Run {
+    const errMsg = `Run timed out after ${runTimeoutMs}ms.`;
+    for (const inv of this.repos.toolInvocations.listByRun(runId)) {
+      if (inv.status === 'running') {
+        this.repos.toolInvocations.complete(inv.id, { status: 'stopped' });
+      }
+    }
+    this.repos.activityEvents.append({
+      botId,
+      runId,
+      kind: 'error',
+      summary: errMsg,
+    });
+    this.auditLog.append('run_timed_out', { runTimeoutMs }, { botId, runId });
+    const msg = this.repos.messages.append({
+      threadId,
+      runId,
+      senderType: 'bot',
+      senderBotId: botId,
+      contentMd: `This run exceeded the ${Math.ceil(runTimeoutMs / 1000)}s time limit and was aborted.`,
+    });
+    this.emitThreadEvent(threadId, {
+      type: 'message_created',
+      threadId,
+      botId,
+      runId,
+      message: msg,
+    });
+    const failed = this.repos.runs.updateStatus(runId, 'failed', errMsg)!;
+    this.repos.bots.update(botId, { status: 'failed' });
+    this.emitThreadEvent(threadId, {
+      type: 'run_status_changed',
+      threadId,
+      botId,
+      runId,
+      status: 'failed',
+      errorMessage: errMsg,
+    });
+    this.emitThreadEvent(threadId, {
+      type: 'bot_status_changed',
+      threadId,
+      botId,
+      status: 'failed',
+    });
+    return failed;
+  }
+
   private finishStopped(runId: string, botId: string, threadId: string): Run {
+    for (const inv of this.repos.toolInvocations.listByRun(runId)) {
+      if (inv.status === 'running') {
+        this.repos.toolInvocations.complete(inv.id, { status: 'stopped' });
+      }
+    }
     const stopped = this.repos.runs.updateStatus(runId, 'stopped')!;
     this.repos.bots.update(botId, { status: 'idle' });
     this.emitThreadEvent(threadId, {
