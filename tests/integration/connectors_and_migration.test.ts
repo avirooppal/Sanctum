@@ -468,6 +468,7 @@ describe('T-06: Carried-Over Sanctum Capabilities (RAG, OCR/STT, Plan Mode, Chec
           allowSendAsUser: false,
           status: 'idle',
           computerEnabled: false,
+          activeWorkspaceSlot: 1,
           createdAt: '',
           updatedAt: '',
         },

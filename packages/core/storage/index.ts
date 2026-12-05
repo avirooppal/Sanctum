@@ -8,6 +8,7 @@ export {
 } from './database.js';
 export { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
 export { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
+export { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
 export {
   StorageRepositories,
   StorageError,
@@ -19,6 +20,7 @@ export {
   type TransferBotResult,
   type CreateThreadInput,
   type UpdateThreadInput,
+  type AssignThreadToSlotResult,
   type AppendMessageInput,
   type CreateRunInput,
   type CreateApprovalInput,

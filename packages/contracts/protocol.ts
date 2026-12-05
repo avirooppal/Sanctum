@@ -16,6 +16,7 @@ export const ErrorCodeSchema = z.enum([
   'not_found',
   'validation_error',
   'conflict',
+  'slot_occupied',
   'non_loopback_provider_rejected',
   'provider_unavailable',
   'invalid_approval_binding',
