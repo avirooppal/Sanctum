@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Clock, Pencil, X } from 'lucide-react';
 import type {
   ActivityEvent,
@@ -130,11 +130,15 @@ export function RightPanelShell({
   const [computerError, setComputerError] = useState<string | null>(null);
 
   const botId = bot?.id ?? null;
+  const activeBotIdRef = useRef<string | null>(botId);
+  activeBotIdRef.current = botId;
 
-  // Reset drill-down when switching bots
+  // Reset drill-down and bot-scoped superpower/folder state when switching bots
   useEffect(() => {
     setDrill(null);
     setComputerError(null);
+    setSuperpowers([]);
+    setFolders([]);
   }, [botId]);
 
   const refreshPanelData = useCallback(async (targetBotId: string) => {
@@ -159,6 +163,10 @@ export function RightPanelShell({
         window.sanctum.getComputerStatus(targetBotId),
         window.sanctum.listModels(),
       ]);
+
+      if (activeBotIdRef.current !== targetBotId) {
+        return;
+      }
 
       if (routinesRes.ok && Array.isArray(routinesRes.data.routines)) {
         setRoutines(routinesRes.data.routines);
@@ -204,8 +212,10 @@ export function RightPanelShell({
   // Refresh dynamic views when drilling into activity, usage, or computer
   useEffect(() => {
     if (!open || !botId || !window.sanctum) return;
+    let cancelled = false;
     if (drill === 'superpowers') {
       void window.sanctum.listSuperpowers(botId).then((res) => {
+        if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok) {
           if (Array.isArray(res.data.superpowers)) setSuperpowers(res.data.superpowers);
           if (Array.isArray(res.data.folders)) setFolders(res.data.folders);
@@ -213,14 +223,17 @@ export function RightPanelShell({
       });
     } else if (drill === 'activity') {
       void window.sanctum.listActivity(botId, 100).then((res) => {
+        if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok && Array.isArray(res.data.events)) setActivity(res.data.events);
       });
     } else if (drill === 'usage') {
       void window.sanctum.listUsage(botId).then((res) => {
+        if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok && Array.isArray(res.data.usage)) setUsage(res.data.usage);
       });
     } else if (tab === 'computer' && drill === null) {
       void window.sanctum.getComputerStatus(botId).then((res) => {
+        if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok) {
           setComputerAvailable(Boolean(res.data.available));
           setComputerSession(res.data.session ?? null);
@@ -228,6 +241,9 @@ export function RightPanelShell({
         }
       });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [open, botId, drill, tab]);
 
   if (!open || !bot) {

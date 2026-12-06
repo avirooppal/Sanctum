@@ -1070,17 +1070,31 @@ export function App() {
       throw new Error(res.data.message || 'Could not create bot.');
     }
     const created = res.data.bot;
-    if (initialSuperpowers && initialSuperpowers.length > 0) {
-      for (const item of initialSuperpowers) {
-        if (item.mode === 'off') continue;
-        await window.sanctum.setSuperpower(created.id, item.powerId, item.mode);
-      }
-    }
     setBots((prev) => [...prev, created]);
     if (!transferModalOpen) {
       setSelectedBotId(created.id);
     }
-    setSystemBanner(null);
+    const failedPowers: string[] = [];
+    if (initialSuperpowers && initialSuperpowers.length > 0) {
+      for (const item of initialSuperpowers) {
+        if (item.mode === 'off') continue;
+        try {
+          const spRes = await window.sanctum.setSuperpower(created.id, item.powerId, item.mode);
+          if (!spRes.ok) {
+            failedPowers.push(item.powerId);
+          }
+        } catch {
+          failedPowers.push(item.powerId);
+        }
+      }
+    }
+    if (failedPowers.length > 0) {
+      setSystemBanner(
+        `Created ${created.name}, but could not enable ${failedPowers.join(', ')}. You can adjust superpowers in bot Settings.`,
+      );
+    } else {
+      setSystemBanner(null);
+    }
   };
 
   const handleUpdateBot = async (botId: string, patch: Partial<CreateBotInput>) => {
