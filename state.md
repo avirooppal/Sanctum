@@ -43,12 +43,12 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-24` | Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)* | `done` | `T-22` | `02`, `03`, `04`, `05`, `07` | `feat/t24-v14-skills` |
 | `T-25` | Chief of Staff Delegation Engine, Single-Chief Backend Enforcement & Built-in Instructions *(Backend)* | `done` | `T-22`, `T-23` | `02`, `03`, `04`, `05`, `07` | `feat/t25-v14-chief` |
 | `T-26` | Grouped Bot Settings, Working Folder, Tools, Sessions, Backup Model & Skills UI *(Frontend)* | `done` | `T-22`, `T-23`, `T-24` | `02`, `06`, `07` | `feat/t26-v14-settings-ui` |
-| `T-27` | Permissions, Command Allowlist, Daily Send & Global `Settings > Bots` Defaults UI *(Frontend Only)* | `in progress` | `T-26` | `02`, `06`, `07` | `feat/t27-v14-permissions-ui` |
-| `T-28` | Chief of Staff Pinned Badge, Delegation Chat Lines, Waiting Indicator & Small-Model Warning UI *(Frontend)* | `blocked` | `T-25`, `T-27` | `02`, `06`, `07` | `feat/t28-v14-chief-ui` |
+| `T-27` | Permissions, Command Allowlist, Daily Send & Global `Settings > Bots` Defaults UI *(Frontend Only)* | `done` | `T-26` | `02`, `06`, `07` | `feat/t27-v14-permissions-ui` |
+| `T-28` | Chief of Staff Pinned Badge, Delegation Chat Lines, Waiting Indicator & Small-Model Warning UI *(Frontend)* | `in progress` | `T-25`, `T-27` | `02`, `06`, `07` | `feat/t28-v14-chief-ui` |
 | `T-29` | Independent Final Verification — Fresh Adversarial, Light/Dark Screenshots & Live Baseline *(Verify Only)* | `blocked` | `T-28` | `02`, `05`, `06`, `07` | `main` |
 
 ## Next Unblocked Tickets
-- **`T-27`** (Frontend Only: Permissions, Command Allowlist, Daily Send & Global `Settings > Bots` Defaults UI — `feat/t27-v14-permissions-ui`), currently `in progress`. (`T-28` unblocks after `T-27` merges.)
+- **`T-28`** (Frontend: Chief of Staff Pinned Badge, Delegation Chat Lines, Waiting Indicator & Small-Model Warning UI — `feat/t28-v14-chief-ui`), currently `in progress`. (`T-29` Independent Final Verification unblocks after `T-28` merges.)
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
