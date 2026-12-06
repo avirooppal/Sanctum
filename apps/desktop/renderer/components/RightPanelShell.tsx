@@ -4,20 +4,21 @@ import type {
   ActivityEvent,
   AutonomyLevel,
   Bot,
-  BotFolderGrant,
+  BotIntegration,
   BotMemory,
   BotSkill,
   ChatBackground,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  InstalledSkill,
+  Integration,
   ModelInfo,
   ProviderId,
   Routine,
-  SuperpowerId,
-  SuperpowerMode,
-  SuperpowerStatus,
+  Thread,
   UsageDaily,
+  WorkingFolderMode,
 } from '@sanctum/contracts';
 import type {
   CreateMemoryInput,
@@ -30,6 +31,7 @@ import { parseBotBackground } from '../utils/chat-background.js';
 import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BotAvatar } from './BotAvatar.js';
 import { ActivityLogView } from './panel/ActivityLogView.js';
+import { BackupModelView } from './panel/BackupModelView.js';
 import { ComputerTab } from './panel/ComputerTab.js';
 import { InstructionsView } from './panel/InstructionsView.js';
 import { MemoryView } from './panel/MemoryView.js';
@@ -37,21 +39,31 @@ import { ModelView } from './panel/ModelView.js';
 import { OverviewTab, type PanelDrillView } from './panel/OverviewTab.js';
 import { PermissionsView } from './panel/PermissionsView.js';
 import { RoutinesView } from './panel/RoutinesView.js';
+import { SessionsView } from './panel/SessionsView.js';
 import { SettingsTab } from './panel/SettingsTab.js';
 import { SkillsView } from './panel/SkillsView.js';
-import { SuperpowersView } from './panel/SuperpowersView.js';
+import { ToolsView } from './panel/ToolsView.js';
 import { UsageView } from './panel/UsageView.js';
+import { WorkingFolderView } from './panel/WorkingFolderView.js';
 
 interface RightPanelShellProps {
   readonly bot: Bot | null;
   readonly theme: ThemeMode;
   readonly open: boolean;
+  readonly offlineMode: boolean;
+  readonly threads: ReadonlyArray<Thread>;
   readonly globalBackground: ChatBackground;
   readonly resolvedImageUrls: Readonly<Record<string, string>>;
   readonly onEnsureImageUrl: (filename: string) => void;
   readonly onUpdateBotBackground: (botId: string, bg: ChatBackground | null) => Promise<void>;
   readonly onClose: () => void;
   readonly onEditBot: (bot: Bot) => void;
+  readonly onSelectSlot: (slot: number) => void;
+  readonly onClearSlot: (slot: number) => void;
+  readonly onOpenThread: (thread: Thread) => void;
+  readonly onDeleteThread: (thread: Thread) => void;
+  readonly onDuplicateBot: (bot: Bot) => Promise<void>;
+  readonly onDeleteAllConversations: (bot: Bot) => Promise<void>;
   readonly onRequestDeleteBot: (bot: Bot) => void;
   readonly onBotUpdated: (updated: Bot) => void;
 }
@@ -60,8 +72,6 @@ type PanelTab = 'overview' | 'computer' | 'settings';
 
 function drillTitle(drill: Exclude<PanelDrillView, null>): string {
   switch (drill) {
-    case 'superpowers':
-      return 'Superpowers';
     case 'routines':
       return 'Routines';
     case 'memory':
@@ -76,6 +86,14 @@ function drillTitle(drill: Exclude<PanelDrillView, null>): string {
       return 'Instructions';
     case 'skills':
       return 'Skills';
+    case 'sessions':
+      return 'Sessions';
+    case 'tools':
+      return 'Tools';
+    case 'working-folder':
+      return 'Working folder';
+    case 'backup-model':
+      return 'Backup model';
     case 'model':
       return 'Model';
     case 'background':
@@ -102,12 +120,20 @@ export function RightPanelShell({
   bot,
   theme,
   open,
+  offlineMode,
+  threads,
   globalBackground,
   resolvedImageUrls,
   onEnsureImageUrl,
   onUpdateBotBackground,
   onClose,
   onEditBot,
+  onSelectSlot,
+  onClearSlot,
+  onOpenThread,
+  onDeleteThread,
+  onDuplicateBot,
+  onDeleteAllConversations,
   onRequestDeleteBot,
   onBotUpdated,
 }: RightPanelShellProps) {
@@ -117,8 +143,9 @@ export function RightPanelShell({
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [memories, setMemories] = useState<BotMemory[]>([]);
   const [skills, setSkills] = useState<BotSkill[]>([]);
-  const [superpowers, setSuperpowers] = useState<SuperpowerStatus[]>([]);
-  const [folders, setFolders] = useState<BotFolderGrant[]>([]);
+  const [installedSkills, setInstalledSkills] = useState<InstalledSkill[]>([]);
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [botIntegrations, setBotIntegrations] = useState<BotIntegration[]>([]);
   const [companions, setCompanions] = useState<CompanionStatus[]>([]);
   const [usage, setUsage] = useState<UsageDaily[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
@@ -136,12 +163,11 @@ export function RightPanelShell({
   const activeBotIdRef = useRef<string | null>(botId);
   activeBotIdRef.current = botId;
 
-  // Reset drill-down and bot-scoped superpower/folder state when switching bots
+  // Reset drill-down when switching bots
   useEffect(() => {
     setDrill(null);
     setComputerError(null);
-    setSuperpowers([]);
-    setFolders([]);
+    setBotIntegrations([]);
   }, [botId]);
 
   const refreshPanelData = useCallback(async (targetBotId: string) => {
@@ -151,7 +177,7 @@ export function RightPanelShell({
         routinesRes,
         memRes,
         skillsRes,
-        superpowersRes,
+        installedRes,
         usageRes,
         activityRes,
         compRes,
@@ -160,7 +186,7 @@ export function RightPanelShell({
         window.sanctum.listRoutines(targetBotId),
         window.sanctum.listMemories(targetBotId),
         window.sanctum.listSkills(targetBotId),
-        window.sanctum.listSuperpowers(targetBotId),
+        window.sanctum.listInstalledSkills(),
         window.sanctum.listUsage(targetBotId),
         window.sanctum.listActivity(targetBotId, 100),
         window.sanctum.getComputerStatus(targetBotId),
@@ -180,13 +206,8 @@ export function RightPanelShell({
       if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) {
         setSkills(skillsRes.data.skills);
       }
-      if (superpowersRes.ok) {
-        if (Array.isArray(superpowersRes.data.superpowers)) {
-          setSuperpowers(superpowersRes.data.superpowers);
-        }
-        if (Array.isArray(superpowersRes.data.folders)) {
-          setFolders(superpowersRes.data.folders);
-        }
+      if (installedRes.ok && Array.isArray(installedRes.data.skills)) {
+        setInstalledSkills(installedRes.data.skills);
       }
       if (usageRes.ok && Array.isArray(usageRes.data.usage)) {
         setUsage(usageRes.data.usage);
@@ -212,22 +233,35 @@ export function RightPanelShell({
     void refreshPanelData(botId);
   }, [open, botId, refreshPanelData]);
 
-  // Refresh dynamic views when drilling into activity, usage, or computer
+  // Refresh dynamic views when drilling into tools, skills, activity, usage, or computer
   useEffect(() => {
     if (!open || !botId || !window.sanctum) return;
     let cancelled = false;
-    if (drill === 'superpowers') {
+    if (drill === 'tools') {
       void Promise.all([
-        window.sanctum.listSuperpowers(botId),
+        window.sanctum.listIntegrations(botId),
         window.sanctum.listCompanions(),
-      ]).then(([spRes, compRes]) => {
+      ]).then(([intRes, compRes]) => {
         if (cancelled || activeBotIdRef.current !== botId) return;
-        if (spRes.ok) {
-          if (Array.isArray(spRes.data.superpowers)) setSuperpowers(spRes.data.superpowers);
-          if (Array.isArray(spRes.data.folders)) setFolders(spRes.data.folders);
+        if (intRes.ok) {
+          if (Array.isArray(intRes.data.integrations)) setIntegrations(intRes.data.integrations);
+          if (Array.isArray(intRes.data.botIntegrations)) {
+            setBotIntegrations(intRes.data.botIntegrations);
+          }
         }
         if (compRes.ok && Array.isArray(compRes.data.companions)) {
           setCompanions(compRes.data.companions);
+        }
+      });
+    } else if (drill === 'skills') {
+      void Promise.all([
+        window.sanctum.listSkills(botId),
+        window.sanctum.listInstalledSkills(),
+      ]).then(([skillsRes, installedRes]) => {
+        if (cancelled || activeBotIdRef.current !== botId) return;
+        if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) setSkills(skillsRes.data.skills);
+        if (installedRes.ok && Array.isArray(installedRes.data.skills)) {
+          setInstalledSkills(installedRes.data.skills);
         }
       });
     } else if (drill === 'activity') {
@@ -358,17 +392,18 @@ export function RightPanelShell({
     });
   };
 
-  const handleSetSuperpower = async (powerId: SuperpowerId, mode: SuperpowerMode) => {
-    const res = await window.sanctum.setSuperpower(bot.id, powerId, mode);
+  const handleToggleIntegration = async (integrationId: string, enabled: boolean) => {
+    const res = await window.sanctum.setBotIntegration(bot.id, integrationId, { enabled });
     if (!res.ok) {
-      throw new Error(res.data.message || 'Could not update superpower.');
+      throw new Error(res.data.message || 'Could not update tool access.');
     }
-    if (Array.isArray(res.data.superpowers)) {
-      setSuperpowers(res.data.superpowers);
-    } else {
-      setSuperpowers((prev) =>
-        prev.map((s) => (s.powerId === powerId ? { ...s, mode } : s)),
-      );
+    const intRes = await window.sanctum.listIntegrations(bot.id);
+    if (activeBotIdRef.current !== bot.id) return;
+    if (intRes.ok) {
+      if (Array.isArray(intRes.data.integrations)) setIntegrations(intRes.data.integrations);
+      if (Array.isArray(intRes.data.botIntegrations)) {
+        setBotIntegrations(intRes.data.botIntegrations);
+      }
     }
   };
 
@@ -387,41 +422,41 @@ export function RightPanelShell({
           : [...prev, updated];
       });
     }
-    const [compRes, spRes] = await Promise.all([
-      window.sanctum.listCompanions(),
-      window.sanctum.listSuperpowers(targetBotId),
-    ]);
+    const compRes = await window.sanctum.listCompanions();
     if (activeBotIdRef.current !== targetBotId) return;
     if (compRes.ok && Array.isArray(compRes.data.companions)) {
       setCompanions(compRes.data.companions);
     }
-    if (spRes.ok) {
-      if (Array.isArray(spRes.data.superpowers)) setSuperpowers(spRes.data.superpowers);
-      if (Array.isArray(spRes.data.folders)) setFolders(spRes.data.folders);
-    }
   };
 
-  const handleAddFolder = async (folderPath: string) => {
-    const res = await window.sanctum.addBotFolder(bot.id, folderPath);
-    if (!res.ok) {
-      throw new Error(res.data.message || 'Could not add folder.');
+  const handleSaveWorkingFolder = async (
+    mode: WorkingFolderMode,
+    folderPath?: string | null,
+  ) => {
+    const res = await window.sanctum.setWorkingFolder(bot.id, mode, folderPath);
+    if (!res.ok || !res.data.bot) {
+      throw new Error(res.data.message || 'Could not update working folder.');
     }
-    if (Array.isArray(res.data.folders)) {
-      setFolders(res.data.folders);
-    } else if (res.data.folder) {
-      setFolders((prev) => [...prev, res.data.folder!]);
-    }
+    onBotUpdated(res.data.bot);
   };
 
-  const handleRemoveFolder = async (folderId: string) => {
-    const res = await window.sanctum.removeBotFolder(bot.id, folderId);
-    if (!res.ok) {
-      throw new Error(res.data.message || 'Could not remove folder.');
+  const handleSaveBackupModel = async (backupModelId: string | null) => {
+    const res = await window.sanctum.updateBot(bot.id, { backupModelId });
+    if (!res.ok || !res.data.bot) {
+      throw new Error(res.data.message || 'Could not update backup model.');
     }
-    if (Array.isArray(res.data.folders)) {
-      setFolders(res.data.folders);
-    } else {
-      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    onBotUpdated(res.data.bot);
+  };
+
+  const handleInstalledSkillsChanged = async () => {
+    const [skillsRes, installedRes] = await Promise.all([
+      window.sanctum.listSkills(bot.id),
+      window.sanctum.listInstalledSkills(),
+    ]);
+    if (activeBotIdRef.current !== bot.id) return;
+    if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) setSkills(skillsRes.data.skills);
+    if (installedRes.ok && Array.isArray(installedRes.data.skills)) {
+      setInstalledSkills(installedRes.data.skills);
     }
   };
 
@@ -590,7 +625,6 @@ export function RightPanelShell({
             {tab === 'overview' && (
               <OverviewTab
                 bot={bot}
-                superpowers={superpowers}
                 routines={routines}
                 memories={memories}
                 usage={usage}
@@ -620,24 +654,54 @@ export function RightPanelShell({
             {tab === 'settings' && (
               <SettingsTab
                 bot={bot}
+                memories={memories}
                 skills={skills}
-                superpowers={superpowers}
+                threads={threads}
                 onDrill={setDrill}
+                onEditBot={onEditBot}
+                onDuplicateBot={onDuplicateBot}
+                onDeleteAllConversations={onDeleteAllConversations}
                 onRequestDeleteBot={onRequestDeleteBot}
               />
             )}
           </>
         )}
 
-        {drill === 'superpowers' && (
-          <SuperpowersView
-            superpowers={superpowers}
-            folders={folders}
+        {drill === 'sessions' && (
+          <SessionsView
+            botName={bot.name}
+            activeSlot={bot.activeWorkspaceSlot ?? 1}
+            threads={threads}
+            onSelectSlot={onSelectSlot}
+            onClearSlot={onClearSlot}
+            onOpenThread={onOpenThread}
+            onDeleteThread={onDeleteThread}
+          />
+        )}
+
+        {drill === 'tools' && (
+          <ToolsView
+            botName={bot.name}
+            integrations={integrations}
+            botIntegrations={botIntegrations}
             companions={companions}
-            onSetSuperpower={handleSetSuperpower}
-            onAddFolder={handleAddFolder}
-            onRemoveFolder={handleRemoveFolder}
+            onToggleIntegration={handleToggleIntegration}
             onStartCompanion={handleStartCompanion}
+          />
+        )}
+
+        {drill === 'working-folder' && (
+          <WorkingFolderView
+            bot={bot}
+            onSaveWorkingFolder={handleSaveWorkingFolder}
+          />
+        )}
+
+        {drill === 'backup-model' && (
+          <BackupModelView
+            bot={bot}
+            models={models}
+            onSaveBackupModel={handleSaveBackupModel}
           />
         )}
 
@@ -683,7 +747,14 @@ export function RightPanelShell({
         )}
 
         {drill === 'skills' && (
-          <SkillsView skills={skills} onToggleSkill={handleToggleSkill} />
+          <SkillsView
+            botId={bot.id}
+            offlineMode={offlineMode}
+            skills={skills}
+            installedSkills={installedSkills}
+            onToggleSkill={handleToggleSkill}
+            onInstalledSkillsChanged={handleInstalledSkillsChanged}
+          />
         )}
 
         {drill === 'model' && (

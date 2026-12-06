@@ -304,44 +304,35 @@ test.describe('T-21 Koala Avatar, Companion Status/Start UI & Clean Tool Error P
     const httpBody = (await httpAttempt.json()) as { code?: string };
     expect(httpBody.code).toBe('trusted_channel_required');
 
-    // Select Atlas -> Right Panel -> Superpowers
+    // Select Atlas -> Right Panel -> Settings -> Tools
     await page.locator('[data-bot-name="Atlas"]').click();
     await page.getByTestId('chat-header-pill').click();
     await expect(page.getByTestId('right-panel')).toBeVisible();
-    await page.getByTestId('overview-superpowers-row').click();
-    await expect(page.getByTestId('panel-superpowers')).toBeVisible();
+    await page.getByTestId('panel-tab-settings').click();
+    await page.getByTestId('settings-tools-row').click();
+    await expect(page.getByTestId('panel-tools')).toBeVisible();
 
-    // Local services card lists all 4 services with calm status pills
-    const servicesSection = page.getByTestId('local-services-section');
-    await expect(servicesSection).toBeVisible();
-    await expect(page.getByTestId('companion-status-docker')).toHaveText('Ready');
-    await expect(page.getByTestId('companion-status-searxng')).toHaveText('Stopped');
-    await expect(page.getByTestId('companion-status-bot_image')).toHaveText('Stopped');
-    await expect(page.getByTestId('companion-status-firecrawl')).toHaveText('Unavailable');
-    await expect(page.getByTestId('companion-start-docker')).toHaveCount(0);
+    // Local services card lists Web search, Web reading, and Sandbox with calm status pills
+    const servicesCard = page.getByTestId('tools-local-services-card');
+    await expect(servicesCard).toBeVisible();
+    await expect(page.getByTestId('local-service-status-sandbox')).toHaveText('Ready');
+    await expect(page.getByTestId('local-service-status-web_search')).toHaveText('Unavailable');
+    await expect(page.getByTestId('local-service-status-web_reading')).toHaveText('Unavailable');
+    await expect(page.getByTestId('local-service-start-sandbox')).toHaveCount(0);
 
-    // Superpower web_search starts unavailable with inline Start button
-    await expect(page.getByTestId('superpower-unavailable-web_search')).toHaveText('Unavailable');
-    await expect(page.getByTestId('superpower-start-web_search')).toBeVisible();
+    // Click Start on Web search (SearXNG) in Local Services card
+    await page.getByTestId('local-service-start-web_search').click();
+    await expect(page.getByTestId('local-service-status-web_search')).toHaveText('Starting...');
 
-    // Click Start on Web Search (SearXNG) in Local Services card
-    await page.getByTestId('companion-start-searxng').click();
-    await expect(page.getByTestId('companion-status-searxng')).toHaveText('Starting...');
-
-    // Wait for completion -> status pill updates to Ready & superpower refreshes to available
-    await expect(page.getByTestId('companion-status-searxng')).toHaveText('Ready');
-    await expect(page.getByTestId('companion-start-searxng')).toHaveCount(0);
-    await expect(page.getByTestId('superpower-unavailable-web_search')).toHaveCount(0);
-    await expect(page.getByTestId('superpower-web_search-ask')).toBeEnabled();
+    // Wait for completion -> status pill updates to Ready
+    await expect(page.getByTestId('local-service-status-web_search')).toHaveText('Ready');
+    await expect(page.getByTestId('local-service-start-web_search')).toHaveCount(0);
     expect(fixture.startedCompanions).toContain('searxng');
 
-    // Click inline Start button next to unavailable run_commands -> starts bot_image & refreshes
-    await expect(page.getByTestId('superpower-unavailable-run_commands')).toHaveText('Unavailable');
-    await page.getByTestId('superpower-start-run_commands').click();
-    await expect(page.getByTestId('companion-status-bot_image')).toHaveText('Ready');
-    await expect(page.getByTestId('superpower-unavailable-run_commands')).toHaveCount(0);
-    await expect(page.getByTestId('superpower-run_commands-ask')).toBeEnabled();
-    expect(fixture.startedCompanions).toContain('bot_image');
+    // Click Start on Web reading (Firecrawl) -> starts firecrawl & updates to Ready
+    await page.getByTestId('local-service-start-web_reading').click();
+    await expect(page.getByTestId('local-service-status-web_reading')).toHaveText('Ready');
+    expect(fixture.startedCompanions).toContain('firecrawl');
   });
 
   test('3. ToolActionLine strips raw untrusted tags & npipe jargon and prevents XSS', async () => {

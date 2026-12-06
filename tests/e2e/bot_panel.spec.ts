@@ -316,8 +316,9 @@ test('T-09 Right Bot Panel: Overview, Computer Take Control, Routines, Memory, P
     expect(fixture.harness.getBot(fixture.botId)?.allowSendAsUser).toBe(true);
     await page.getByTestId('panel-back-btn').click();
 
-    // 7. Settings -> Model: switch bot's model and verify chat history & memories remain 100% preserved
-    await page.getByTestId('settings-model-row').click();
+    // 7. Overview -> Model: switch bot's model and verify chat history & memories remain 100% preserved
+    await page.getByTestId('panel-tab-overview').click();
+    await page.getByTestId('overview-model-row').click();
     await expect(page.getByTestId('panel-model')).toBeVisible();
     await page.getByTestId('model-option-mock-qwen2.5:14b').click();
     await expect(page.getByTestId('model-switched-notice')).toBeVisible();

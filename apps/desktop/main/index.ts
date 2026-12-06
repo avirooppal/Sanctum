@@ -260,6 +260,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'sanctum:update-bot',
     async (_event, botId: string, payload: Record<string, unknown>) => {
+      if (Object.keys(payload).length === 1 && 'backupModelId' in payload) {
+        return requireDaemon().pipeRequest(
+          'PUT',
+          `/v1/bots/${encodeURIComponent(botId)}/permissions`,
+          payload,
+        );
+      }
       return requireDaemon().pipeRequest(
         'PATCH',
         `/v1/bots/${encodeURIComponent(botId)}`,
@@ -841,49 +848,88 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     },
   );
 
-  // --- Bot Superpowers, Host Folder Grants & Web Tools Settings ---
-  ipcMain.handle('sanctum:list-superpowers', async (_event, botId: string) => {
-    return requireDaemon().httpRequest(
-      'GET',
-      `/v1/bots/${encodeURIComponent(botId)}/superpowers`,
+  // --- Bot Actions, Working Folder & Web Tools Settings ---
+  ipcMain.handle('sanctum:duplicate-bot', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/duplicate`,
+    );
+  });
+
+  ipcMain.handle('sanctum:delete-all-conversations', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/bots/${encodeURIComponent(botId)}/conversations`,
     );
   });
 
   ipcMain.handle(
-    'sanctum:set-superpower',
-    async (_event, botId: string, powerId: string, mode: string) => {
+    'sanctum:set-working-folder',
+    async (_event, botId: string, mode: string, folderPath?: string | null) => {
       return requireDaemon().pipeRequest(
         'PUT',
-        `/v1/bots/${encodeURIComponent(botId)}/superpowers/${encodeURIComponent(powerId)}`,
-        { mode },
+        `/v1/bots/${encodeURIComponent(botId)}/working-folder`,
+        { mode, ...(folderPath !== undefined ? { path: folderPath } : {}) },
       );
     },
   );
 
-  ipcMain.handle('sanctum:list-bot-folders', async (_event, botId: string) => {
+  // --- v1.4 skills.sh Installer & Per-Bot Skills ---
+  ipcMain.handle('sanctum:list-installed-skills', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/skills/installed');
+  });
+
+  ipcMain.handle('sanctum:search-skills-directory', async (_event, query: string) => {
     return requireDaemon().httpRequest(
       'GET',
-      `/v1/bots/${encodeURIComponent(botId)}/folders`,
+      `/v1/skills/search?q=${encodeURIComponent(query ?? '')}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:preview-skill', async (_event, source: string) => {
+    return requireDaemon().httpRequest('POST', '/v1/skills/preview', { source });
+  });
+
+  ipcMain.handle('sanctum:install-skill', async (_event, preview: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/skills/install', { preview });
+  });
+
+  ipcMain.handle('sanctum:check-skill-update', async (_event, skillId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/skills/${encodeURIComponent(skillId)}/check-update`,
     );
   });
 
   ipcMain.handle(
-    'sanctum:add-bot-folder',
-    async (_event, botId: string, folderPath: string) => {
+    'sanctum:apply-skill-update',
+    async (_event, skillId: string, preview: Record<string, unknown>) => {
       return requireDaemon().pipeRequest(
         'POST',
-        `/v1/bots/${encodeURIComponent(botId)}/folders`,
-        { folderPath },
+        `/v1/skills/${encodeURIComponent(skillId)}/apply-update`,
+        { preview },
       );
     },
   );
 
+  ipcMain.handle('sanctum:uninstall-skill', async (_event, skillId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/skills/${encodeURIComponent(skillId)}`);
+  });
+
+  ipcMain.handle('sanctum:list-bot-skills', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/skills`,
+    );
+  });
+
   ipcMain.handle(
-    'sanctum:remove-bot-folder',
-    async (_event, botId: string, folderId: string) => {
+    'sanctum:set-bot-skill-enabled',
+    async (_event, botId: string, skillId: string, enabled: boolean) => {
       return requireDaemon().pipeRequest(
-        'DELETE',
-        `/v1/bots/${encodeURIComponent(botId)}/folders/${encodeURIComponent(folderId)}`,
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/skills/${encodeURIComponent(skillId)}`,
+        { enabled },
       );
     },
   );

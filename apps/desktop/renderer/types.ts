@@ -4,15 +4,14 @@ import type {
   AutonomyLevel,
   Bot,
   BotDeletePreview,
-  BotFolderGrant,
   BotIntegration,
   BotMemory,
   BotSkill,
-  BotSuperpower,
   ChatBackground,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  InstalledSkill,
   Integration,
   IntegrationKind,
   IntegrationProvider,
@@ -28,12 +27,10 @@ import type {
   SearchResult,
   SecretKind,
   SecretMetadata,
-  SuperpowerId,
-  SuperpowerMode,
-  SuperpowerStatus,
   Thread,
   ToolInvocation,
   UsageDaily,
+  WorkingFolderMode,
 } from '@sanctum/contracts';
 
 export type ThemeMode = 'light' | 'dark';
@@ -152,6 +149,42 @@ export interface CreateBotInput {
   readonly autonomyLevel?: AutonomyLevel;
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
+  readonly backupModelId?: string | null;
+}
+
+export interface SkillScriptFile {
+  readonly path: string;
+  readonly content: string;
+}
+
+export interface SkillPreviewPayload {
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceRepo: string;
+  readonly sourceCommit: string;
+  readonly licenseSpdx: string | null;
+  readonly osiApproved: boolean;
+  readonly licenseWarning: string | null;
+  readonly skillMd: string;
+  readonly scripts: readonly SkillScriptFile[];
+}
+
+export interface SkillDirectoryItemPayload {
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceRepo: string;
+  readonly installs?: number;
+}
+
+export interface SkillUpdateCheckPayload {
+  readonly skillId: string;
+  readonly hasUpdate: boolean;
+  readonly currentCommit: string;
+  readonly latestCommit: string;
+  readonly diffText: string;
+  readonly preview: SkillPreviewPayload;
 }
 
 export interface TransferBotDataResult {
@@ -614,47 +647,47 @@ export interface SanctumBridgeApi {
     enabled: boolean,
     configJson?: string | Record<string, unknown>,
   ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; message?: string }>>;
-  readonly listSuperpowers: (botId: string) => Promise<
-    DaemonIpcResponse<{
-      superpowers?: SuperpowerStatus[];
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
-  >;
-  readonly setSuperpower: (
+  readonly duplicateBot: (
     botId: string,
-    powerId: SuperpowerId,
-    mode: SuperpowerMode,
-  ) => Promise<
-    DaemonIpcResponse<{
-      superpower?: BotSuperpower;
-      superpowers?: SuperpowerStatus[];
-      message?: string;
-    }>
-  >;
-  readonly listBotFolders: (
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly deleteAllConversations: (
     botId: string,
-  ) => Promise<DaemonIpcResponse<{ folders?: BotFolderGrant[]; message?: string }>>;
-  readonly addBotFolder: (
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; deletedThreads?: number; message?: string }>>;
+  readonly setWorkingFolder: (
     botId: string,
-    folderPath: string,
-  ) => Promise<
-    DaemonIpcResponse<{
-      folder?: BotFolderGrant;
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
+    mode: WorkingFolderMode,
+    path?: string | null,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly listInstalledSkills: () => Promise<
+    DaemonIpcResponse<{ skills?: InstalledSkill[]; message?: string }>
   >;
-  readonly removeBotFolder: (
+  readonly searchSkillsDirectory: (
+    query: string,
+  ) => Promise<DaemonIpcResponse<{ items?: SkillDirectoryItemPayload[]; message?: string }>>;
+  readonly previewSkill: (
+    source: string,
+  ) => Promise<DaemonIpcResponse<{ preview?: SkillPreviewPayload; message?: string }>>;
+  readonly installSkill: (
+    preview: SkillPreviewPayload,
+  ) => Promise<DaemonIpcResponse<{ skill?: InstalledSkill; message?: string }>>;
+  readonly checkSkillUpdate: (
+    skillId: string,
+  ) => Promise<DaemonIpcResponse<SkillUpdateCheckPayload & { message?: string }>>;
+  readonly applySkillUpdate: (
+    skillId: string,
+    preview: SkillPreviewPayload,
+  ) => Promise<DaemonIpcResponse<{ skill?: InstalledSkill; message?: string }>>;
+  readonly uninstallSkill: (
+    skillId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; skillId?: string; message?: string }>>;
+  readonly listBotSkills: (
     botId: string,
-    folderId: string,
-  ) => Promise<
-    DaemonIpcResponse<{
-      ok?: boolean;
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
-  >;
+  ) => Promise<DaemonIpcResponse<{ skills?: BotSkill[]; message?: string }>>;
+  readonly setBotSkillEnabled: (
+    botId: string,
+    skillId: string,
+    enabled: boolean,
+  ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; botSkill?: BotSkill; message?: string }>>;
   readonly pickFolder: () => Promise<{ canceled: boolean; folderPath: string | null }>;
   readonly getWebToolsSettings: () => Promise<
     DaemonIpcResponse<{
