@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   const egressProxyRef: { current: EgressProxy | undefined } = { current: undefined };
 
   const repos = new StorageRepositories(db);
-  const folderSandbox = new HostFolderSandbox(repos);
+  const folderSandbox = new HostFolderSandbox(repos, { dataDir });
   const checkpointStore = new CheckpointStore(dataDir);
   const planModeManager = new PlanModeManager(dataDir);
   const ragVault = new RagVault({ dataDir });

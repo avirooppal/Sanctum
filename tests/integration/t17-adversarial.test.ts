@@ -195,6 +195,7 @@ describe('T-17 Adversarial Security, Sandbox, SSRF & Acceptance Suite', () => {
       instructions: 'Test',
       providerId: 'mock',
       modelId: 'mock-tool',
+      autonomyLevel: 'full_access',
       computerEnabled: true,
     });
 
@@ -400,6 +401,7 @@ describe('T-17 Adversarial Security, Sandbox, SSRF & Acceptance Suite', () => {
       instructions: 'Test',
       providerId: 'mock',
       modelId: 'mock-tool',
+      autonomyLevel: 'full_access',
       computerEnabled: true,
     });
     const browserOpen = createSandboxAndBrowserTools({
@@ -460,6 +462,7 @@ describe('T-17 Adversarial Security, Sandbox, SSRF & Acceptance Suite', () => {
       instructions: 'Test',
       providerId: 'mock',
       modelId: 'mock-tool',
+      autonomyLevel: 'full_access',
       computerEnabled: true,
     });
 
@@ -809,6 +812,7 @@ describe('T-17 Adversarial Security, Sandbox, SSRF & Acceptance Suite', () => {
       instructions: 'Test',
       providerId: 'mock',
       modelId: 'mock-tool',
+      autonomyLevel: 'full_access',
       computerEnabled: true,
     });
     harness.setBotSuperpower(bot.id, 'browser_control', 'allow');
@@ -944,6 +948,7 @@ describe('T-17 Adversarial Security, Sandbox, SSRF & Acceptance Suite', () => {
       instructions: 'Do all',
       providerId: 'mock',
       modelId: 'mock-tool',
+      autonomyLevel: 'full_access',
       computerEnabled: true,
     });
 

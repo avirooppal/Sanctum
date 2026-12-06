@@ -1,13 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BotFolderGrant } from '@sanctum/contracts';
+import type { Bot, BotFolderGrant } from '@sanctum/contracts';
 import { StorageError } from '../storage/index.js';
 
 export interface FolderGrantsReader {
   readonly folders: {
     listByBot(botId: string): BotFolderGrant[];
   };
+  readonly bots?: {
+    getById(botId: string): Bot | null;
+  };
+}
+
+export interface HostFolderSandboxOptions {
+  readonly dataDir?: string;
 }
 
 function normalizeForCompare(p: string): string {
@@ -127,12 +134,44 @@ export function resolveModelPathAgainstGrants(
  */
 export class HostFolderSandbox {
   private readonly reader: FolderGrantsReader;
+  private readonly dataDir?: string;
 
-  constructor(reader: FolderGrantsReader) {
+  constructor(reader: FolderGrantsReader, options?: HostFolderSandboxOptions) {
     this.reader = reader;
+    this.dataDir = options?.dataDir;
+  }
+
+  public getPrivateWorkspaceDir(botId: string): string | null {
+    if (!this.dataDir) return null;
+    const safeBotId = botId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    return path.join(this.dataDir, 'workspaces', safeBotId);
   }
 
   public getGrantedRoots(botId: string): string[] {
+    const bot = this.reader.bots?.getById(botId);
+    if (bot) {
+      if (bot.workingFolderMode === 'custom') {
+        if (!bot.workingFolderPath) return [];
+        try {
+          const real = fs.realpathSync(bot.workingFolderPath);
+          return fs.statSync(real).isDirectory() ? [real] : [];
+        } catch {
+          return [];
+        }
+      }
+      // workingFolderMode === 'private'
+      if (this.dataDir) {
+        const privateDir = this.getPrivateWorkspaceDir(botId)!;
+        fs.mkdirSync(privateDir, { recursive: true });
+        try {
+          const real = fs.realpathSync(privateDir);
+          return fs.statSync(real).isDirectory() ? [real] : [];
+        } catch {
+          return [];
+        }
+      }
+    }
+
     const grants = this.reader.folders.listByBot(botId);
     const roots: string[] = [];
     for (const grant of grants) {

@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
-import type {
-  Approval,
-  AutonomyLevel,
-  RiskCategory,
-  SuperpowerId,
-  SuperpowerMode,
+import {
+  normalizeAutonomyLevel,
+  type Approval,
+  type AutonomyLevel,
+  type RiskCategory,
+  type SendPolicy,
+  type SuperpowerId,
 } from '@sanctum/contracts';
 
 export type ToolRiskClass =
@@ -24,14 +25,18 @@ export type ToolRiskClass =
 
 export interface SecurityEvaluationContext {
   readonly autonomyLevel: AutonomyLevel;
-  readonly allowSendAsUser: boolean;
+  readonly allowSendAsUser?: boolean;
+  readonly sendPolicy?: SendPolicy;
+  readonly sendDailyLimit?: number;
+  readonly sendUsedToday?: number;
+  readonly commandAllowlisted?: boolean;
+  readonly firstAppUsePending?: boolean;
   readonly runTainted: boolean;
   readonly riskClass: ToolRiskClass;
   readonly toolName: string;
   readonly args: Record<string, unknown>;
   readonly priorSideEffectExecuted?: boolean;
   readonly powerId?: SuperpowerId;
-  readonly superpowerMode?: SuperpowerMode;
 }
 
 export type PermissionDecision =
@@ -165,17 +170,7 @@ export class SecurityGate {
   public evaluateCall(ctx: SecurityEvaluationContext): PermissionDecision {
     const argsSha256 = canonicalArgsSha256(ctx.args);
     const riskCategory = toRiskCategory(ctx.riskClass);
-
-    // -1. Superpowers gate (when tool is governed by a Superpower)
-    if (ctx.powerId !== undefined) {
-      if (!ctx.superpowerMode || ctx.superpowerMode === 'off') {
-        return {
-          decision: 'deny',
-          reason: `Superpower "${ctx.powerId}" is Off for this bot; "${ctx.toolName}" is blocked.`,
-          argsSha256,
-        };
-      }
-    }
+    const level = normalizeAutonomyLevel(ctx.autonomyLevel);
 
     // 0. Safe Rerun Guard: never auto-repeat an already-executed external side-effect action
     if (ctx.priorSideEffectExecuted && EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(ctx.riskClass)) {
@@ -187,7 +182,7 @@ export class SecurityGate {
       };
     }
 
-    // 1. Hard Always-Ask Floor (cannot be bypassed by any autonomy level or superpower Allow)
+    // 1. Hard Always-Ask Floor at EVERY level (cannot be bypassed by full_access or allowlist)
     if (ALWAYS_ASK_CLASSES.has(ctx.riskClass) || ctx.powerId === 'delete_files') {
       return {
         decision: 'ask',
@@ -197,11 +192,67 @@ export class SecurityGate {
       };
     }
 
-    // 2. Persistent Run Taint Override (05-security-privacy.md §4)
+    // 1b. First use of a newly connected app always asks once
+    if (ctx.firstAppUsePending) {
+      return {
+        decision: 'ask',
+        riskCategory: 'permission',
+        reason: `First use of connected app for "${ctx.toolName}" requires one-time approval.`,
+        argsSha256,
+      };
+    }
+
+    // 2. Daily Send Policy (`never` | `ask_each_time` | `daily_limit`) for `send` risk class
+    if (ctx.riskClass === 'send') {
+      const sendPolicy: SendPolicy =
+        ctx.sendPolicy ??
+        (ctx.allowSendAsUser && level === 'full_access' ? 'daily_limit' : 'ask_each_time');
+      if (sendPolicy === 'never') {
+        return {
+          decision: 'deny',
+          reason: `Bot send policy is "never"; "${ctx.toolName}" is blocked.`,
+          argsSha256,
+        };
+      }
+      if (sendPolicy === 'daily_limit') {
+        const limit = ctx.sendDailyLimit ?? 10;
+        const usedToday = ctx.sendUsedToday ?? 0;
+        if (!ctx.runTainted && usedToday < limit) {
+          return { decision: 'allow', argsSha256 };
+        }
+        return {
+          decision: 'ask',
+          riskCategory: 'send',
+          reason: ctx.runTainted
+            ? `Run is tainted by untrusted data; "${ctx.toolName}" (send) requires approval.`
+            : `Daily send limit reached (${usedToday}/${limit}); "${ctx.toolName}" requires approval.`,
+          argsSha256,
+        };
+      }
+      return {
+        decision: 'ask',
+        riskCategory: 'send',
+        reason: `Sending ("${ctx.toolName}") requires approval under send policy "${sendPolicy}".`,
+        argsSha256,
+      };
+    }
+
+    // 3. `read_only` Deny for working-folder writes & sandbox commands (takes precedence over taint)
+    if (
+      level === 'read_only' &&
+      (ctx.riskClass === 'bot_local_write' || ctx.riskClass === 'container_exec')
+    ) {
+      return {
+        decision: 'deny',
+        reason: `Bot is in "read_only" mode; "${ctx.toolName}" (${ctx.riskClass}) is not permitted.`,
+        argsSha256,
+      };
+    }
+
+    // 4. Persistent Run Taint Override (05-security-privacy.md §4)
     if (
       ctx.runTainted &&
-      (TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass) ||
-        (ctx.powerId !== undefined && ctx.riskClass === 'bot_local_write'))
+      (TAINT_FORCED_ASK_CLASSES.has(ctx.riskClass) || ctx.riskClass === 'bot_local_write')
     ) {
       return {
         decision: 'ask',
@@ -211,77 +262,49 @@ export class SecurityGate {
       };
     }
 
-    // 3. Superpower 'send' ceiling & 'ask' mode
-    if (ctx.powerId !== undefined) {
-      if (ctx.riskClass === 'send') {
-        return {
-          decision: 'ask',
-          riskCategory: 'send',
-          reason: `External send action "${ctx.toolName}" always requires approval.`,
-          argsSha256,
-        };
-      }
-      if (ctx.superpowerMode === 'ask') {
-        return {
-          decision: 'ask',
-          riskCategory,
-          reason: `Superpower "${ctx.powerId}" is set to Ask first for "${ctx.toolName}".`,
-          argsSha256,
-        };
-      }
-      // superpowerMode === 'allow' and all hard floors / taint checks passed
+    // 5. Read / search: Allowed at all 4 levels
+    if (ctx.riskClass === 'read') {
       return { decision: 'allow', argsSha256 };
     }
 
-    // 4. Separate "Send in my name" toggle (legacy tools without powerId)
-    if (ctx.riskClass === 'send') {
-      if (ctx.autonomyLevel === 'full_access' && ctx.allowSendAsUser) {
+    // 6. Sandbox command execution (`container_exec`)
+    if (ctx.riskClass === 'container_exec') {
+      if (level === 'full_access') {
         return { decision: 'allow', argsSha256 };
       }
-      return {
-        decision: 'ask',
-        riskCategory: 'send',
-        reason: `Sending as user ("${ctx.toolName}") requires approval.`,
-        argsSha256,
-      };
-    }
-
-    // 4. Container shell / non-destructive app write / routine creation
-    if (
-      ctx.riskClass === 'container_exec' ||
-      ctx.riskClass === 'app_write' ||
-      ctx.riskClass === 'routine_create'
-    ) {
-      if (ctx.autonomyLevel === 'full_access') {
+      if ((level === 'ask_first' || level === 'auto_edits') && ctx.commandAllowlisted) {
         return { decision: 'allow', argsSha256 };
       }
       return {
         decision: 'ask',
         riskCategory,
-        reason: `Action "${ctx.toolName}" requires approval under autonomy "${ctx.autonomyLevel}".`,
+        reason: `Sandbox command "${ctx.toolName}" requires approval under "${level}".`,
         argsSha256,
       };
     }
 
-    // 5. Bot-local write & memory save
+    // 7. Working-folder writes & memory saves
     if (ctx.riskClass === 'bot_local_write' || ctx.riskClass === 'memory') {
-      if (ctx.autonomyLevel === 'auto_safe' || ctx.autonomyLevel === 'full_access') {
+      if (level === 'auto_edits' || level === 'full_access') {
         return { decision: 'allow', argsSha256 };
       }
       return {
         decision: 'ask',
         riskCategory,
-        reason: `Action "${ctx.toolName}" requires approval under autonomy "${ctx.autonomyLevel}".`,
+        reason: `Action "${ctx.toolName}" requires approval under "${level}".`,
         argsSha256,
       };
     }
 
-    // 6. Read / search
-    if (ctx.autonomyLevel === 'ask_first') {
+    // 8. Non-destructive app write / routine creation
+    if (ctx.riskClass === 'app_write' || ctx.riskClass === 'routine_create') {
+      if (level === 'full_access') {
+        return { decision: 'allow', argsSha256 };
+      }
       return {
         decision: 'ask',
-        riskCategory: 'run',
-        reason: `Bot is in "ask_first" mode; "${ctx.toolName}" requires approval.`,
+        riskCategory,
+        reason: `Action "${ctx.toolName}" requires approval under "${level}".`,
         argsSha256,
       };
     }

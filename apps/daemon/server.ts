@@ -13,12 +13,16 @@ import {
   IntegrationProviderSchema,
   MemoryCategorySchema,
   MemoryProvenanceSchema,
+  NewBotDefaultsSchema,
   PROTOCOL_VERSION,
   ProviderIdSchema,
   RoutineTriggerTypeSchema,
   SecretKindSchema,
+  SendPolicySchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
+  WorkingFolderModeSchema,
+  normalizeAutonomyLevel,
   type ChatBackground,
   type CompanionStatus,
   type ComputerSession,
@@ -405,6 +409,32 @@ export class DaemonServer {
         this.harness.setOfflineMode(body.enabled);
         sendJson(res, 200, { ok: true, offlineMode: body.enabled });
         return;
+      }
+
+      // --- v1.4 Settings > Bots Defaults ---
+      if (pathname === '/v1/settings/bot-defaults') {
+        if (method === 'GET') {
+          const defaults = this.harness.repos.settings.getNewBotDefaults();
+          sendJson(res, 200, { defaults });
+          return;
+        }
+        if (method === 'PUT') {
+          if (!requireTrustedChannel(channel, res, 'settings.bot_defaults')) return;
+          const body = await readJsonBody(req);
+          const partialParsed = NewBotDefaultsSchema.partial().safeParse(body);
+          if (!partialParsed.success) {
+            sendError(
+              res,
+              400,
+              'validation_error',
+              `Invalid bot defaults: ${partialParsed.error.issues.map((i) => i.message).join('; ')}`,
+            );
+            return;
+          }
+          const defaults = this.harness.repos.settings.setNewBotDefaults(partialParsed.data);
+          sendJson(res, 200, { defaults });
+          return;
+        }
       }
 
       // --- Web Tools Settings (SearXNG & Firecrawl Local Loopback URLs) ---
@@ -1321,22 +1351,43 @@ export class DaemonServer {
 
       if (method === 'POST' && pathname === '/v1/bots') {
         const body = await readJsonBody(req);
+        const defaults = this.harness.repos.settings.getNewBotDefaults();
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const job = typeof body.job === 'string' ? body.job : '';
         const instructions = typeof body.instructions === 'string' ? body.instructions : '';
-        const providerParsed = ProviderIdSchema.safeParse(body.providerId);
-        const modelId = typeof body.modelId === 'string' ? body.modelId.trim() : '';
+        const providerParsed = ProviderIdSchema.safeParse(
+          body.providerId !== undefined ? body.providerId : defaults.providerId,
+        );
+        const modelId =
+          typeof body.modelId === 'string' && body.modelId.trim()
+            ? body.modelId.trim()
+            : defaults.modelId;
         const autonomyParsed =
           body.autonomyLevel !== undefined
             ? AutonomyLevelSchema.safeParse(body.autonomyLevel)
-            : { success: true as const, data: 'auto_read_only' as const };
+            : { success: true as const, data: defaults.autonomyLevel };
+        const sendPolicyParsed =
+          body.sendPolicy !== undefined
+            ? SendPolicySchema.safeParse(body.sendPolicy)
+            : { success: true as const, data: defaults.sendPolicy };
+        const workingFolderModeParsed =
+          body.workingFolderMode !== undefined
+            ? WorkingFolderModeSchema.safeParse(body.workingFolderMode)
+            : { success: true as const, data: defaults.workingFolderMode };
 
-        if (!name || !providerParsed.success || !modelId || !autonomyParsed.success) {
+        if (
+          !name ||
+          !providerParsed.success ||
+          !modelId ||
+          !autonomyParsed.success ||
+          !sendPolicyParsed.success ||
+          !workingFolderModeParsed.success
+        ) {
           sendError(
             res,
             400,
             'validation_error',
-            'Valid name, providerId, modelId, and autonomyLevel are required.',
+            'Valid name, providerId, modelId, autonomyLevel, sendPolicy, and workingFolderMode are required.',
           );
           return;
         }
@@ -1351,6 +1402,33 @@ export class DaemonServer {
           return;
         }
 
+        const sendDailyLimit =
+          typeof body.sendDailyLimit === 'number' &&
+          Number.isInteger(body.sendDailyLimit) &&
+          body.sendDailyLimit >= 0
+            ? body.sendDailyLimit
+            : defaults.sendDailyLimit;
+        const backupModelId =
+          body.backupModelId !== undefined
+            ? typeof body.backupModelId === 'string' && body.backupModelId.trim()
+              ? body.backupModelId.trim()
+              : null
+            : defaults.backupModelId;
+        const workingFolderPath =
+          body.workingFolderPath !== undefined
+            ? typeof body.workingFolderPath === 'string' && body.workingFolderPath.trim()
+              ? body.workingFolderPath.trim()
+              : null
+            : defaults.workingFolderPath;
+        const askBeforeContactingBots =
+          typeof body.askBeforeContactingBots === 'boolean'
+            ? body.askBeforeContactingBots
+            : defaults.askBeforeContactingBots;
+        const computerEnabled =
+          typeof body.computerEnabled === 'boolean'
+            ? body.computerEnabled
+            : defaults.computerEnabled;
+
         const bot = this.harness.createBot({
           name,
           job,
@@ -1360,8 +1438,14 @@ export class DaemonServer {
           modelId,
           autonomyLevel: autonomyParsed.data,
           allowSendAsUser: body.allowSendAsUser === true,
-          computerEnabled: body.computerEnabled !== false,
+          computerEnabled,
           backgroundJson: typeof body.backgroundJson === 'string' ? body.backgroundJson : null,
+          askBeforeContactingBots,
+          workingFolderMode: workingFolderModeParsed.data,
+          workingFolderPath,
+          sendPolicy: sendPolicyParsed.data,
+          sendDailyLimit,
+          backupModelId,
         });
         sendJson(res, 201, { bot });
         return;
@@ -1437,6 +1521,201 @@ export class DaemonServer {
         const result = this.harness.repos.bots.deleteAllConversations(botId);
         sendJson(res, 200, result);
         return;
+      }
+
+      const botApplyApprovalAllMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/apply-approval-all$/,
+      );
+      if (method === 'POST' && botApplyApprovalAllMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.apply_approval_all')) return;
+        const botId = decodeURIComponent(botApplyApprovalAllMatch[1]);
+        const bot = this.harness.getBot(botId);
+        if (!bot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const levelParsed =
+          body.autonomyLevel !== undefined
+            ? AutonomyLevelSchema.safeParse(body.autonomyLevel)
+            : { success: true as const, data: bot.autonomyLevel };
+        if (!levelParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid autonomyLevel.');
+          return;
+        }
+        const normalized = normalizeAutonomyLevel(levelParsed.data);
+        const updatedThreads = this.harness.repos.bots.applyApprovalLevelToAllThreads(
+          botId,
+          normalized,
+        );
+        sendJson(res, 200, { botId, autonomyLevel: normalized, updatedThreads });
+        return;
+      }
+
+      const botPermissionsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/permissions$/);
+      if (method === 'PUT' && botPermissionsMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.permissions.update')) return;
+        const botId = decodeURIComponent(botPermissionsMatch[1]);
+        const existing = this.harness.getBot(botId);
+        if (!existing) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const patch: Record<string, unknown> = {};
+        if (body.autonomyLevel !== undefined) {
+          const parsed = AutonomyLevelSchema.safeParse(body.autonomyLevel);
+          if (!parsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid autonomyLevel.');
+            return;
+          }
+          patch.autonomyLevel = normalizeAutonomyLevel(parsed.data);
+        }
+        if (body.askBeforeContactingBots !== undefined) {
+          if (typeof body.askBeforeContactingBots !== 'boolean') {
+            sendError(res, 400, 'validation_error', 'askBeforeContactingBots must be a boolean.');
+            return;
+          }
+          patch.askBeforeContactingBots = body.askBeforeContactingBots;
+        }
+        if (body.sendPolicy !== undefined) {
+          const parsed = SendPolicySchema.safeParse(body.sendPolicy);
+          if (!parsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid sendPolicy.');
+            return;
+          }
+          patch.sendPolicy = parsed.data;
+        }
+        if (body.sendDailyLimit !== undefined) {
+          if (
+            typeof body.sendDailyLimit !== 'number' ||
+            !Number.isInteger(body.sendDailyLimit) ||
+            body.sendDailyLimit < 0
+          ) {
+            sendError(
+              res,
+              400,
+              'validation_error',
+              'sendDailyLimit must be a non-negative integer.',
+            );
+            return;
+          }
+          patch.sendDailyLimit = body.sendDailyLimit;
+        }
+        if (body.backupModelId !== undefined) {
+          if (body.backupModelId !== null && typeof body.backupModelId !== 'string') {
+            sendError(res, 400, 'validation_error', 'backupModelId must be a string or null.');
+            return;
+          }
+          patch.backupModelId =
+            typeof body.backupModelId === 'string' && body.backupModelId.trim()
+              ? body.backupModelId.trim()
+              : null;
+        }
+        const updated = this.harness.repos.bots.update(botId, patch);
+        sendJson(res, 200, { bot: updated });
+        return;
+      }
+
+      const botWorkingFolderMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/working-folder$/);
+      if (method === 'PUT' && botWorkingFolderMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.working_folder.update')) return;
+        const botId = decodeURIComponent(botWorkingFolderMatch[1]);
+        const body = await readJsonBody(req);
+        const modeParsed = WorkingFolderModeSchema.safeParse(body.mode);
+        if (!modeParsed.success) {
+          sendError(res, 400, 'validation_error', 'Field "mode" must be "private" or "custom".');
+          return;
+        }
+        const folderPath = typeof body.path === 'string' ? body.path : null;
+        const updated = this.harness.repos.bots.setWorkingFolder(
+          botId,
+          modeParsed.data,
+          folderPath,
+        );
+        sendJson(res, 200, { bot: updated });
+        return;
+      }
+
+      const botSendUsageMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/send-usage$/);
+      if (method === 'GET' && botSendUsageMatch?.[1]) {
+        const botId = decodeURIComponent(botSendUsageMatch[1]);
+        const bot = this.harness.getBot(botId);
+        if (!bot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const dateUtc = new Date().toISOString().slice(0, 10);
+        const usage = this.harness.repos.sendUsageDaily.get(botId, dateUtc);
+        sendJson(res, 200, {
+          policy: bot.sendPolicy,
+          limit: bot.sendDailyLimit,
+          usedToday: usage.usedCount,
+          dateUtc,
+        });
+        return;
+      }
+
+      const botAllowlistEntryMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/allowlist\/([^/]+)$/,
+      );
+      if (botAllowlistEntryMatch?.[1] && botAllowlistEntryMatch?.[2]) {
+        const botId = decodeURIComponent(botAllowlistEntryMatch[1]);
+        const entryId = decodeURIComponent(botAllowlistEntryMatch[2]);
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'bots.allowlist.update')) return;
+          const body = await readJsonBody(req);
+          const cmd =
+            typeof body.commandExact === 'string'
+              ? body.commandExact
+              : typeof body.command === 'string'
+                ? body.command
+                : '';
+          const updated = this.harness.repos.commandAllowlist.update(botId, entryId, cmd);
+          if (!updated) {
+            sendError(res, 404, 'not_found', `Allowlist entry ${entryId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { entry: updated });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'bots.allowlist.delete')) return;
+          const deleted = this.harness.repos.commandAllowlist.remove(botId, entryId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Allowlist entry ${entryId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { deleted: true });
+          return;
+        }
+      }
+
+      const botAllowlistMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/allowlist$/);
+      if (botAllowlistMatch?.[1]) {
+        const botId = decodeURIComponent(botAllowlistMatch[1]);
+        if (!this.harness.getBot(botId)) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        if (method === 'GET') {
+          const entries = this.harness.repos.commandAllowlist.listByBot(botId);
+          sendJson(res, 200, { entries });
+          return;
+        }
+        if (method === 'POST') {
+          if (!requireTrustedChannel(channel, res, 'bots.allowlist.add')) return;
+          const body = await readJsonBody(req);
+          const cmd =
+            typeof body.commandExact === 'string'
+              ? body.commandExact
+              : typeof body.command === 'string'
+                ? body.command
+                : '';
+          const entry = this.harness.repos.commandAllowlist.add(botId, cmd);
+          sendJson(res, 201, { entry });
+          return;
+        }
       }
 
       const botThreadsListMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/threads$/);
