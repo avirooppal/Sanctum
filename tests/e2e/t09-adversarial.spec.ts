@@ -370,28 +370,36 @@ test.describe('T-09 Adversarial QA: Memory, XSS, Permissions, Model Switch, Comp
     await page.getByTestId('settings-permissions-row').click();
     await expect(page.getByTestId('panel-permissions')).toBeVisible();
 
-    // Initial state should be ask_first & allowSendAsUser = false
+    // Initial state should be ask_first & sendPolicy = ask_each_time
     await expect(page.getByTestId('autonomy-option-ask_first')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await expect(page.getByTestId('send-as-user-toggle')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('send-policy-ask_each_time')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
-    // Change autonomy level ask_first -> full_access and toggle "Send in my name" on
+    // Change autonomy level ask_first -> full_access (confirming plain-words prompt) and set sendPolicy -> daily_limit
     await page.getByTestId('autonomy-option-full_access').click();
+    await expect(page.getByTestId('full-access-confirm')).toBeVisible();
+    await page.getByTestId('full-access-confirm-btn').click();
     await expect(page.getByTestId('autonomy-option-full_access')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await page.getByTestId('send-as-user-toggle').click();
-    await expect(page.getByTestId('send-as-user-toggle')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('send-policy-daily_limit').click();
+    await expect(page.getByTestId('send-policy-daily_limit')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     // Verify persisted in SQLite directly
     const dbBotRow = fixture.db
-      .prepare('SELECT autonomy_level, allow_send_as_user FROM bots WHERE id = ?')
-      .get(fixture.botId) as { autonomy_level: string; allow_send_as_user: number } | undefined;
+      .prepare('SELECT autonomy_level, send_policy FROM bots WHERE id = ?')
+      .get(fixture.botId) as { autonomy_level: string; send_policy: string } | undefined;
     expect(dbBotRow?.autonomy_level).toBe('full_access');
-    expect(dbBotRow?.allow_send_as_user).toBe(1);
+    expect(dbBotRow?.send_policy).toBe('daily_limit');
 
     // Close and reopen panel from drill-down, then back out and re-enter Permissions to verify persistence
     await page.getByTestId('panel-close-btn').click();
@@ -408,7 +416,10 @@ test.describe('T-09 Adversarial QA: Memory, XSS, Permissions, Model Switch, Comp
       'aria-checked',
       'true',
     );
-    await expect(page.getByTestId('send-as-user-toggle')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('send-policy-daily_limit')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await page.getByTestId('panel-back-btn').click();
 
     // Capture exact counts before model switch
@@ -432,7 +443,7 @@ test.describe('T-09 Adversarial QA: Memory, XSS, Permissions, Model Switch, Comp
     const botAfter = fixture.harness.getBot(fixture.botId);
     expect(botAfter?.modelId).toBe('mock-qwen2.5:14b');
     expect(botAfter?.autonomyLevel).toBe('full_access');
-    expect(botAfter?.allowSendAsUser).toBe(true);
+    expect(botAfter?.sendPolicy).toBe('daily_limit');
 
     const messagesAfter = fixture.harness.listMessages(threadsBefore[0]!.id);
     const memoriesAfter = fixture.harness.listMemories(fixture.botId);

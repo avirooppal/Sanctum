@@ -2445,6 +2445,7 @@ export function App() {
 
       <RightPanelShell
         bot={selectedBot}
+        bots={bots}
         theme={theme}
         open={panelOpen}
         offlineMode={offlineMode}
@@ -2467,6 +2468,17 @@ export function App() {
         onRequestDeleteBot={handleRequestDeleteBot}
         onBotUpdated={(updated) => {
           setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        }}
+        onChiefChanged={(chiefBot, previousChiefBotId) => {
+          setBots((prev) =>
+            prev.map((b) => {
+              if (b.id === chiefBot.id) return chiefBot;
+              if (previousChiefBotId && b.id === previousChiefBotId) {
+                return { ...b, isChiefOfStaff: false };
+              }
+              return b;
+            }),
+          );
         }}
       />
 

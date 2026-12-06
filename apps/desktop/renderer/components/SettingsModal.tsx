@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Archive, Download, Image, KeyRound, Plug, Shield, X } from 'lucide-react';
+import { Archive, Bot as BotIcon, Download, Image, KeyRound, Plug, Shield, X } from 'lucide-react';
 import type { Bot, ChatBackground, ProviderId } from '@sanctum/contracts';
 import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BackupTab } from './settings/BackupTab.js';
+import { BotsDefaultsTab } from './settings/BotsDefaultsTab.js';
 import { ConnectAppsTab } from './settings/ConnectAppsTab.js';
 import { MoveInTab } from './settings/MoveInTab.js';
 import { PrivacyUpdatesTab } from './settings/PrivacyUpdatesTab.js';
@@ -33,6 +34,7 @@ const NAV_ITEMS: ReadonlyArray<{
   readonly icon: typeof Plug;
 }> = [
   { id: 'apps', label: 'Connect apps', title: 'Connect apps & MCP', icon: Plug },
+  { id: 'bots', label: 'Bots', title: 'Defaults for new bots', icon: BotIcon },
   { id: 'appearance', label: 'Chat background', title: 'Chat background', icon: Image },
   { id: 'secrets', label: 'Secrets Vault', title: 'Secrets Vault', icon: KeyRound },
   { id: 'move_in', label: 'Move In', title: 'Move in from ChatGPT or Claude', icon: Download },
@@ -110,6 +112,7 @@ export function SettingsModal({
 
           <div className="settings-main-body">
             {activeTab === 'apps' && <ConnectAppsTab bots={bots} />}
+            {activeTab === 'bots' && <BotsDefaultsTab />}
             {activeTab === 'appearance' && (
               <BackgroundSettingsPanel
                 mode="global"

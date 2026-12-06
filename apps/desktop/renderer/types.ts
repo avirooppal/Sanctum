@@ -3,6 +3,7 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotCommandAllowlistEntry,
   BotDeletePreview,
   BotIntegration,
   BotMemory,
@@ -19,6 +20,7 @@ import type {
   MemoryProvenance,
   Message,
   ModelInfo,
+  NewBotDefaults,
   ProtocolEvent,
   ProviderId,
   Routine,
@@ -27,6 +29,7 @@ import type {
   SearchResult,
   SecretKind,
   SecretMetadata,
+  SendPolicy,
   Thread,
   ToolInvocation,
   UsageDaily,
@@ -328,7 +331,7 @@ export interface UpdateCheckResult {
   readonly message: string;
 }
 
-export type SettingsTabId = 'apps' | 'appearance' | 'secrets' | 'move_in' | 'backup' | 'privacy';
+export type SettingsTabId = 'apps' | 'bots' | 'appearance' | 'secrets' | 'move_in' | 'backup' | 'privacy';
 
 export interface UpdateThreadInput {
   readonly title?: string;
@@ -658,6 +661,80 @@ export interface SanctumBridgeApi {
     mode: WorkingFolderMode,
     path?: string | null,
   ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly updateBotPermissions: (
+    botId: string,
+    payload: {
+      autonomyLevel?: AutonomyLevel;
+      askBeforeContactingBots?: boolean;
+      sendPolicy?: SendPolicy;
+      sendDailyLimit?: number;
+      backupModelId?: string | null;
+    },
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly applyApprovalToAllChats: (
+    botId: string,
+    autonomyLevel?: AutonomyLevel,
+  ) => Promise<
+    DaemonIpcResponse<{
+      botId?: string;
+      autonomyLevel?: AutonomyLevel;
+      updatedThreads?: number;
+      message?: string;
+    }>
+  >;
+  readonly listAllowlist: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ entries?: BotCommandAllowlistEntry[]; message?: string }>>;
+  readonly addAllowlistCommand: (
+    botId: string,
+    commandExact: string,
+  ) => Promise<DaemonIpcResponse<{ entry?: BotCommandAllowlistEntry; message?: string }>>;
+  readonly updateAllowlistCommand: (
+    botId: string,
+    entryId: string,
+    commandExact: string,
+  ) => Promise<DaemonIpcResponse<{ entry?: BotCommandAllowlistEntry; message?: string }>>;
+  readonly deleteAllowlistCommand: (
+    botId: string,
+    entryId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean; message?: string }>>;
+  readonly getSendUsage: (
+    botId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      policy?: SendPolicy;
+      limit?: number;
+      usedToday?: number;
+      dateUtc?: string;
+      message?: string;
+    }>
+  >;
+  readonly setChiefOfStaff: (
+    botId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      chiefBot?: Bot;
+      previousChiefBotId?: string | null;
+      message?: string;
+    }>
+  >;
+  readonly removeChiefOfStaff: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly getChiefMetadata: () => Promise<
+    DaemonIpcResponse<{
+      minRecommendedParamsB?: number;
+      chiefBotId?: string | null;
+      measuredModels?: unknown[];
+      message?: string;
+    }>
+  >;
+  readonly getNewBotDefaults: () => Promise<
+    DaemonIpcResponse<{ defaults?: NewBotDefaults; message?: string }>
+  >;
+  readonly setNewBotDefaults: (
+    defaults: Partial<NewBotDefaults>,
+  ) => Promise<DaemonIpcResponse<{ defaults?: NewBotDefaults; message?: string }>>;
   readonly listInstalledSkills: () => Promise<
     DaemonIpcResponse<{ skills?: InstalledSkill[]; message?: string }>
   >;
