@@ -456,3 +456,25 @@ export const ToolInvocationSchema = z.object({
   finishedAt: IsoTimestampSchema.nullable().optional(),
 });
 export type ToolInvocation = z.infer<typeof ToolInvocationSchema>;
+
+// --- v1.3.1 Auto-Managed Local Companions ---
+export const COMPANION_NAMES = ['docker', 'searxng', 'firecrawl', 'bot_image'] as const;
+export const CompanionNameSchema = z.enum(COMPANION_NAMES);
+export type CompanionName = z.infer<typeof CompanionNameSchema>;
+
+export const CompanionStateSchema = z.enum([
+  'running',
+  'starting',
+  'stopped',
+  'unavailable',
+  'error',
+]);
+export type CompanionState = z.infer<typeof CompanionStateSchema>;
+
+export const CompanionStatusSchema = z.object({
+  name: CompanionNameSchema,
+  status: CompanionStateSchema,
+  detail: z.string().optional(),
+  url: z.string().optional(),
+});
+export type CompanionStatus = z.infer<typeof CompanionStatusSchema>;

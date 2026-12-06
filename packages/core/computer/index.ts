@@ -35,3 +35,13 @@ export {
   type DetectedRuntimeEngine,
   type DetectRuntimeOptions,
 } from './detect-runtime.js';
+
+export {
+  CompanionManager,
+  DEFAULT_DOCKER_DESKTOP_EXE,
+  DEFAULT_FIRECRAWL_IMAGE,
+  DEFAULT_SEARXNG_IMAGE,
+  FIRECRAWL_CONTAINER_NAME,
+  SEARXNG_CONTAINER_NAME,
+  type CompanionManagerOptions,
+} from './companion-manager.js';

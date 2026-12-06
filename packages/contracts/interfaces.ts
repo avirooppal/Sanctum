@@ -85,6 +85,7 @@ export interface ComputerSession {
   botId: string;
   containerId: string;
   novncWsUrl: string;
+  novncUrl?: string;
   playwrightEndpoint: string;
   status: 'running' | 'paused_for_human' | 'stopped';
   startedAt: string;

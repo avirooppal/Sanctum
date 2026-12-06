@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net';
 import {
   AutonomyLevelSchema,
   ChatBackgroundSchema,
+  COMPANION_NAMES,
+  CompanionNameSchema,
   IntegrationKindSchema,
   IntegrationProviderSchema,
   MemoryCategorySchema,
@@ -18,11 +20,13 @@ import {
   SuperpowerIdSchema,
   SuperpowerModeSchema,
   type ChatBackground,
+  type CompanionStatus,
   type ComputerSession,
   type ErrorCode,
   type IContainerRuntime,
   type ProtocolEvent,
 } from '@sanctum/contracts';
+import type { CompanionManager } from '@sanctum/core/computer';
 import type { AgentHarness } from '@sanctum/core/harness';
 import {
   DEFAULT_FIRECRAWL_LOCAL_URL,
@@ -54,6 +58,7 @@ export type RequestChannel = 'trusted_pipe' | 'http_stream';
 export interface DaemonServerOptions {
   readonly harness: AgentHarness;
   readonly containerRuntime?: IContainerRuntime;
+  readonly companionManager?: CompanionManager;
   readonly routineEngine?: RoutineEngine;
   readonly secretsVault?: SecretsVault;
   readonly connectorRegistry?: ConnectorRegistry;
@@ -221,6 +226,7 @@ function requireTrustedChannel(
 export class DaemonServer {
   private readonly harness: AgentHarness;
   private containerRuntime?: IContainerRuntime;
+  private companionManager?: CompanionManager;
   private readonly routineEngine?: RoutineEngine;
   private readonly secretsVault?: SecretsVault;
   private readonly connectorRegistry?: ConnectorRegistry;
@@ -239,6 +245,7 @@ export class DaemonServer {
   constructor(options: DaemonServerOptions) {
     this.harness = options.harness;
     this.containerRuntime = options.containerRuntime;
+    this.companionManager = options.companionManager;
     this.routineEngine = options.routineEngine;
     this.secretsVault = options.secretsVault;
     this.connectorRegistry = options.connectorRegistry;
@@ -251,6 +258,10 @@ export class DaemonServer {
 
   public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
     this.containerRuntime = runtime;
+  }
+
+  public setCompanionManager(manager: CompanionManager | undefined): void {
+    this.companionManager = manager;
   }
 
   public async start(): Promise<DaemonServerAddress> {
@@ -1958,6 +1969,42 @@ export class DaemonServer {
           unsubscribe();
           this.sseResponses.delete(res);
         });
+        return;
+      }
+
+      // --- Local Companions (Docker, SearXNG, Firecrawl Local, Bot Image) ---
+      if (method === 'GET' && pathname === '/v1/companions') {
+        const companions: CompanionStatus[] = this.companionManager
+          ? await this.companionManager.getStatuses()
+          : COMPANION_NAMES.map((name) => ({
+              name,
+              status: 'unavailable',
+              detail: 'Companion manager is not configured.',
+            }));
+        sendJson(res, 200, { companions });
+        return;
+      }
+
+      const companionStartMatch = pathname.match(/^\/v1\/companions\/([^/]+)\/start$/);
+      if (method === 'POST' && companionStartMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'companions.start')) return;
+        const rawName = decodeURIComponent(companionStartMatch[1]);
+        const parsedName = CompanionNameSchema.safeParse(rawName);
+        if (!parsedName.success) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            `Invalid companion "${rawName}". Must be one of: ${COMPANION_NAMES.join(', ')}.`,
+          );
+          return;
+        }
+        if (!this.companionManager) {
+          sendError(res, 503, 'provider_unavailable', 'Companion manager is not configured.');
+          return;
+        }
+        const companion = await this.companionManager.startCompanion(parsedName.data);
+        sendJson(res, 200, { companion });
         return;
       }
 

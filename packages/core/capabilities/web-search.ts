@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { z } from 'zod';
 import type { SourceCitation } from '@sanctum/contracts';
-import type { HarnessTool } from '../harness/index.js';
+import { ToolInfrastructureError, type HarnessTool } from '../harness/index.js';
 import { assertLoopbackUrl, LoopbackValidationError } from '../providers/index.js';
 import { isPrivateOrReservedIp } from '../security/index.js';
 
@@ -16,6 +16,7 @@ export interface SearxngClientOptions {
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
   readonly healthTimeoutMs?: number;
+  readonly ensureStarted?: () => Promise<boolean>;
 }
 
 export interface SearxngSearchResult {
@@ -105,6 +106,7 @@ export class SearxngClient {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private readonly healthTimeoutMs: number;
+  private readonly ensureStarted?: () => Promise<boolean>;
 
   constructor(options: SearxngClientOptions) {
     if (typeof options.baseUrl === 'string') {
@@ -115,6 +117,7 @@ export class SearxngClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SEARCH_TIMEOUT_MS;
     this.healthTimeoutMs = options.healthTimeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
+    this.ensureStarted = options.ensureStarted;
   }
 
   public getBaseUrl(): string {
@@ -154,11 +157,36 @@ export class SearxngClient {
 
     const { signal, cleanup } = createCombinedSignal(this.timeoutMs, options?.signal);
     try {
-      const response = await this.fetchImpl(endpoint.toString(), {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal,
-      });
+      let response: Response;
+      try {
+        response = await this.fetchImpl(endpoint.toString(), {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal,
+        });
+      } catch (firstErr) {
+        if (this.ensureStarted && !options?.signal?.aborted) {
+          const started = await this.ensureStarted().catch(() => false);
+          if (started) {
+            response = await this.fetchImpl(endpoint.toString(), {
+              method: 'GET',
+              headers: { accept: 'application/json' },
+              signal,
+            });
+          } else {
+            throw new ToolInfrastructureError(
+              'searxng',
+              `Local SearXNG not running on ${new URL(baseUrl).host} and could not be auto-started.`,
+            );
+          }
+        } else {
+          const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          throw new ToolInfrastructureError(
+            'searxng',
+            `Local SearXNG not running on ${new URL(baseUrl).host}: ${msg}`,
+          );
+        }
+      }
 
       if (!response.ok) {
         const bodyText = await response.text().catch(() => '');

@@ -7,6 +7,7 @@ import { openDatabase, StorageRepositories } from '@sanctum/core/storage';
 import { LmStudioProvider, OllamaProvider } from '@sanctum/core/providers';
 import { AgentHarness } from '@sanctum/core/harness';
 import {
+  BuiltinLocalReader,
   CheckpointStore,
   createLocalSuperpowerTools,
   createSandboxAndBrowserTools,
@@ -16,12 +17,14 @@ import {
   DEFAULT_SEARXNG_URL,
   FirecrawlLocalClient,
   HostFolderSandbox,
+  HybridWebReader,
   PlanModeManager,
   RagVault,
   SearxngClient,
   WindowsRecycleBinAdapter,
 } from '@sanctum/core/capabilities';
 import {
+  CompanionManager,
   detectContainerRuntime,
   DockerWslRuntime,
   PodmanWslRuntime,
@@ -106,15 +109,30 @@ async function main(): Promise<void> {
   });
 
   let harnessRef: AgentHarness | null = null;
+  const companionManager = new CompanionManager({ dataDir });
 
   const searxngClient = new SearxngClient({
     baseUrl: () => repos.settings.getString('searxng_url', DEFAULT_SEARXNG_URL),
     isOfflineMode: () => harnessRef?.isOfflineMode() ?? false,
+    ensureStarted: async () => {
+      const status = await companionManager.startCompanion('searxng');
+      return status.status === 'running';
+    },
   });
 
   const firecrawlClient = new FirecrawlLocalClient({
     baseUrl: () => repos.settings.getString('firecrawl_local_url', DEFAULT_FIRECRAWL_LOCAL_URL),
     isOfflineMode: () => harnessRef?.isOfflineMode() ?? false,
+    bearerToken: () => companionManager.getFirecrawlToken(),
+  });
+
+  const builtinLocalReader = new BuiltinLocalReader({
+    isOfflineMode: () => harnessRef?.isOfflineMode() ?? false,
+  });
+
+  const hybridWebReader = new HybridWebReader({
+    firecrawl: firecrawlClient,
+    builtin: builtinLocalReader,
   });
 
   const localTools = createLocalSuperpowerTools({
@@ -133,7 +151,7 @@ async function main(): Promise<void> {
   });
 
   const webSearchTool = createWebSearchTool(searxngClient);
-  const webReadTools = createWebReadTools(firecrawlClient);
+  const webReadTools = createWebReadTools(hybridWebReader);
 
   const mcpManager = new McpClientManager({
     db,
@@ -165,6 +183,8 @@ async function main(): Promise<void> {
         firecrawlClient.probeHealth(),
       ]);
       const hasContainer = Boolean(containerRuntimeRef.current);
+      const webSearchAvailable =
+        searxHealth.available || hasContainer || companionManager.hasDockerDesktopInstalled();
       return {
         run_commands: {
           available: hasContainer,
@@ -179,12 +199,17 @@ async function main(): Promise<void> {
             : { unavailableReason: 'Install Podman or start Docker Desktop in WSL2 to unlock.' }),
         },
         web_search: {
-          available: searxHealth.available,
-          ...(searxHealth.available ? {} : { unavailableReason: searxHealth.reason }),
+          available: webSearchAvailable,
+          ...(webSearchAvailable ? {} : { unavailableReason: searxHealth.reason }),
         },
         web_read: {
-          available: firecrawlHealth.available,
-          ...(firecrawlHealth.available ? {} : { unavailableReason: firecrawlHealth.reason }),
+          available: true,
+          ...(firecrawlHealth.available
+            ? {}
+            : {
+                unavailableReason:
+                  'Using built-in local reader (start Firecrawl Local for enhanced JS extraction).',
+              }),
         },
       };
     },
@@ -211,6 +236,7 @@ async function main(): Promise<void> {
     pipePath,
     httpPort: 0,
     containerRuntime: containerRuntimeRef.current,
+    companionManager,
     routineEngine,
     secretsVault,
     connectorRegistry,
@@ -262,6 +288,20 @@ async function main(): Promise<void> {
           : new DockerWslRuntime({
               proxyUrl: proxyAddr.url,
               useWslWrapper: detection.dockerViaWsl,
+              ensureEngineReady: async () => {
+                const res = await companionManager.ensureDockerEngine();
+                if (!res.ok) {
+                  throw new Error(`Docker Desktop is not running: ${res.detail}`);
+                }
+              },
+              ensureImageReady: async () => {
+                const status = await companionManager.startCompanion('bot_image');
+                if (status.status !== 'running') {
+                  throw new Error(
+                    status.detail || 'Failed to build sandbox image sanctum-bot:latest.',
+                  );
+                }
+              },
             });
       containerRuntimeRef.current = runtime;
       harness.setContainerRuntime(runtime);

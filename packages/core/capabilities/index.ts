@@ -38,6 +38,7 @@ export {
 export {
   HostFolderSandbox,
   isCanonicalPathInside,
+  resolveModelPathAgainstGrants,
   type FolderGrantsReader,
 } from './folder-sandbox.js';
 
@@ -70,7 +71,21 @@ export {
   type FirecrawlCrawlResult,
   type FirecrawlLocalClientOptions,
   type FirecrawlScrapeResult,
+  type WebReadClientLike,
 } from './firecrawl-local.js';
+
+export {
+  BuiltinLocalReader,
+  HybridWebReader,
+  extractHtmlTitle,
+  htmlToMarkdown,
+  isPathAllowedByRobots,
+  parseRobotsTxt,
+  type BuiltinLocalReaderOptions,
+  type WebCrawlResult,
+  type WebReadBackend,
+  type WebReadResult,
+} from './web-tools.js';
 
 export {
   createSandboxAndBrowserTools,

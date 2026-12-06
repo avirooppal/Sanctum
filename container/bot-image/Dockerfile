@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-core \
     novnc \
     openbox \
+    python3 \
     tini \
     websockify \
     x11vnc \
@@ -51,7 +52,8 @@ RUN npm init -y >/dev/null 2>&1 \
 
 COPY bridge.mjs /opt/sanctum-bridge/bridge.mjs
 COPY entrypoint.sh /opt/sanctum-bridge/entrypoint.sh
-RUN chmod 0755 /opt/sanctum-bridge/entrypoint.sh \
+RUN sed -i 's/\r$//' /opt/sanctum-bridge/entrypoint.sh \
+    && chmod 0755 /opt/sanctum-bridge/entrypoint.sh \
     && chmod 0644 /opt/sanctum-bridge/bridge.mjs
 
 # Runtime environment (proxy vars overridden at container start by daemon)

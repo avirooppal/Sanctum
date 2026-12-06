@@ -22,6 +22,18 @@ export interface FirecrawlLocalClientOptions {
   readonly timeoutMs?: number;
   readonly healthTimeoutMs?: number;
   readonly cloudModeEnv?: string;
+  readonly bearerToken?: string | (() => string | undefined);
+}
+
+export interface WebReadClientLike {
+  scrape(
+    url: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<FirecrawlScrapeResult & { readonly backend?: string }>;
+  crawl(
+    url: string,
+    options?: FirecrawlCrawlOptions,
+  ): Promise<FirecrawlCrawlResult & { readonly backend?: string }>;
 }
 
 export interface FirecrawlScrapeResult {
@@ -89,6 +101,7 @@ export class FirecrawlLocalClient {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
   private readonly healthTimeoutMs: number;
+  private readonly bearerTokenOrGetter?: string | (() => string | undefined);
 
   constructor(options: FirecrawlLocalClientOptions) {
     const cloudMode = (options.cloudModeEnv ?? process.env.FIRECRAWL_CLOUD ?? 'off')
@@ -110,6 +123,18 @@ export class FirecrawlLocalClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.healthTimeoutMs = options.healthTimeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
+    this.bearerTokenOrGetter = options.bearerToken;
+  }
+
+  private getAuthHeaders(): Record<string, string> {
+    const token =
+      typeof this.bearerTokenOrGetter === 'function'
+        ? this.bearerTokenOrGetter()
+        : this.bearerTokenOrGetter;
+    if (token && token.trim()) {
+      return { authorization: `Bearer ${token.trim()}` };
+    }
+    return {};
   }
 
   public getBaseUrl(): string {
@@ -212,6 +237,7 @@ export class FirecrawlLocalClient {
           'content-type': 'application/json',
           accept: 'application/json',
           'x-firecrawl-cloud': 'off',
+          ...this.getAuthHeaders(),
         },
         body: JSON.stringify({
           url: targetUrl,
@@ -284,6 +310,7 @@ export class FirecrawlLocalClient {
           'content-type': 'application/json',
           accept: 'application/json',
           'x-firecrawl-cloud': 'off',
+          ...this.getAuthHeaders(),
         },
         body: JSON.stringify({
           url: startUrl,
@@ -339,6 +366,7 @@ export class FirecrawlLocalClient {
             headers: {
               accept: 'application/json',
               'x-firecrawl-cloud': 'off',
+              ...this.getAuthHeaders(),
             },
             signal,
           });
@@ -453,13 +481,13 @@ const WebCrawlInputSchema = z.object({
  * Power 6 (`web_read`): `web_read` and `web_crawl` backed by local Firecrawl (`FIRECRAWL_CLOUD=off`),
  * host pre-flight SSRF checks, robots.txt enforcement, `<untrusted_web_content>` taint, and citations.
  */
-export function createWebReadTools(client: FirecrawlLocalClient): HarnessTool[] {
+export function createWebReadTools(client: WebReadClientLike): HarnessTool[] {
   return [
     {
       name: 'web_read',
       powerId: 'web_read',
       description:
-        'Read and convert a public webpage to clean Markdown via local Firecrawl (FIRECRAWL_CLOUD=off).',
+        'Read and convert a public webpage to clean Markdown (prefers local Firecrawl when running, falls back to built-in local reader).',
       riskClass: 'read',
       untrustedOutput: 'web',
       zodSchema: WebReadInputSchema as unknown as z.ZodType<Record<string, unknown>>,
@@ -486,11 +514,13 @@ export function createWebReadTools(client: FirecrawlLocalClient): HarnessTool[] 
             url: result.url,
             title: result.title ?? null,
             markdownBytes: Buffer.byteLength(result.markdown, 'utf8'),
+            ...(result.backend ? { backend: result.backend } : {}),
           },
         });
         return JSON.stringify({
           url: result.url,
           ...(result.title ? { title: result.title } : {}),
+          ...(result.backend ? { backend: result.backend } : {}),
           markdown: result.markdown,
         });
       },
@@ -499,7 +529,7 @@ export function createWebReadTools(client: FirecrawlLocalClient): HarnessTool[] 
       name: 'web_crawl',
       powerId: 'web_read',
       description:
-        'Crawl a public website via local Firecrawl with robots.txt enforced (limit <= 20, maxDepth <= 3).',
+        'Crawl a public website with robots.txt enforced (limit <= 20, maxDepth <= 3; prefers local Firecrawl, falls back to built-in local reader).',
       riskClass: 'read',
       untrustedOutput: 'web',
       zodSchema: WebCrawlInputSchema as unknown as z.ZodType<Record<string, unknown>>,
@@ -546,6 +576,7 @@ export function createWebReadTools(client: FirecrawlLocalClient): HarnessTool[] 
             limit: crawlRes.limit,
             maxDepth: crawlRes.maxDepth,
             pageCount: boundedPages.length,
+            ...(crawlRes.backend ? { backend: crawlRes.backend } : {}),
           },
         });
 
@@ -553,6 +584,7 @@ export function createWebReadTools(client: FirecrawlLocalClient): HarnessTool[] 
           startUrl: crawlRes.startUrl,
           limit: crawlRes.limit,
           maxDepth: crawlRes.maxDepth,
+          ...(crawlRes.backend ? { backend: crawlRes.backend } : {}),
           count: boundedPages.length,
           pages: boundedPages,
         });

@@ -17,6 +17,12 @@ export {
 } from './tool-call-parser.js';
 
 export {
+  ToolInfrastructureError,
+  isToolInfrastructureError,
+  looksLikeInfrastructureError,
+} from './tool-errors.js';
+
+export {
   AgentHarness,
   type AgentHarnessOptions,
   type BotToolResolver,

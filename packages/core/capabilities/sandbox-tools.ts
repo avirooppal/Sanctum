@@ -1,7 +1,11 @@
 import net from 'node:net';
 import { z } from 'zod';
 import type { ActionResult, IContainerRuntime, SourceCitation } from '@sanctum/contracts';
-import type { HarnessTool, ToolExecutionContext } from '../harness/index.js';
+import {
+  ToolInfrastructureError,
+  type HarnessTool,
+  type ToolExecutionContext,
+} from '../harness/index.js';
 import {
   isPrivateOrReservedIp,
   validateEgressUrl,
@@ -166,7 +170,8 @@ export function createSandboxAndBrowserTools(
   const resolveRuntime = (): IContainerRuntime => {
     const rt = options.getContainerRuntime?.() ?? options.containerRuntime;
     if (!rt) {
-      throw new Error(
+      throw new ToolInfrastructureError(
+        'docker',
         'Sandbox container runtime is unavailable. Install Podman or start Docker Desktop in WSL2.',
       );
     }
