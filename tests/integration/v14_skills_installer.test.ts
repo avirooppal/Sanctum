@@ -347,7 +347,7 @@ describe('T-24: Direct GitHub skills.sh Installer, Lazy Loading & Token Cost', (
     });
 
     // Install 6 skills
-    const skills = [];
+    const skills: Array<ReturnType<typeof repos.installedSkills.upsert>> = [];
     for (let i = 1; i <= 6; i++) {
       const s = repos.installedSkills.upsert({
         slug: `acme/skill-${i}`,

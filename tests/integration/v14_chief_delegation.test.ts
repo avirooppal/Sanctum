@@ -160,7 +160,7 @@ function sendRawRequest(
 describe('T-25: Chief of Staff Delegation Engine & Single-Chief Enforcement', () => {
   it('exposes ONLY the 5 delegation tools to the Chief (0 file/command/web tools) and wraps worker reply as untrusted data', async () => {
     const dir = createTempDir();
-    const db = openDatabase(path.join(dir, 'sanctum.db'));
+    const db = openDatabase({ filename: path.join(dir, 'sanctum.db') });
     runMigrations(db);
     const auditLog = new AuditLog({
       auditPath: path.join(dir, 'audit.jsonl'),
@@ -292,7 +292,7 @@ describe('T-25: Chief of Staff Delegation Engine & Single-Chief Enforcement', ()
 
   it('enforces Always-Ask on propose_new_bot even under full_access', async () => {
     const dir = createTempDir();
-    const db = openDatabase(path.join(dir, 'sanctum.db'));
+    const db = openDatabase({ filename: path.join(dir, 'sanctum.db') });
     runMigrations(db);
     const auditLog = new AuditLog({
       auditPath: path.join(dir, 'audit.jsonl'),
@@ -371,7 +371,7 @@ describe('T-25: Chief of Staff Delegation Engine & Single-Chief Enforcement', ()
 
   it('enforces askBeforeContactingBots approval gate, max 5 tasks cap, duplicate loop breaker, and depth=1', async () => {
     const dir = createTempDir();
-    const db = openDatabase(path.join(dir, 'sanctum.db'));
+    const db = openDatabase({ filename: path.join(dir, 'sanctum.db') });
     runMigrations(db);
     const auditLog = new AuditLog({
       auditPath: path.join(dir, 'audit.jsonl'),
@@ -513,7 +513,7 @@ describe('T-25: Chief of Staff Delegation Engine & Single-Chief Enforcement', ()
 
   it('enforces atomic single-chief transfer and removal over Named Pipe and returns 403 over HTTP', async () => {
     const dir = createTempDir();
-    const db = openDatabase(path.join(dir, 'sanctum.db'));
+    const db = openDatabase({ filename: path.join(dir, 'sanctum.db') });
     runMigrations(db);
     const auditLog = new AuditLog({
       auditPath: path.join(dir, 'audit.jsonl'),

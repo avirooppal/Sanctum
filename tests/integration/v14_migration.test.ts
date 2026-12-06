@@ -325,7 +325,6 @@ describe('T-22: v1.4 Data Model, Contracts & Non-Destructive Migration 005', () 
     const pipePath = `\\\\.\\pipe\\sanctum-t22-test-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const daemon = new DaemonServer({
       harness,
-      auditLog,
       dataDir: dir,
       pipePath,
     });

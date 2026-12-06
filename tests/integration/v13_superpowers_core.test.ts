@@ -477,7 +477,6 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
         toolName: 'delete_file',
         args: { path: 'a.txt' },
         powerId: 'delete_files',
-        superpowerMode: 'allow',
       }).decision,
     ).toBe('ask');
 

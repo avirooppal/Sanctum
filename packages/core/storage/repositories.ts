@@ -3361,9 +3361,15 @@ export class StorageRepositories {
     },
 
     has: (botId: string, commandExact: string): boolean => {
+      let trimmed: string;
+      try {
+        trimmed = validateAllowlistCommand(commandExact);
+      } catch {
+        return false;
+      }
       const row = this.db
         .prepare('SELECT 1 AS ok FROM bot_command_allowlist WHERE bot_id = ? AND command_exact = ?')
-        .get(botId, commandExact.trim()) as { ok: number } | undefined;
+        .get(botId, trimmed) as { ok: number } | undefined;
       return Boolean(row);
     },
   };

@@ -14,7 +14,7 @@ import type { IModelProvider, ProviderId } from '@sanctum/contracts';
 import { AgentHarness } from '@sanctum/core/harness';
 import { MockModelProvider } from '@sanctum/core/providers';
 import { AuditLog } from '@sanctum/core/security';
-import { openDatabase, type DatabaseHandle } from '@sanctum/core/storage';
+import { openDatabase } from '@sanctum/core/storage';
 import { DaemonServer } from '@sanctum/daemon';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,7 @@ const electronMainEntry = path.join(repoRoot, 'apps/desktop/dist/main/index.js')
 
 interface ChiefUiFixture {
   tmpDir: string;
-  db: DatabaseHandle;
+  db: ReturnType<typeof openDatabase>;
   harness: AgentHarness;
   daemon: DaemonServer;
   httpUrl: string;
