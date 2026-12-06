@@ -37,8 +37,11 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-18` | Superpowers Settings UI in Bot Creation & Right Bot Panel + Folder Picker *(Frontend)* | `done` | `T-17` | `02`, `06`, `07` | `feat/t18-superpowers-ui` |
 | `T-19` | In-Chat Tool Call Lines, Diffs + Undo Checkpoints, Web Citations & Live Takeover *(Frontend)* | `done` | `T-18` | `02`, `06`, `07` | `feat/t19-agent-chat-ux` |
 
+| `T-20` | Live Tool Reliability: Path Resolution, Fail-Fast Runtime Errors, Auto-Managed Docker Companions (SearXNG, Firecrawl Local, Bot Sandbox Image) *(Backend)* | `in progress` | `T-19` | `02`, `03`, `05`, `07` | `feat/t20-live-tools-backend` |
+| `T-21` | Koala Avatar, Companion Status/Start UI, Clean Tool Error Presentation *(Frontend)* | `blocked` | `T-20` | `02`, `06`, `07` | `feat/t21-live-tools-ui` |
+
 ## Next Unblocked Tickets
-- None — all `T-01` through `T-19` (MVP v1.0, v1.1 UX, v1.2 Workspace Indicator, v1.3 Bot Superpowers) are `done`.
+- **`T-20`** (v1.3.1 live-tool hotfix). User report 2026-12-06: (1) `create file desktop/dogs/dogs.py` resolved to `Desktop\desktop\dogs` (grant basename duplicated); (2) `sandbox_run` failed because Docker Desktop daemon was stopped, then run idled to 120s timeout; (3) Web search / crawl `Unavailable` (no SearXNG / Firecrawl running); (4) Computer tab `Start now` fails (Docker stopped, no bot image). Add `koala.webp` avatar.
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
