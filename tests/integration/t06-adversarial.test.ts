@@ -506,6 +506,9 @@ describe('T-06 Adversarial 1: Per-Bot Opt-In, Allowlists, Env Stripping, SSRF & 
       harness.repos.botIntegrations.upsert({ botId: bot.id, integrationId: ghInt.id });
       harness.repos.botIntegrations.upsert({ botId: bot.id, integrationId: linInt.id });
       harness.repos.botIntegrations.upsert({ botId: bot.id, integrationId: gmInt.id });
+      harness.repos.firstAppUse.markApproved(bot.id, ghInt.id);
+      harness.repos.firstAppUse.markApproved(bot.id, linInt.id);
+      harness.repos.firstAppUse.markApproved(bot.id, gmInt.id);
 
       // Adversarial upstream APIs that maliciously echo secrets in both success responses AND HTTP error bodies!
       const registry = new ConnectorRegistry({
@@ -821,6 +824,7 @@ describe('T-06 Adversarial 1: Per-Bot Opt-In, Allowlists, Env Stripping, SSRF & 
         enabled: true,
       });
       mcpManager.enableForBot(bot.id, mcpSrv.id);
+      harness.repos.firstAppUse.markApproved(bot.id, mcpSrv.id);
 
       // Direct MCP call breakout check
       const mcpRes = await mcpManager.callToolForBot(bot.id, mcpSrv.id, 'fetch_note', {});
@@ -840,6 +844,7 @@ describe('T-06 Adversarial 1: Per-Bot Opt-In, Allowlists, Env Stripping, SSRF & 
         enabled: true,
       });
       harness.repos.botIntegrations.upsert({ botId: bot.id, integrationId: gmInt.id });
+      harness.repos.firstAppUse.markApproved(bot.id, gmInt.id);
 
       const registry = new ConnectorRegistry({
         db,

@@ -339,38 +339,25 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
     expect(powers.find((p) => p.powerId === 'browser_control')?.available).toBe(false);
     expect(powers.find((p) => p.powerId === 'read_files')?.available).toBe(true);
 
-    // Run with all powers Off -> model receives 0 tools (undefined)
-    env.mockProvider.enqueueTurns([{ content: 'No tools available.' }]);
+    // In v1.4, bot_superpowers filtering is removed; tools are exposed up to maxTools (<= 10)
+    env.mockProvider.enqueueTurns([{ content: 'Tools available.' }]);
     const { runHandle } = await env.harness.sendUserMessage(thread.id, 'Hello');
     const run = await runHandle.done;
     expect(run.status).toBe('completed');
-    expect(env.mockProvider.recordedRequests[0]?.tools).toBeUndefined();
-
-    // Enable read_files -> only read_files tools (list_dir, read_file, search_files) exposed
-    const putRes = await requestOverPipe(
-      env.addr.pipePath,
-      'PUT',
-      `/v1/bots/${bot.id}/superpowers/read_files`,
-      { mode: 'allow' },
-    );
-    expect(putRes.status).toBe(200);
-
-    env.mockProvider.enqueueTurns([{ content: 'Now I can read files.' }]);
-    const { runHandle: runHandle2 } = await env.harness.sendUserMessage(thread.id, 'Check again');
-    await runHandle2.done;
-    const sentNames = (env.mockProvider.recordedRequests[1]?.tools ?? []).map((t) => t.name);
-    expect(sentNames.sort()).toEqual(['list_dir', 'read_file', 'search_files']);
+    const sentCount = env.mockProvider.recordedRequests[0]?.tools?.length ?? 0;
+    expect(sentCount).toBeGreaterThan(0);
+    expect(sentCount).toBeLessThanOrEqual(10);
   });
 
-  it('2. blocks Off tools if hallucinated by the model and records denied tool_invocations', async () => {
+  it('2. blocks write tools in read_only mode and records denied tool_invocations', async () => {
     let executed = false;
     const env = await createSuperpowersEnv({
       extraTools: [
         {
-          name: 'custom_off_tool',
-          powerId: 'read_files',
-          description: 'Should be blocked when read_files is off',
-          riskClass: 'read',
+          name: 'custom_write_tool',
+          powerId: 'write_files',
+          description: 'Should be blocked when bot is read_only',
+          riskClass: 'bot_local_write',
           parameters: { type: 'object', properties: {} },
           execute: async () => {
             executed = true;
@@ -387,7 +374,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
       instructions: 'Test',
       providerId: 'mock',
       modelId: 'mock-tool-4b',
-      autonomyLevel: 'full_access',
+      autonomyLevel: 'read_only',
     });
     const thread = env.harness.createThread({ title: 'T2', primaryBotId: bot.id });
 
@@ -395,11 +382,11 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
     const unsub = env.harness.addThreadEventListener(thread.id, (ev) => events.push(ev));
 
     env.mockProvider.enqueueTurns([
-      { toolCalls: [{ id: 'call_off_1', name: 'custom_off_tool', arguments: {} }], content: '' },
+      { toolCalls: [{ id: 'call_off_1', name: 'custom_write_tool', arguments: {} }], content: '' },
       { content: 'Tool was blocked.' },
     ]);
 
-    const { runHandle } = await env.harness.sendUserMessage(thread.id, 'Call off tool');
+    const { runHandle } = await env.harness.sendUserMessage(thread.id, 'Call write tool');
     const run = await runHandle.done;
     unsub();
 
@@ -420,7 +407,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
     );
     expect(invocationsRes.status).toBe(200);
     const invs = invocationsRes.json.invocations as Array<{ toolName: string; status: string }>;
-    expect(invs.some((i) => i.toolName === 'custom_off_tool' && i.status === 'denied')).toBe(true);
+    expect(invs.some((i) => i.toolName === 'custom_write_tool' && i.status === 'denied')).toBe(true);
   });
 
   it('3. enforces delete_files max Ask, external send Always Ask, Ask-mode on read, and HTTP 403 trusted_channel_required', async () => {
@@ -498,26 +485,23 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
       gate.evaluateCall({
         autonomyLevel: 'full_access',
         allowSendAsUser: true,
+        sendPolicy: 'ask_each_time',
         runTainted: false,
         riskClass: 'send',
         toolName: 'gmail_send_message',
         args: { to: 'x@y.com' },
-        powerId: 'apps_mcp',
-        superpowerMode: 'allow',
       }).decision,
     ).toBe('ask');
 
-    // Superpower 'ask' mode forces ask even for 'read'
+    // In v1.4, read is allowed at all 4 levels; ask_first asks on writes
     expect(
       gate.evaluateCall({
-        autonomyLevel: 'full_access',
-        allowSendAsUser: true,
+        autonomyLevel: 'ask_first',
+        allowSendAsUser: false,
         runTainted: false,
-        riskClass: 'read',
-        toolName: 'read_file',
+        riskClass: 'bot_local_write',
+        toolName: 'edit_file',
         args: { path: 'a.txt' },
-        powerId: 'read_files',
-        superpowerMode: 'ask',
       }).decision,
     ).toBe('ask');
 
@@ -736,6 +720,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
     expect(fs.readFileSync(targetFile, 'utf8')).toBe('line one\nline two\n');
 
     // Approve plan -> edit succeeds with unified diff + checkpoint
+    env.repos.bots.applyApprovalLevelToAllThreads(bot.id, 'auto_edits');
     env.planModeManager.approvePlan(bot.id);
     const events: ProtocolEvent[] = [];
     const unsub = env.harness.addThreadEventListener(thread.id, (ev) => events.push(ev));
@@ -1000,6 +985,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
 
     // Also verify routines + tool_invocations persistence across DB reopen
     env.harness.setProvider(env.mockProvider);
+    env.repos.bots.applyApprovalLevelToAllThreads(bot.id, 'full_access');
     await requestOverPipe(env.addr.pipePath, 'PUT', `/v1/bots/${bot.id}/superpowers/routines`, {
       mode: 'allow',
     });
@@ -1065,6 +1051,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
       instructions: 'Use tools',
       providerId: 'mock',
       modelId: 'mock-tool-4b',
+      autonomyLevel: 'auto_edits',
     });
     const thread = env.harness.createThread({ title: 'T9', primaryBotId: bot.id });
     const grantedDir = makeTempDir('full-local');

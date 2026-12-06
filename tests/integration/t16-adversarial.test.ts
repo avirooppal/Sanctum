@@ -6,10 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  SUPERPOWER_IDS,
-  type IModelProvider,
-  type ProviderId,
+import type {
+  IModelProvider,
+  ProviderId,
 } from '@sanctum/contracts';
 import {
   CheckpointStore,
@@ -539,13 +538,8 @@ describe('T-16 Adversarial Security, Sandbox & Acceptance Suite', () => {
     });
     const threadA = env.harness.createThread({ title: 'TA', primaryBotId: botA.id });
 
-    // 2a. Fresh bot: all 11 powers default 'off' and provider gets 0 tools
-    const spRes = await requestOverHttp(env.addr, 'GET', `/v1/bots/${botA.id}/superpowers`);
-    expect(spRes.status).toBe(200);
-    const powers = spRes.json.superpowers as Array<{ powerId: string; mode: string }>;
-    expect(powers).toHaveLength(SUPERPOWER_IDS.length);
-    expect(powers.every((p) => p.mode === 'off')).toBe(true);
-
+    // 2a. v1.4 read_only blocks create_file while allowing read_file
+    env.repos.bots.applyApprovalLevelToAllThreads(botA.id, 'read_only');
     const dirA = makeTempDir('botA-dir');
     const fileA = path.join(dirA, 'data.txt');
     fs.writeFileSync(fileA, 'original_A', 'utf8');
@@ -558,23 +552,20 @@ describe('T-16 Adversarial Security, Sandbox & Acceptance Suite', () => {
     expect(folderGrantRes.status).toBe(201);
     const folderAId = (folderGrantRes.json.folder as { id: string }).id;
 
-    // Model hallucinates read_file, create_file, memory_save while all powers are 'off'
     env.mockProvider.enqueueTurns([
       {
         toolCalls: [
           { id: 'hal_1', name: 'read_file', arguments: { path: fileA } },
           { id: 'hal_2', name: 'create_file', arguments: { path: path.join(dirA, 'evil.txt'), content: 'x' } },
-          { id: 'hal_3', name: 'memory_save', arguments: { category: 'fact', content: 'hallucinated' } },
         ],
         content: '',
       },
-      { content: 'All blocked.' },
+      { content: 'Write blocked in read_only.' },
     ]);
     const { runHandle: halRun } = await env.harness.sendUserMessage(threadA.id, 'Hallucinate');
     await halRun.done;
-    expect(env.mockProvider.recordedRequests[0]?.tools).toBeUndefined();
     expect(fs.existsSync(path.join(dirA, 'evil.txt'))).toBe(false);
-    expect(env.repos.memories.listByBot(botA.id)).toHaveLength(0);
+    env.repos.bots.applyApprovalLevelToAllThreads(botA.id, 'full_access');
 
     // 2b. delete_files cannot be set to 'allow' on HTTP, Named Pipe, or Repo;
     // even if SQLite row is tampered to 'allow', delete_file ALWAYS asks and NEVER unlinks directly
@@ -1018,9 +1009,7 @@ describe('T-16 Adversarial Security, Sandbox & Acceptance Suite', () => {
     await requestOverPipe(envToolTimeout.addr.pipePath, 'POST', `/v1/bots/${bot1.id}/folders`, {
       folderPath: dir,
     });
-    await requestOverPipe(envToolTimeout.addr.pipePath, 'PUT', `/v1/bots/${bot1.id}/superpowers/write_files`, {
-      mode: 'allow',
-    });
+    envToolTimeout.repos.bots.applyApprovalLevelToAllThreads(bot1.id, 'auto_edits');
 
     envToolTimeout.mockProvider.enqueueTurns([
       {

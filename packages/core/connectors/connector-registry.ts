@@ -99,6 +99,7 @@ export class ConnectorRegistry {
           resolved.push({
             ...t,
             powerId: 'apps_mcp',
+            integrationId: integration.id,
           });
         }
       } else if (
@@ -112,6 +113,7 @@ export class ConnectorRegistry {
           resolved.push({
             name: `mcp_${integration.id}_${descriptor.name}`,
             powerId: 'apps_mcp',
+            integrationId: integration.id,
             description: descriptor.description,
             parameters: descriptor.inputSchema,
             riskClass: 'app_write',

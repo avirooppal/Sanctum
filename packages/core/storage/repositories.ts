@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3';
 import {
   MAX_MEMORIES_PER_BOT,
   MAX_MEMORY_CHARS,
+  NewBotDefaultsSchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
   normalizeAutonomyLevel,
@@ -35,6 +36,7 @@ import {
   type MemoryCategory,
   type MemoryProvenance,
   type Message,
+  type NewBotDefaults,
   type ProviderId,
   type RiskCategory,
   type Routine,
@@ -66,6 +68,25 @@ export class StorageError extends Error {
     this.name = 'StorageError';
     this.code = code;
   }
+}
+
+const FORBIDDEN_ALLOWLIST_RE = /[*?[\];|`><\r\n]|&&|\|\||\$\(/;
+
+export function validateAllowlistCommand(commandExact: string): string {
+  if (typeof commandExact !== 'string') {
+    throw new StorageError('validation_error', 'Command must be a string.');
+  }
+  const trimmed = commandExact.trim();
+  if (!trimmed) {
+    throw new StorageError('validation_error', 'Command cannot be empty.');
+  }
+  if (FORBIDDEN_ALLOWLIST_RE.test(trimmed)) {
+    throw new StorageError(
+      'validation_error',
+      'Allowlist commands must be exact commands without wildcards or shell metacharacters (*, ?, [, ], ;, |, &&, ||, `, $(, >, <, newline).',
+    );
+  }
+  return trimmed;
 }
 
 export function generateId(prefix: string): string {
@@ -929,7 +950,7 @@ export class StorageRepositories {
           input.askBeforeContactingBots === false ? 0 : 1,
           input.workingFolderMode ?? (input.workingFolderPath ? 'custom' : 'private'),
           input.workingFolderPath ?? null,
-          input.sendPolicy ?? 'ask_each_time',
+          input.sendPolicy ?? (input.allowSendAsUser ? 'daily_limit' : 'ask_each_time'),
           input.sendDailyLimit ?? 10,
           input.backupModelId ?? null,
           now,
@@ -1084,6 +1105,88 @@ export class StorageRepositories {
           deletedThreads: info.changes,
           deletedMessages,
         };
+      });
+      return tx();
+    },
+
+    setWorkingFolder: (
+      botId: string,
+      mode: WorkingFolderMode,
+      rawPath?: string | null,
+    ): Bot => {
+      const existing = this.bots.getById(botId);
+      if (!existing) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+      if (mode === 'private') {
+        return this.bots.update(botId, {
+          workingFolderMode: 'private',
+          workingFolderPath: null,
+        })!;
+      }
+      const trimmed = typeof rawPath === 'string' ? rawPath.trim() : '';
+      if (!trimmed || trimmed.includes('\0')) {
+        throw new StorageError(
+          'validation_error',
+          'Custom working folder path must be a non-empty string.',
+        );
+      }
+      if (
+        trimmed.startsWith('\\\\') ||
+        trimmed.startsWith('//') ||
+        /^[a-zA-Z]:(?![\\/])/.test(trimmed) ||
+        !path.isAbsolute(trimmed)
+      ) {
+        throw new StorageError(
+          'validation_error',
+          'Working folder path must be an absolute local directory (UNC, device, and drive-relative paths are rejected).',
+        );
+      }
+      let canonicalPath: string;
+      try {
+        const stat = fs.statSync(trimmed);
+        if (!stat.isDirectory()) {
+          throw new StorageError('validation_error', `Path "${trimmed}" is not a directory.`);
+        }
+        canonicalPath = fs.realpathSync(trimmed);
+        const realStat = fs.statSync(canonicalPath);
+        if (!realStat.isDirectory()) {
+          throw new StorageError('validation_error', `Path "${trimmed}" is not a directory.`);
+        }
+      } catch (err) {
+        if (err instanceof StorageError) throw err;
+        throw new StorageError(
+          'validation_error',
+          `Folder "${trimmed}" does not exist or cannot be accessed.`,
+        );
+      }
+      if (isForbiddenSystemFolder(canonicalPath)) {
+        throw new StorageError(
+          'validation_error',
+          `OS system or drive root "${canonicalPath}" cannot be set as a bot working folder.`,
+        );
+      }
+      return this.bots.update(botId, {
+        workingFolderMode: 'custom',
+        workingFolderPath: canonicalPath,
+      })!;
+    },
+
+    applyApprovalLevelToAllThreads: (botId: string, level: AutonomyLevel): number => {
+      const existing = this.bots.getById(botId);
+      if (!existing) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+      const normalized = normalizeAutonomyLevel(level);
+      const now = new Date().toISOString();
+      const tx = this.db.transaction(() => {
+        this.bots.update(botId, { autonomyLevel: normalized });
+        const info = this.db
+          .prepare(
+            'UPDATE threads SET approval_level_snapshot = ?, updated_at = ? WHERE primary_bot_id = ?',
+          )
+          .run(normalized, now, botId);
+        return info.changes;
       });
       return tx();
     },
@@ -2394,6 +2497,29 @@ export class StorageRepositories {
         return defaultValue;
       }
     },
+
+    getNewBotDefaults: (): NewBotDefaults => {
+      const setting = this.settings.get('new_bot_defaults');
+      if (!setting) {
+        return NewBotDefaultsSchema.parse({});
+      }
+      try {
+        const parsed: unknown = JSON.parse(setting.valueJson);
+        return NewBotDefaultsSchema.parse(parsed);
+      } catch {
+        return NewBotDefaultsSchema.parse({});
+      }
+    },
+
+    setNewBotDefaults: (patch: Partial<NewBotDefaults>): NewBotDefaults => {
+      const current = this.settings.getNewBotDefaults();
+      const merged = NewBotDefaultsSchema.parse({
+        ...current,
+        ...patch,
+      });
+      this.settings.set('new_bot_defaults', merged);
+      return merged;
+    },
   };
 
   // --- Routines ---
@@ -3064,10 +3190,7 @@ export class StorageRepositories {
     },
 
     add: (botId: string, commandExact: string): BotCommandAllowlistEntry => {
-      const trimmed = commandExact.trim();
-      if (!trimmed) {
-        throw new StorageError('validation_error', 'Command cannot be empty.');
-      }
+      const trimmed = validateAllowlistCommand(commandExact);
       const existing = this.db
         .prepare('SELECT * FROM bot_command_allowlist WHERE bot_id = ? AND command_exact = ?')
         .get(botId, trimmed) as
@@ -3089,6 +3212,29 @@ export class StorageRepositories {
         )
         .run(id, botId, trimmed, now);
       return { id, botId, commandExact: trimmed, createdAt: now };
+    },
+
+    update: (
+      botId: string,
+      id: string,
+      commandExact: string,
+    ): BotCommandAllowlistEntry | null => {
+      const trimmed = validateAllowlistCommand(commandExact);
+      const existing = this.db
+        .prepare('SELECT * FROM bot_command_allowlist WHERE id = ? AND bot_id = ?')
+        .get(id, botId) as
+        | { id: string; bot_id: string; command_exact: string; created_at: string }
+        | undefined;
+      if (!existing) return null;
+      this.db
+        .prepare('UPDATE bot_command_allowlist SET command_exact = ? WHERE id = ? AND bot_id = ?')
+        .run(trimmed, id, botId);
+      return {
+        id: existing.id,
+        botId: existing.bot_id,
+        commandExact: trimmed,
+        createdAt: existing.created_at,
+      };
     },
 
     remove: (botId: string, id: string): boolean => {

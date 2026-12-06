@@ -83,6 +83,7 @@ export interface ToolExecutionContext {
 export interface HarnessTool {
   readonly name: string;
   readonly powerId?: SuperpowerId;
+  readonly integrationId?: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly zodSchema?: z.ZodType<Record<string, unknown>>;
@@ -1364,8 +1365,7 @@ export class AgentHarness {
       allKnownTools.set(tool.name, tool);
     }
 
-    const appsMcpMode = this.repos.superpowers.getMode(botId, 'apps_mcp');
-    if (this.connectorRegistry && appsMcpMode !== 'off') {
+    if (this.connectorRegistry) {
       const connectorTools = await this.connectorRegistry.resolveToolsForBot(
         botId,
         maxTools,
@@ -1387,14 +1387,7 @@ export class AgentHarness {
       }
     }
 
-    const enabledTools: HarnessTool[] = [];
-    for (const tool of allKnownTools.values()) {
-      if (tool.powerId !== undefined) {
-        const mode = this.repos.superpowers.getMode(botId, tool.powerId);
-        if (mode === 'off') continue;
-      }
-      enabledTools.push(tool);
-    }
+    const enabledTools = [...allKnownTools.values()];
 
     return {
       activeTools: enabledTools.slice(0, maxTools),
@@ -1503,7 +1496,41 @@ export class AgentHarness {
         runsCount: 1,
       });
 
-      const caps = await provider.getCapabilities(bot.modelId);
+      let activeModelId = bot.modelId;
+      let usedBackupModel = false;
+      const canFallbackToBackup = (): boolean =>
+        !usedBackupModel && Boolean(bot.backupModelId) && bot.backupModelId !== activeModelId;
+      const activateBackupModel = (err: unknown): void => {
+        const primaryModel = activeModelId;
+        const backupModel = bot.backupModelId!;
+        activeModelId = backupModel;
+        usedBackupModel = true;
+        const reason = err instanceof Error ? err.message : String(err);
+        this.repos.activityEvents.append({
+          botId,
+          runId,
+          kind: 'error',
+          summary: `Primary model "${primaryModel}" failed; fell back to backup model "${backupModel}".`,
+          detailJson: JSON.stringify({ primaryModel, backupModel, reason }),
+        });
+        this.auditLog.append(
+          'backup_model_fallback',
+          { primaryModel, backupModel, reason },
+          { botId, runId },
+        );
+      };
+
+      let caps;
+      try {
+        caps = await provider.getCapabilities(activeModelId);
+      } catch (capErr) {
+        if (!runSignal.aborted && canFallbackToBackup()) {
+          activateBackupModel(capErr);
+          caps = await provider.getCapabilities(activeModelId);
+        } else {
+          throw capErr;
+        }
+      }
       const tier = selectModelTier(caps);
       const maxTools = Math.min(tier.maxTools, MAX_ACTIVE_TOOLS_PER_TURN);
       const { activeTools, allKnownTools } = await this.resolveToolsForBotRun(
@@ -1572,25 +1599,38 @@ export class AgentHarness {
         }
 
         const scrubbedPromptMessages = this.scrubChatMessages(messages);
-        const turn = await provider.streamChat(
-          {
-            model: bot.modelId,
-            messages: scrubbedPromptMessages,
-            tools: toolDefs.length > 0 ? toolDefs : undefined,
-          },
-          (delta) => {
-            if (delta.type === 'text' && delta.text) {
-              this.emitThreadEvent(threadId, {
-                type: 'token_delta',
-                threadId,
-                botId,
-                runId,
-                text: this.scrubText(delta.text),
-              });
-            }
-          },
-          runSignal,
-        );
+        const invokeStreamChat = (modelId: string) =>
+          provider.streamChat(
+            {
+              model: modelId,
+              messages: scrubbedPromptMessages,
+              tools: toolDefs.length > 0 ? toolDefs : undefined,
+            },
+            (delta) => {
+              if (delta.type === 'text' && delta.text) {
+                this.emitThreadEvent(threadId, {
+                  type: 'token_delta',
+                  threadId,
+                  botId,
+                  runId,
+                  text: this.scrubText(delta.text),
+                });
+              }
+            },
+            runSignal,
+          );
+
+        let turn;
+        try {
+          turn = await invokeStreamChat(activeModelId);
+        } catch (chatErr) {
+          if (!runSignal.aborted && canFallbackToBackup()) {
+            activateBackupModel(chatErr);
+            turn = await invokeStreamChat(activeModelId);
+          } else {
+            throw chatErr;
+          }
+        }
 
         this.repos.runs.incrementStep(
           runId,
@@ -1599,7 +1639,7 @@ export class AgentHarness {
         );
         this.repos.usageDaily.recordDelta({
           botId,
-          modelId: bot.modelId,
+          modelId: activeModelId,
           promptTokens: turn.usage.promptTokens,
           completionTokens: turn.usage.completionTokens,
         });
@@ -1669,49 +1709,6 @@ export class AgentHarness {
               content: `Error: Unknown tool "${tc.name}". Available tools: ${activeTools
                 .map((t) => t.name)
                 .join(', ')}`,
-            });
-            continue;
-          }
-
-          // 0. Superpower mode check BEFORE argument execution
-          const superpowerMode =
-            tool.powerId !== undefined
-              ? this.repos.superpowers.getMode(botId, tool.powerId)
-              : undefined;
-          if (tool.powerId !== undefined && superpowerMode === 'off') {
-            const deniedSummary = `Blocked: superpower "${tool.powerId}" is Off for "${tool.name}"`;
-            const inv = this.repos.toolInvocations.create({
-              callId: tc.id,
-              runId,
-              threadId,
-              botId,
-              toolName: tool.name,
-              powerId: tool.powerId,
-              summary: deniedSummary,
-              status: 'denied',
-              finishedAt: new Date().toISOString(),
-            });
-            this.auditLog.append(
-              'tool_denied_power_off',
-              { callId: tc.id, toolName: tool.name, powerId: tool.powerId, invocationId: inv.id },
-              { botId, runId },
-            );
-            this.emitThreadEvent(threadId, {
-              type: 'tool_call_finished',
-              threadId,
-              botId,
-              runId,
-              callId: tc.id,
-              toolName: tool.name,
-              powerId: tool.powerId,
-              ok: false,
-              status: 'denied',
-              summary: deniedSummary,
-            });
-            messages.push({
-              role: 'tool',
-              toolCallId: tc.id,
-              content: `Error: Tool "${tool.name}" cannot run because superpower "${tool.powerId}" is Off.`,
             });
             continue;
           }
@@ -1825,8 +1822,11 @@ export class AgentHarness {
             return completed;
           }
 
-          // 3. SecurityGate evaluation (reads fresh bot autonomy, superpower mode, persistent run taint, & rerun side-effect guard)
+          // 3. SecurityGate evaluation (reads per-chat approval snapshot, send policy, command allowlist, first app use, persistent run taint, & rerun side-effect guard)
           const freshBot = this.repos.bots.getById(botId) ?? bot;
+          const freshThread = this.repos.threads.getById(threadId);
+          const effectiveAutonomyLevel =
+            freshThread?.approvalLevelSnapshot ?? freshBot.autonomyLevel;
           const freshRun = this.repos.runs.getById(runId);
           const runTainted = freshRun?.tainted ?? false;
           const matchingPriorSideEffect =
@@ -1834,18 +1834,33 @@ export class AgentHarness {
             priorSideEffects.some(
               (sfx) => sfx.toolName === tool.name || sfx.riskClass === tool.riskClass,
             );
+          const commandAllowlisted =
+            tool.name === 'sandbox_run' &&
+            typeof parsed.arguments.command === 'string' &&
+            this.repos.commandAllowlist.has(botId, parsed.arguments.command);
+          const firstAppUsePending = Boolean(
+            tool.integrationId && !this.repos.firstAppUse.hasApproved(botId, tool.integrationId),
+          );
+          const dateUtc = new Date().toISOString().slice(0, 10);
+          const sendUsedToday =
+            tool.riskClass === 'send'
+              ? this.repos.sendUsageDaily.get(botId, dateUtc).usedCount
+              : 0;
 
           const decision = this.securityGate.evaluateCall({
-            autonomyLevel: freshBot.autonomyLevel,
+            autonomyLevel: effectiveAutonomyLevel,
             allowSendAsUser: freshBot.allowSendAsUser,
+            sendPolicy: freshBot.sendPolicy,
+            sendDailyLimit: freshBot.sendDailyLimit,
+            sendUsedToday,
+            commandAllowlisted,
+            firstAppUsePending,
             runTainted,
             riskClass: tool.riskClass,
             toolName: tool.name,
             args: parsed.arguments,
             priorSideEffectExecuted: matchingPriorSideEffect,
-            ...(tool.powerId !== undefined
-              ? { powerId: tool.powerId, superpowerMode }
-              : {}),
+            ...(tool.powerId !== undefined ? { powerId: tool.powerId } : {}),
           });
 
           if (decision.decision === 'deny') {
@@ -2015,6 +2030,10 @@ export class AgentHarness {
                 content: `Approval verification failed closed (${verify.code}): ${verify.reason}`,
               });
               continue;
+            }
+
+            if (firstAppUsePending && tool.integrationId) {
+              this.repos.firstAppUse.markApproved(botId, tool.integrationId);
             }
 
             this.repos.runs.updateStatus(runId, 'running');
@@ -2237,6 +2256,9 @@ export class AgentHarness {
               riskClass: tool.riskClass,
               argsSha256: canonicalArgsSha256(finalArgs),
             });
+          }
+          if (toolOk && tool.riskClass === 'send') {
+            this.repos.sendUsageDaily.increment(botId, dateUtc, 1);
           }
 
           // 5. Untrusted content wrapping & persistent run taint.
