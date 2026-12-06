@@ -31,7 +31,11 @@ import {
   type ProtocolEvent,
 } from '@sanctum/contracts';
 import type { CompanionManager } from '@sanctum/core/computer';
-import type { AgentHarness } from '@sanctum/core/harness';
+import {
+  CHIEF_MEASURED_MODELS,
+  DEFAULT_CHIEF_MIN_PARAMS_B,
+  type AgentHarness,
+} from '@sanctum/core/harness';
 import {
   DEFAULT_FIRECRAWL_LOCAL_URL,
   DEFAULT_SEARXNG_URL,
@@ -1515,6 +1519,46 @@ export class DaemonServer {
         }
         const result = await this.harness.transferBotData(sourceBotId, targetBotId, this.dataDir);
         sendJson(res, 200, result);
+        return;
+      }
+
+      const botChiefMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/chief$/);
+      if (botChiefMatch?.[1]) {
+        const botId = decodeURIComponent(botChiefMatch[1]);
+        if (method === 'PUT') {
+          if (!requireTrustedChannel(channel, res, 'bots.setChiefOfStaff')) return;
+          const result = this.harness.repos.bots.setChiefOfStaff(botId);
+          this.harness.auditLog.append(
+            'chief_of_staff_set',
+            {
+              chiefBotId: result.chiefBot.id,
+              previousChiefBotId: result.previousChiefBotId,
+            },
+            { botId: result.chiefBot.id },
+          );
+          sendJson(res, 200, result);
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'bots.removeChiefOfStaff')) return;
+          const bot = this.harness.repos.bots.removeChiefOfStaff(botId);
+          this.harness.auditLog.append(
+            'chief_of_staff_removed',
+            { botId: bot.id },
+            { botId: bot.id },
+          );
+          sendJson(res, 200, { bot });
+          return;
+        }
+      }
+
+      if (method === 'GET' && pathname === '/v1/chief/metadata') {
+        const chief = this.harness.repos.bots.getChiefOfStaff();
+        sendJson(res, 200, {
+          minRecommendedParamsB: DEFAULT_CHIEF_MIN_PARAMS_B,
+          chiefBotId: chief?.id ?? null,
+          measuredModels: CHIEF_MEASURED_MODELS,
+        });
         return;
       }
 

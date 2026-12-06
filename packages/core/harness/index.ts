@@ -34,3 +34,16 @@ export {
   type RunHandle,
   type RerunResult,
 } from './agent-harness.js';
+
+export {
+  CHIEF_DELEGATION_TOOL_NAMES,
+  CHIEF_MEASURED_MODELS,
+  CHIEF_OF_STAFF_INSTRUCTIONS,
+  DEFAULT_CHIEF_MIN_PARAMS_B,
+  DEFAULT_DELEGATION_TIMEOUT_MS,
+  DelegationManager,
+  MAX_DELEGATED_TASKS_PER_RUN,
+  MAX_DELEGATION_DEPTH,
+  type ChiefMeasuredModel,
+  type DelegationManagerOptions,
+} from './delegation-manager.js';

@@ -21,7 +21,9 @@ export type ToolRiskClass =
   | 'question'
   | 'signin'
   | 'memory'
-  | 'routine_create';
+  | 'routine_create'
+  | 'propose_bot'
+  | 'delegate_task';
 
 export interface SecurityEvaluationContext {
   readonly autonomyLevel: AutonomyLevel;
@@ -31,6 +33,7 @@ export interface SecurityEvaluationContext {
   readonly sendUsedToday?: number;
   readonly commandAllowlisted?: boolean;
   readonly firstAppUsePending?: boolean;
+  readonly askBeforeContactingBots?: boolean;
   readonly runTainted: boolean;
   readonly riskClass: ToolRiskClass;
   readonly toolName: string;
@@ -109,6 +112,8 @@ function toRiskCategory(riskClass: ToolRiskClass): RiskCategory {
     case 'publish':
       return 'publish';
     case 'permission':
+    case 'propose_bot':
+    case 'delegate_task':
       return 'permission';
     case 'memory':
       return 'memory';
@@ -139,6 +144,7 @@ const ALWAYS_ASK_CLASSES = new Set<ToolRiskClass>([
   'delete',
   'publish',
   'permission',
+  'propose_bot',
 ]);
 
 const TAINT_FORCED_ASK_CLASSES = new Set<ToolRiskClass>([
@@ -200,6 +206,21 @@ export class SecurityGate {
         reason: `First use of connected app for "${ctx.toolName}" requires one-time approval.`,
         argsSha256,
       };
+    }
+
+    // 1c. Chief of Staff delegation gate ("Ask before contacting other bots")
+    if (ctx.riskClass === 'delegate_task') {
+      if (ctx.askBeforeContactingBots || ctx.runTainted) {
+        return {
+          decision: 'ask',
+          riskCategory: 'permission',
+          reason: ctx.runTainted
+            ? `Run is tainted by untrusted data; delegating via "${ctx.toolName}" requires approval.`
+            : `Chief of Staff requires approval before contacting another bot ("${ctx.toolName}").`,
+          argsSha256,
+        };
+      }
+      return { decision: 'allow', argsSha256 };
     }
 
     // 2. Daily Send Policy (`never` | `ask_each_time` | `daily_limit`) for `send` risk class
