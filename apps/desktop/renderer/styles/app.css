@@ -3705,6 +3705,11 @@ select:focus-visible {
   border: 1px solid var(--border-hairline);
   max-height: 220px;
   overflow: auto;
+  font-family: var(--font-mono);
+}
+
+.tool-action-diff-pre code {
+  font-family: var(--font-mono);
 }
 
 .tool-action-undo-row {
@@ -3786,7 +3791,6 @@ select:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--bg-surface-subtle);
   border: 1px solid var(--border-hairline);
-  overflow: hidden;
 }
 
 .source-chip-open {
@@ -3794,6 +3798,7 @@ select:focus-visible {
   align-items: center;
   gap: 5px;
   padding: 4px 8px 4px 10px;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
@@ -3818,6 +3823,7 @@ select:focus-visible {
   justify-content: center;
   width: 24px;
   height: 24px;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   color: var(--text-secondary);
   border-left: 1px solid var(--border-hairline);
   background: transparent;
@@ -3836,5 +3842,5 @@ select:focus-visible {
   min-height: 120px;
   border: 0;
   border-radius: 6px;
-  background: #141417;
+  background: var(--bg-sidebar);
 }

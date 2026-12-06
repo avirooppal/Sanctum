@@ -79,8 +79,8 @@
   --status-working-bg: rgba(96, 165, 250, 0.16);
   --status-success: #34D399;
   --status-success-bg: rgba(52, 211, 153, 0.14);
-  --status-danger: #F87171;
-  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-danger: #FB8585;
+  --status-danger-bg: rgba(248, 113, 113, 0.12);
   --status-offline: #8E8E98;
 
   --room-neutral: #3A3A40;

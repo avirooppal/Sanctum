@@ -79,10 +79,10 @@ function formatToolSummary(invocation: ToolInvocation, detail: ParsedToolDetail)
           : null;
   const baseName = pathArg ? basenameFromPath(pathArg) : null;
 
-  // If the backend already provided a clean human summary (not just "Run tool_name"), prefer it
+  // If the backend already provided a clean human summary (not just "Run/Called tool_name"), prefer it
   if (
     existing &&
-    !/^run\s+[a-z0-9_]+$/i.test(existing) &&
+    !/^(run|called?)\s+[a-z0-9_]+$/i.test(existing) &&
     existing.toLowerCase() !== invocation.toolName.toLowerCase()
   ) {
     return existing;
