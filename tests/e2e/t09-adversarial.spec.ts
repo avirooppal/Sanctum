@@ -422,7 +422,8 @@ test.describe('T-09 Adversarial QA: Memory, XSS, Permissions, Model Switch, Comp
     expect(routinesBefore.length).toBeGreaterThanOrEqual(2);
 
     // Switch model: mock-qwen3:4b -> mock-qwen2.5:14b
-    await page.getByTestId('settings-model-row').click();
+    await page.getByTestId('panel-tab-overview').click();
+    await page.getByTestId('overview-model-row').click();
     await expect(page.getByTestId('panel-model')).toBeVisible();
     await page.getByTestId('model-option-mock-qwen2.5:14b').click();
     await expect(page.getByTestId('model-switched-notice')).toBeVisible();

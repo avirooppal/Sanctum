@@ -5,16 +5,13 @@ import type {
   Bot,
   BotMemory,
   Routine,
-  SuperpowerStatus,
   UsageDaily,
 } from '@sanctum/contracts';
-import { MAX_MEMORIES_PER_BOT } from '@sanctum/contracts';
-import { formatSuperpowersSummary } from '../SuperpowersList.js';
+import { MAX_MEMORIES_PER_BOT, normalizeAutonomyLevel } from '@sanctum/contracts';
 import { PanelSwitch } from './PanelSwitch.js';
 
 export type PanelDrillView =
   | null
-  | 'superpowers'
   | 'routines'
   | 'memory'
   | 'permissions'
@@ -22,17 +19,21 @@ export type PanelDrillView =
   | 'activity'
   | 'instructions'
   | 'skills'
+  | 'sessions'
+  | 'tools'
+  | 'working-folder'
+  | 'backup-model'
   | 'model'
   | 'background';
 
 export function formatAutonomyLabel(level: AutonomyLevel): string {
-  switch (level) {
+  switch (normalizeAutonomyLevel(level)) {
+    case 'read_only':
+      return 'Read only';
     case 'ask_first':
       return 'Ask before acting';
-    case 'auto_read_only':
-      return 'Auto read-only';
-    case 'auto_safe':
-      return 'Auto safe actions';
+    case 'auto_edits':
+      return 'Auto-approve edits';
     case 'full_access':
       return 'Full access';
   }
@@ -103,7 +104,6 @@ export function formatRoutineSchedule(routine: Routine): string {
 
 interface OverviewTabProps {
   readonly bot: Bot;
-  readonly superpowers: ReadonlyArray<SuperpowerStatus>;
   readonly routines: ReadonlyArray<Routine>;
   readonly memories: ReadonlyArray<BotMemory>;
   readonly usage: ReadonlyArray<UsageDaily>;
@@ -114,7 +114,6 @@ interface OverviewTabProps {
 
 export function OverviewTab({
   bot,
-  superpowers,
   routines,
   memories,
   usage,
@@ -185,19 +184,6 @@ export function OverviewTab({
       </div>
 
       <div className="panel-card">
-        <button
-          type="button"
-          className="panel-row clickable"
-          data-testid="overview-superpowers-row"
-          onClick={() => onDrill('superpowers')}
-        >
-          <div>
-            <div className="row-title">Superpowers</div>
-            <div className="row-sub">{formatSuperpowersSummary(superpowers)}</div>
-          </div>
-          <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
-        </button>
-
         <button
           type="button"
           className="panel-row clickable"

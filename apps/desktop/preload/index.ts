@@ -5,15 +5,14 @@ import type {
   AutonomyLevel,
   Bot,
   BotDeletePreview,
-  BotFolderGrant,
   BotIntegration,
   BotMemory,
   BotSkill,
-  BotSuperpower,
   ChatBackground,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  InstalledSkill,
   Integration,
   IntegrationKind,
   IntegrationProvider,
@@ -29,12 +28,10 @@ import type {
   SearchResult,
   SecretKind,
   SecretMetadata,
-  SuperpowerId,
-  SuperpowerMode,
-  SuperpowerStatus,
   Thread,
   ToolInvocation,
   UsageDaily,
+  WorkingFolderMode,
 } from '@sanctum/contracts';
 
 export const DESKTOP_PRELOAD_PROTOCOL = 'v1' as const;
@@ -79,6 +76,42 @@ export interface CreateBotInput {
   readonly autonomyLevel?: AutonomyLevel;
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
+  readonly backupModelId?: string | null;
+}
+
+export interface SkillScriptFile {
+  readonly path: string;
+  readonly content: string;
+}
+
+export interface SkillPreviewPayload {
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceRepo: string;
+  readonly sourceCommit: string;
+  readonly licenseSpdx: string | null;
+  readonly osiApproved: boolean;
+  readonly licenseWarning: string | null;
+  readonly skillMd: string;
+  readonly scripts: readonly SkillScriptFile[];
+}
+
+export interface SkillDirectoryItemPayload {
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceRepo: string;
+  readonly installs?: number;
+}
+
+export interface SkillUpdateCheckPayload {
+  readonly skillId: string;
+  readonly hasUpdate: boolean;
+  readonly currentCommit: string;
+  readonly latestCommit: string;
+  readonly diffText: string;
+  readonly preview: SkillPreviewPayload;
 }
 
 export interface TransferBotDataResult {
@@ -524,47 +557,47 @@ export interface SanctumBridgeApi {
     enabled: boolean,
     configJson?: string | Record<string, unknown>,
   ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; message?: string }>>;
-  readonly listSuperpowers: (botId: string) => Promise<
-    DaemonIpcResponse<{
-      superpowers?: SuperpowerStatus[];
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
-  >;
-  readonly setSuperpower: (
+  readonly duplicateBot: (
     botId: string,
-    powerId: SuperpowerId,
-    mode: SuperpowerMode,
-  ) => Promise<
-    DaemonIpcResponse<{
-      superpower?: BotSuperpower;
-      superpowers?: SuperpowerStatus[];
-      message?: string;
-    }>
-  >;
-  readonly listBotFolders: (
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly deleteAllConversations: (
     botId: string,
-  ) => Promise<DaemonIpcResponse<{ folders?: BotFolderGrant[]; message?: string }>>;
-  readonly addBotFolder: (
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; deletedThreads?: number; message?: string }>>;
+  readonly setWorkingFolder: (
     botId: string,
-    folderPath: string,
-  ) => Promise<
-    DaemonIpcResponse<{
-      folder?: BotFolderGrant;
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
+    mode: WorkingFolderMode,
+    path?: string | null,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly listInstalledSkills: () => Promise<
+    DaemonIpcResponse<{ skills?: InstalledSkill[]; message?: string }>
   >;
-  readonly removeBotFolder: (
+  readonly searchSkillsDirectory: (
+    query: string,
+  ) => Promise<DaemonIpcResponse<{ items?: SkillDirectoryItemPayload[]; message?: string }>>;
+  readonly previewSkill: (
+    source: string,
+  ) => Promise<DaemonIpcResponse<{ preview?: SkillPreviewPayload; message?: string }>>;
+  readonly installSkill: (
+    preview: SkillPreviewPayload,
+  ) => Promise<DaemonIpcResponse<{ skill?: InstalledSkill; message?: string }>>;
+  readonly checkSkillUpdate: (
+    skillId: string,
+  ) => Promise<DaemonIpcResponse<SkillUpdateCheckPayload & { message?: string }>>;
+  readonly applySkillUpdate: (
+    skillId: string,
+    preview: SkillPreviewPayload,
+  ) => Promise<DaemonIpcResponse<{ skill?: InstalledSkill; message?: string }>>;
+  readonly uninstallSkill: (
+    skillId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; skillId?: string; message?: string }>>;
+  readonly listBotSkills: (
     botId: string,
-    folderId: string,
-  ) => Promise<
-    DaemonIpcResponse<{
-      ok?: boolean;
-      folders?: BotFolderGrant[];
-      message?: string;
-    }>
-  >;
+  ) => Promise<DaemonIpcResponse<{ skills?: BotSkill[]; message?: string }>>;
+  readonly setBotSkillEnabled: (
+    botId: string,
+    skillId: string,
+    enabled: boolean,
+  ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; botSkill?: BotSkill; message?: string }>>;
   readonly pickFolder: () => Promise<{ canceled: boolean; folderPath: string | null }>;
   readonly getWebToolsSettings: () => Promise<
     DaemonIpcResponse<{
@@ -712,14 +745,22 @@ const sanctumApi: SanctumBridgeApi = {
   listSkills: (botId) => ipcRenderer.invoke('sanctum:list-skills', botId),
   setSkill: (botId, skillId, enabled, configJson) =>
     ipcRenderer.invoke('sanctum:set-skill', botId, skillId, enabled, configJson),
-  listSuperpowers: (botId) => ipcRenderer.invoke('sanctum:list-superpowers', botId),
-  setSuperpower: (botId, powerId, mode) =>
-    ipcRenderer.invoke('sanctum:set-superpower', botId, powerId, mode),
-  listBotFolders: (botId) => ipcRenderer.invoke('sanctum:list-bot-folders', botId),
-  addBotFolder: (botId, folderPath) =>
-    ipcRenderer.invoke('sanctum:add-bot-folder', botId, folderPath),
-  removeBotFolder: (botId, folderId) =>
-    ipcRenderer.invoke('sanctum:remove-bot-folder', botId, folderId),
+  duplicateBot: (botId) => ipcRenderer.invoke('sanctum:duplicate-bot', botId),
+  deleteAllConversations: (botId) =>
+    ipcRenderer.invoke('sanctum:delete-all-conversations', botId),
+  setWorkingFolder: (botId, mode, path) =>
+    ipcRenderer.invoke('sanctum:set-working-folder', botId, mode, path),
+  listInstalledSkills: () => ipcRenderer.invoke('sanctum:list-installed-skills'),
+  searchSkillsDirectory: (query) => ipcRenderer.invoke('sanctum:search-skills-directory', query),
+  previewSkill: (source) => ipcRenderer.invoke('sanctum:preview-skill', source),
+  installSkill: (preview) => ipcRenderer.invoke('sanctum:install-skill', preview),
+  checkSkillUpdate: (skillId) => ipcRenderer.invoke('sanctum:check-skill-update', skillId),
+  applySkillUpdate: (skillId, preview) =>
+    ipcRenderer.invoke('sanctum:apply-skill-update', skillId, preview),
+  uninstallSkill: (skillId) => ipcRenderer.invoke('sanctum:uninstall-skill', skillId),
+  listBotSkills: (botId) => ipcRenderer.invoke('sanctum:list-bot-skills', botId),
+  setBotSkillEnabled: (botId, skillId, enabled) =>
+    ipcRenderer.invoke('sanctum:set-bot-skill-enabled', botId, skillId, enabled),
   pickFolder: () => ipcRenderer.invoke('sanctum:pick-folder'),
   getWebToolsSettings: () => ipcRenderer.invoke('sanctum:get-web-tools-settings'),
   setWebToolsSettings: (patch) => ipcRenderer.invoke('sanctum:set-web-tools-settings', patch),
