@@ -30,6 +30,7 @@ import type {
   SuperpowerMode,
   SuperpowerStatus,
   Thread,
+  ToolInvocation,
   UsageDaily,
 } from '@sanctum/contracts';
 
@@ -478,6 +479,21 @@ export interface SanctumBridgeApi {
     threadId: string,
     afterSeq?: number,
   ) => Promise<DaemonIpcResponse<{ messages?: Message[] }>>;
+  readonly listToolInvocations: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ invocations?: ToolInvocation[]; message?: string }>>;
+  readonly rewindCheckpoint: (
+    botId: string,
+    checkpointId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      result?: { checkpointId: string; restoredPath: string; deletedNewFile: boolean };
+      message?: string;
+    }>
+  >;
+  readonly openExternalSafe: (
+    url: string,
+  ) => Promise<{ ok: boolean; opened: boolean; url?: string; message?: string }>;
   readonly sendMessage: (
     threadId: string,
     contentMd: string,
