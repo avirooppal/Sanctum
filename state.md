@@ -39,12 +39,13 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-20` | Live Tool Reliability: Path Resolution, Fail-Fast Runtime Errors, Auto-Managed Docker Companions *(Retained)* *(Backend)* | `done` | `T-19` | `02`, `03`, `05`, `07` | `feat/t20-live-tools-backend` |
 | `T-21` | Koala Avatar, Companion Status/Start UI, Clean Tool Error Presentation *(Retained)* *(Frontend)* | `done` | `T-20` | `02`, `06`, `07` | `feat/t21-live-tools-ui` |
 | `T-22` | v1.4 Data Model, Contracts & Non-Destructive Migration `005` *(Backend)* | `todo` | `T-21` | `02`, `04`, `05`, `07` | `feat/t22-v14-migration` |
-| `T-23` | Approval Levels, Command Allowlist, Daily Send Policy & Working Folder Enforcement *(Backend)* | `blocked` | `T-22` | `02`, `03`, `05`, `07` | `feat/t23-v14-permissions` |
+| `T-23` | Approval Levels, Command Allowlist, Daily Send Policy, Working Folder, Backup Model & `Settings > Bots` Defaults Storage *(Backend)* | `blocked` | `T-22` | `02`, `03`, `05`, `07` | `feat/t23-v14-permissions` |
 | `T-24` | Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)* | `blocked` | `T-22` | `02`, `03`, `04`, `05`, `07` | `feat/t24-v14-skills` |
-| `T-25` | Chief of Staff Delegation Engine & Built-in Instructions *(Backend)* | `blocked` | `T-22`, `T-23` | `02`, `03`, `04`, `05`, `07` | `feat/t25-v14-chief` |
-| `T-26` | Grouped Bot Settings, Working Folder, Tools & Skills UI *(Frontend)* | `blocked` | `T-22`, `T-23`, `T-24` | `02`, `06`, `07` | `feat/t26-v14-settings-ui` |
-| `T-27` | Permissions, Command Allowlist, Daily Send & Global Bots Defaults UI *(Frontend)* | `blocked` | `T-26` | `02`, `06`, `07` | `feat/t27-v14-permissions-ui` |
-| `T-28` | Chief of Staff Pinned Badge, Delegation Chat Lines & Waiting Indicator UI *(Frontend)* | `blocked` | `T-25`, `T-27` | `02`, `06`, `07` | `feat/t28-v14-chief-ui` |
+| `T-25` | Chief of Staff Delegation Engine, Single-Chief Backend Enforcement & Built-in Instructions *(Backend)* | `blocked` | `T-22`, `T-23` | `02`, `03`, `04`, `05`, `07` | `feat/t25-v14-chief` |
+| `T-26` | Grouped Bot Settings, Working Folder, Tools, Sessions, Backup Model & Skills UI *(Frontend)* | `blocked` | `T-22`, `T-23`, `T-24` | `02`, `06`, `07` | `feat/t26-v14-settings-ui` |
+| `T-27` | Permissions, Command Allowlist, Daily Send & Global `Settings > Bots` Defaults UI *(Frontend Only)* | `blocked` | `T-26` | `02`, `06`, `07` | `feat/t27-v14-permissions-ui` |
+| `T-28` | Chief of Staff Pinned Badge, Delegation Chat Lines, Waiting Indicator & Small-Model Warning UI *(Frontend)* | `blocked` | `T-25`, `T-27` | `02`, `06`, `07` | `feat/t28-v14-chief-ui` |
+| `T-29` | Independent Final Verification — Fresh Adversarial, Light/Dark Screenshots & Live Baseline *(Verify Only)* | `blocked` | `T-28` | `02`, `05`, `06`, `07` | `main` |
 
 ## Next Unblocked Tickets
 - **`T-22`** (Backend: v1.4 Data Model, Contracts & Non-Destructive Migration `005`) — awaiting user approval of v1.4 plan & questions before coding.

@@ -234,7 +234,7 @@ Wave 6:  T-14 (Backend: 5 Workspace Slots Schema, Overflow Migration & Slot Pers
 
 ---
 
-## 7. v1.4 Bot Settings Model, Approval Levels, Skills.sh & Chief of Staff (`T-22` – `T-28`)
+## 7. v1.4 Bot Settings Model, Approval Levels, Skills.sh & Chief of Staff (`T-22` – `T-29`)
 
 ```text
 Wave 8 (Backend):  T-22 (Data Model & Migration 005)
@@ -244,35 +244,44 @@ Wave 8 (Backend):  T-22 (Data Model & Migration 005)
        T-23        T-24        T-25
     (Approval,   (skills.sh   (Chief of
      Allowlist,   Installer)   Staff
-     Send Cap)                 Delegation)
+     Send Cap,                 Delegation)
+     Bots Defs)
          \           |           /
           +----------+----------+
                      v
-Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
+Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools, Sessions, Backup Model & Skills UI)
                      |
                      v
-                   T-27 (Permissions, Allowlist, Daily Send & Global Bots Defaults UI)
+                   T-27 (Permissions, Allowlist, Daily Send & Global Bots Defaults UI — Frontend Only)
                      |
                      v
-                   T-28 (Chief of Staff Pinned Badge, Delegation Lines & Waiting Indicator UI)
+                   T-28 (Chief of Staff Pinned Badge, Delegation Lines, Waiting Indicator & Small-Model Warning UI)
+                     |
+                     v
+Wave 10 (Verify):  T-29 (Independent Final Verification — Fresh Adversarial, Light/Dark Screenshots & Live Baseline)
 ```
 
 ### `T-22` — Data Model, Contracts & Non-Destructive Migration `005` *(Backend)*
 - **Blockers:** `T-21`
 - **Spec Files:** `02` (`REQ-032`–`REQ-036`), `04`, `05`
 - **Scope:**
-  - Migration `005_v14_settings_chief_skills.ts`: adds v1.4 columns on `bots` (`is_chief_of_staff` + partial unique index, `ask_before_contacting_bots`, `working_folder_mode`, `working_folder_path`, `send_policy`, `send_daily_limit`, `backup_model_id`, migrates `autonomy_level` to `read_only | ask_first | auto_edits | full_access`), `threads.approval_level_snapshot`, `bot_command_allowlist`, `bot_send_usage_daily`, `bot_first_app_use`, `installed_skills`, `delegated_tasks`.
-  - Migrates existing `bot_folder_grants` -> `working_folder_path` (`custom`) and `bot_superpowers` -> strictest matching `autonomy_level`, then drops `bot_superpowers` & `bot_folder_grants` preserving 100% of user chats, memories, routines, and files.
-  - Adds `duplicateBot` and `deleteAllConversations` repository/daemon endpoints (Named Pipe) and `new_bot_defaults` setting.
-- **Acceptance Criteria:** `npm test -- tests/integration/v14_migration.test.ts` proves lossless upgrade from v1.3 DBs, strictest approval mapping, folder grant -> working folder conversion, chief uniqueness, and `duplicateBot` / `deleteAllConversations`.
+  - Migration `005_v14_settings_chief_skills.ts`: takes a pre-migration SQLite backup copy (`sanctum.db.pre-v14.bak`) before altering tables; adds v1.4 columns on `bots` (`is_chief_of_staff` + partial unique index, `ask_before_contacting_bots`, `working_folder_mode`, `working_folder_path`, `send_policy`, `send_daily_limit`, `backup_model_id`, migrates `autonomy_level` to `read_only | ask_first | auto_edits | full_access`), `threads.approval_level_snapshot`, `bot_command_allowlist`, `bot_send_usage_daily`, `bot_first_app_use`, `installed_skills`, `delegated_tasks`.
+  - Lossless v1.3 -> v1.4 conversion: maps `bot_folder_grants` -> single `working_folder_path` (`custom`), maps `bot_superpowers` to the strictest matching `autonomy_level` (**migration NEVER yields `full_access`** — capped at `auto_edits` max), snapshots every existing thread's `approval_level_snapshot` to the strictest level it previously had, and drops `bot_superpowers` & `bot_folder_grants` without losing any chats, memories, routines, or files. Supports clean rollback to the pre-migration backup on failure.
+  - Adds `duplicateBot` and `deleteAllConversations` repository/daemon endpoints (Named Pipe).
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v14_migration.test.ts` proves: pre-migration DB backup created, lossless upgrade, migration NEVER yields `full_access`, existing chats keep the strictest level they had, simulated mid-migration failure rolls back cleanly, chief uniqueness enforced, and `duplicateBot` / `deleteAllConversations` work.
+  2. Live daemon proof: boot real `apps/daemon` against a migrated v1.3 SQLite DB and verify `GET /v1/bots`, `GET /v1/bots/:id/threads`, and `POST /v1/bots/:id/duplicate` succeed with zero data loss.
 
-### `T-23` — Approval Levels, Command Allowlist, Daily Send Policy & Working Folder Enforcement *(Backend)*
+### `T-23` — Approval Levels, Command Allowlist, Daily Send Policy, Working Folder, Backup Model & `Settings > Bots` Defaults Storage *(Backend)*
 - **Blockers:** `T-22`
 - **Spec Files:** `02` (`REQ-033`–`REQ-034`), `03`, `05`
 - **Scope:**
   - Remove `bot_superpowers` filtering from `AgentHarness` / `SecurityGate`; enforce the 4 approval levels (`read_only`, `ask_first`, `auto_edits`, `full_access`) using `threads.approval_level_snapshot`, plus `"Apply to every chat"` Named Pipe endpoint.
+  - Persist & serve global **`Settings > Bots` defaults** (`GET /v1/settings/bot-defaults`, Named Pipe `PUT /v1/settings/bot-defaults` stored in `settings` key `new_bot_defaults`) and apply them automatically when creating new bots.
   - Enforce exact-match sandbox-only `bot_command_allowlist` (reject wildcards `*`, `?`, `;`, `|`, `&&`, `` ` ``, `$()`), daily `send_policy` (`never` | `ask_each_time` | `daily_limit` with `bot_send_usage_daily`), Always-Ask floor (delete, missing sign-in, real question, first use of a new app via `bot_first_app_use`), single-folder `HostFolderSandbox` (`private` vs `custom`), and automatic local `backup_model_id` fallback in `AgentHarness` when primary model fails.
-- **Acceptance Criteria:** `npm test -- tests/integration/v14_permissions.test.ts` proves all 4 levels, per-chat snapshot vs apply-all, exact allowlist (wildcard rejection), daily send counter & cap, first-app-use Always-Ask, and symlink/traversal containment.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v14_permissions.test.ts` proves all 4 levels, per-chat snapshot vs apply-all, `Settings > Bots` defaults persistence & application, exact allowlist (wildcard rejection), daily send counter & cap, first-app-use Always-Ask, symlink/traversal containment, and `backup_model_id` fallback.
+  2. Live daemon proof: exercise real `apps/daemon` Named Pipe `PUT /v1/settings/bot-defaults`, `PUT /v1/bots/:id/permissions`, `POST /v1/bots/:id/apply-approval-all`, allowlist CRUD, and live `verify:live-tools` path/sandbox enforcement.
 
 ### `T-24` — Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)*
 - **Blockers:** `T-22`
@@ -280,38 +289,52 @@ Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
 - **Scope:**
   - `SkillInstaller` (`packages/core/capabilities/skill-installer.ts`): searches/browses `skills.sh` or parses `owner/repo` / GitHub URL, fetches directly from GitHub pinned to a commit SHA (never `npx skills`), disabled in Offline Mode, previews `SKILL.md` + scripts + SPDX license (warns if non-OSI) + commit SHA before install, `"Check for updates"` diff without auto-update.
   - Per-bot cap of **5** enabled added skills; prompt injects only `{ name, description }`; `read_skill` tool loads full `SKILL.md` lazily wrapped in `<untrusted_skill_content>` (taints run; cannot mutate settings; scripts run only in sandbox under normal approvals).
-  - Measure & log prompt token overhead on default model.
-- **Acceptance Criteria:** `npm test -- tests/integration/v14_skills_installer.test.ts` proves Offline Mode block, commit-pinned fetch, non-OSI warning, diff check, 5-skill cap, lazy load + tainting, and measured token cost.
+  - Measure & log prompt token overhead on default local model.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v14_skills_installer.test.ts` proves Offline Mode block, commit-pinned fetch, non-OSI warning, diff check, 5-skill cap, lazy load + tainting, and measured token cost.
+  2. Live daemon proof: run real `apps/daemon` preview/install/update-check/uninstall against a real public GitHub skill repo (when online) and verify Offline Mode blocks it live.
 
-### `T-25` — Chief of Staff Delegation Engine & Built-in Instructions *(Backend)*
+### `T-25` — Chief of Staff Delegation Engine, Single-Chief Backend Enforcement & Built-in Instructions *(Backend)*
 - **Blockers:** `T-22`, `T-23`
 - **Spec Files:** `02` (`REQ-036`), `03`, `04`, `05`
 - **Scope:**
-  - `DelegationManager` + delegation-only tools (`list_bots`, `delegate_task`, `check_task_status`, `read_task_result`, `propose_new_bot`) for the Chief bot (zero file/command/web tools).
+  - `DelegationManager` exposing **exactly 5 delegation-only tools** for the Chief bot (zero file, command, or web tools): (1) `list_bots`, (2) `delegate_task`, (3) `check_task_status`, (4) `read_task_result`, and (5) `propose_new_bot` (always requires explicit user approval before creating a bot).
+  - Backend single-chief enforcement (Named Pipe `PUT /v1/bots/:id/chief` & `DELETE /v1/bots/:id/chief`): atomically enforces at most 1 chief per workspace, handles badge transfer when promoting a new chief (demoting the previous chief in one transaction), and cleanly removes chief status.
   - Enforce 1-level depth, max 5 tasks/request, serialized 1-worker-at-a-time execution via inference queue, timeouts, loop detection, `"Ask before contacting other bots"` approval gate, worker isolation (own approval level, folder, memory; approvals tagged with worker bot name), and `<untrusted_bot_message_content>` wrapping of worker replies.
-  - Concise, rigid built-in Chief instructions tested against `MockModelProvider` to prove delegation instead of self-execution.
-- **Acceptance Criteria:** `npm test -- tests/integration/v14_chief_delegation.test.ts` proves chief has 0 non-delegation tools, delegates to matching worker, respects worker approvals/memory isolation, enforces depth=1 & max=5 & loop breaker, and wraps worker replies as untrusted data.
+  - Concise, rigid built-in Chief instructions + minimum recommended model size (`>= 4B` parameters, e.g. `qwen3:4b`) metadata exposed for UI warning.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/v14_chief_delegation.test.ts` proves chief has only the 5 named tools, `propose_new_bot` always asks approval, single-chief atomic transfer & removal work over Named Pipe (`403` over HTTP), depth=1 & max=5 & loop breaker hold, and worker replies are wrapped as untrusted data.
+  2. Live real-model proof: run `npm run verify:chief-live` against the user's real local Ollama default model (`qwen3:4b` or configured default) + live daemon proving the Chief delegates a real task to a specialist worker instead of attempting to do the work itself.
 
-### `T-26` — Grouped Bot Settings, Working Folder, Tools & Skills UI *(Frontend)*
+### `T-26` — Grouped Bot Settings, Working Folder, Tools, Sessions, Backup Model & Skills UI *(Frontend)*
 - **Blockers:** `T-22`, `T-23`, `T-24`
 - **Spec Files:** `02` (`REQ-032`, `REQ-034`, `REQ-035`), `06`
 - **Scope:**
   - Remove Superpowers screen, `"N enabled"` summary, and `CreateBotModal` Superpowers section.
   - Rebuild `SettingsTab` into the 3 grouped cards in exact order (`This bot`: Name and role, Instructions, What it remembers, Skills, Sessions, Chat background; `Access`: Tools, Permissions, Working folder, Backup model; `Actions`: Remove chief of staff [chief only], Duplicate bot, Delete all conversations, Delete bot) with right-aligned current values + chevrons; hide Voice chat (`LAT-004`) and exclude Slack/Phone; add `SessionsView`, `WorkingFolderView`, `BackupModelView`, `ToolsView` (Apps/MCP toggles + Local Services status), `SkillsView` (`Built in` + `Added` `skills.sh` search/preview/install/diff/5-cap), `Duplicate bot`, and `Delete all conversations`.
-- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_settings_skills_ui.spec.ts` + Light/Dark design audit against `06-ui-design.md`.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_settings_skills_ui.spec.ts` passes with zero Superpowers UI remaining and zero regressions to existing features.
 
-### `T-27` — Permissions, Command Allowlist, Daily Send & Global Bots Defaults UI *(Frontend)*
+### `T-27` — Permissions, Command Allowlist, Daily Send & Global `Settings > Bots` Defaults UI *(Frontend Only)*
 - **Blockers:** `T-26`
 - **Spec Files:** `02` (`REQ-033`), `06`
 - **Scope:**
-  - Rebuild `PermissionsView` with Chief of staff toggle (with transfer explanation), `"Ask before contacting other bots"`, 4-level approval selector + Full Access plain-words confirmation + `"Apply to every chat"`, exact Command Allowlist editor (add/edit/remove, wildcard rejection), and `"Sending in my name"` (`Never` / `Ask each time` / `Allow a daily amount` with `"N of M used today"`).
-  - Add `Bots` defaults section in global `SettingsModal`.
-- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_permissions_ui.spec.ts` + Light/Dark design audit.
+  - **Frontend only** (consumes `T-23` backend endpoints over Named Pipe): rebuild `PermissionsView` with Chief of staff toggle (with transfer explanation), `"Ask before contacting other bots"`, 4-level approval selector + Full Access plain-words confirmation + `"Apply to every chat"`, exact Command Allowlist editor (add/edit/remove, wildcard rejection), and `"Sending in my name"` (`Never` / `Ask each time` / `Allow a daily amount` with `"N of M used today"`).
+  - Add `Bots` defaults section in global `SettingsModal` wired to `T-23`'s `/v1/settings/bot-defaults`.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_permissions_ui.spec.ts` passes with zero backend changes in this ticket.
 
-### `T-28` — Chief of Staff Pinned Badge, Delegation Chat Lines & Waiting Indicator UI *(Frontend)*
+### `T-28` — Chief of Staff Pinned Badge, Delegation Chat Lines, Waiting Indicator & Small-Model Warning UI *(Frontend)*
 - **Blockers:** `T-25`, `T-27`
 - **Spec Files:** `02` (`REQ-036`), `06`
 - **Scope:**
-  - Pin Chief bot at top of `ContactSidebar` with compact flat badge; add `Remove chief of staff` in Actions card.
-  - Render compact expandable delegation lines in chat (`"Asked Poh to ..."`), show who the chief is waiting on in the typing indicator, and label worker approval cards clearly with the worker bot's name.
-- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_chief_ui.spec.ts` + full regression & adversarial verification + Light/Dark before/after screenshot audit.
+  - Pin Chief bot at top of `ContactSidebar` with compact flat badge; wire `Remove chief of staff` in Actions card.
+  - Render compact expandable delegation lines in chat (`"Asked Poh to ..."`), show who the chief is waiting on in the typing indicator, label worker approval cards clearly with the worker bot's name, and display a calm inline warning when the Chief bot's selected model is below the minimum recommended size (`< 4B` parameters).
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_chief_ui.spec.ts` passes covering pinned badge, transfer/removal, delegation lines, waiting indicator, worker-named approvals, and `< 4B` model warning.
+
+### `T-29` — Independent Final Verification *(Fresh Subagents Only — No Feature Code)*
+- **Blockers:** `T-28`
+- **Spec Files:** `02`, `05`, `06`, `07`
+- **Scope:**
+  - Fresh Adversarial Security Agent: attempts permission bypass, symlink/junction escape, prompt injection via `skills.sh` / web pages / worker replies, wildcard allowlist bypass, delegation loops, and chief privilege escalation.
+  - Fresh Design Verification Agent: captures and compares before/after Light & Dark screenshots against `spec/06-ui-design.md` (WCAG AA `>= 4.5:1`, zero blur/gradients/emoji, `820x580` clearance).
+  - Full regression & live-daemon suite compared against saved baseline (`v1.4-baseline.txt`): `npm run build`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:mock`, `npm run test:e2e`, `npm run verify:live-tools`, `npm run verify:chief-live`, and `npm run package:win`.
+- **Acceptance Criteria:** All fresh verification agents return `PASS` with zero regressions vs `v1.4-baseline.txt`.
