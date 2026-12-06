@@ -103,13 +103,3 @@ npm run verify:container
 
 ---
 
-## Specs & Project State
-
-All design specs and execution history live in `spec/` and [state.md](state.md):
-- [spec/00-brief.md](spec/00-brief.md) — Product brief
-- [spec/02-requirements.md](spec/02-requirements.md) — Functional requirements & hardware tiers
-- [spec/03-architecture.md](spec/03-architecture.md) — Process topology & module interfaces
-- [spec/04-data-model.md](spec/04-data-model.md) — SQLite WAL schema, caps & migration mapping
-- [spec/05-security-privacy.md](spec/05-security-privacy.md) — Threat model, autonomy matrix, DPAPI secrets & egress policy
-- [spec/06-ui-design.md](spec/06-ui-design.md) — Visual design system (Light & Dark tokens)
-- [spec/07-implementation-plan.md](spec/07-implementation-plan.md) — Vertical-slice ticket plan (`T-01`–`T-10`)
