@@ -149,10 +149,10 @@ All foreground/background pairs verified >= 4.5:1 (normal text).
 4. **Right Bot Panel** (`panel-overview.webp`, `panel-routines.webp`, `work.gif`):
    - Header: share/activity button + `×` close circle (`32px`), centered `48px` bot emblem, `18px` bot name, 3-pill segmented bar (`Overview | Computer | Settings`).
    - `Overview`: Stacked `14px`-radius cards (`1px solid --border-hairline`) for `Routines`, `Memory` (note count `>`), `Model & Usage` (dropdown + `4px` accent progress bar), and `Activity log >` `[Inferred]`. Clicking any card drills in with `< Back` header (`panel-routines.webp`).
-   - `Settings` *(v1.4 grouped cards with `< Back` drill-downs; Superpowers screen removed)*:
-     - **This bot:** `Name and role`, `Instructions`, `What it remembers`, `Skills` (`Built in` + `Added` from `skills.sh`), `Model`, `Chat background` — each row displays its current value at the right + chevron.
-     - **Access:** `Tools` (connected Apps & MCP on/off switches + Local Services status list with `Ready`/`Unavailable` & 1-line fix/Start), `Permissions` (Chief of staff toggle, `"Ask before contacting other bots"`, Approval level selector + `"Apply to every chat"`, Command allowlist drill-down, `"Sending in my name"` policy + `"N of M used today"`), `Working folder` (`Private` or 1 chosen folder).
-     - **Actions:** `Duplicate bot`, `Delete all conversations`, `Delete bot`, and `Remove chief of staff` (chief only).
+   - `Settings` *(v1.4 grouped cards with `< Back` drill-downs; Superpowers screen removed; Voice chat hidden until `LAT-004`; Slack & Phone excluded)*:
+     - **This bot:** `Name and role`, `Instructions`, `What it remembers`, `Skills` (`Built in` + `Added` from `skills.sh`), `Sessions` (5 workspace slots & History), `Chat background` — each row displays its current value at the right + chevron.
+     - **Access:** `Tools` (connected Apps & MCP on/off switches + Local Services status list with `Ready`/`Unavailable` & 1-line fix/Start), `Permissions` (Chief of staff toggle, `"Ask before contacting other bots"`, Approval level selector + `"Apply to every chat"`, Command allowlist drill-down, `"Sending in my name"` policy + `"N of M used today"`), `Working folder` (`Private` or 1 chosen folder), `Backup model` (local fallback model, `Off` by default).
+     - **Actions:** `Remove chief of staff` (chief only), `Duplicate bot`, `Delete all conversations`, `Delete bot`.
      - Global `Settings > Bots` holds default approval level, send policy, and working folder mode for new bots.
      - Chief of Staff bot is pinned at the top of `ContactSidebar` with a compact flat badge; delegations render in chat as compact expandable `ToolActionLine` rows (`"Asked Poh to ..."`) and the typing indicator shows who it is waiting on.
 5. **Computer View with Take Control** (`work.gif` + `[Inferred]` controls):

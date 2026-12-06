@@ -261,7 +261,7 @@ Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
 - **Blockers:** `T-21`
 - **Spec Files:** `02` (`REQ-032`–`REQ-036`), `04`, `05`
 - **Scope:**
-  - Migration `005_v14_settings_chief_skills.ts`: adds v1.4 columns on `bots` (`is_chief_of_staff` + partial unique index, `ask_before_contacting_bots`, `working_folder_mode`, `working_folder_path`, `send_policy`, `send_daily_limit`, migrates `autonomy_level` to `read_only | ask_first | auto_edits | full_access`), `threads.approval_level_snapshot`, `bot_command_allowlist`, `bot_send_usage_daily`, `bot_first_app_use`, `installed_skills`, `delegated_tasks`.
+  - Migration `005_v14_settings_chief_skills.ts`: adds v1.4 columns on `bots` (`is_chief_of_staff` + partial unique index, `ask_before_contacting_bots`, `working_folder_mode`, `working_folder_path`, `send_policy`, `send_daily_limit`, `backup_model_id`, migrates `autonomy_level` to `read_only | ask_first | auto_edits | full_access`), `threads.approval_level_snapshot`, `bot_command_allowlist`, `bot_send_usage_daily`, `bot_first_app_use`, `installed_skills`, `delegated_tasks`.
   - Migrates existing `bot_folder_grants` -> `working_folder_path` (`custom`) and `bot_superpowers` -> strictest matching `autonomy_level`, then drops `bot_superpowers` & `bot_folder_grants` preserving 100% of user chats, memories, routines, and files.
   - Adds `duplicateBot` and `deleteAllConversations` repository/daemon endpoints (Named Pipe) and `new_bot_defaults` setting.
 - **Acceptance Criteria:** `npm test -- tests/integration/v14_migration.test.ts` proves lossless upgrade from v1.3 DBs, strictest approval mapping, folder grant -> working folder conversion, chief uniqueness, and `duplicateBot` / `deleteAllConversations`.
@@ -271,7 +271,7 @@ Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
 - **Spec Files:** `02` (`REQ-033`–`REQ-034`), `03`, `05`
 - **Scope:**
   - Remove `bot_superpowers` filtering from `AgentHarness` / `SecurityGate`; enforce the 4 approval levels (`read_only`, `ask_first`, `auto_edits`, `full_access`) using `threads.approval_level_snapshot`, plus `"Apply to every chat"` Named Pipe endpoint.
-  - Enforce exact-match sandbox-only `bot_command_allowlist` (reject wildcards `*`, `?`, `;`, `|`, `&&`, `` ` ``, `$()`), daily `send_policy` (`never` | `ask_each_time` | `daily_limit` with `bot_send_usage_daily`), Always-Ask floor (delete, missing sign-in, real question, first use of a new app via `bot_first_app_use`), and single-folder `HostFolderSandbox` (`private` vs `custom`).
+  - Enforce exact-match sandbox-only `bot_command_allowlist` (reject wildcards `*`, `?`, `;`, `|`, `&&`, `` ` ``, `$()`), daily `send_policy` (`never` | `ask_each_time` | `daily_limit` with `bot_send_usage_daily`), Always-Ask floor (delete, missing sign-in, real question, first use of a new app via `bot_first_app_use`), single-folder `HostFolderSandbox` (`private` vs `custom`), and automatic local `backup_model_id` fallback in `AgentHarness` when primary model fails.
 - **Acceptance Criteria:** `npm test -- tests/integration/v14_permissions.test.ts` proves all 4 levels, per-chat snapshot vs apply-all, exact allowlist (wildcard rejection), daily send counter & cap, first-app-use Always-Ask, and symlink/traversal containment.
 
 ### `T-24` — Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)*
@@ -297,7 +297,7 @@ Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
 - **Spec Files:** `02` (`REQ-032`, `REQ-034`, `REQ-035`), `06`
 - **Scope:**
   - Remove Superpowers screen, `"N enabled"` summary, and `CreateBotModal` Superpowers section.
-  - Rebuild `SettingsTab` into the 3 grouped cards (`This bot`, `Access`, `Actions`) with right-aligned current values + chevrons; add `WorkingFolderView`, `ToolsView` (Apps/MCP toggles + Local Services status), `SkillsView` (`Built in` + `Added` `skills.sh` search/preview/install/diff/5-cap), `Duplicate bot`, and `Delete all conversations`.
+  - Rebuild `SettingsTab` into the 3 grouped cards in exact order (`This bot`: Name and role, Instructions, What it remembers, Skills, Sessions, Chat background; `Access`: Tools, Permissions, Working folder, Backup model; `Actions`: Remove chief of staff [chief only], Duplicate bot, Delete all conversations, Delete bot) with right-aligned current values + chevrons; hide Voice chat (`LAT-004`) and exclude Slack/Phone; add `SessionsView`, `WorkingFolderView`, `BackupModelView`, `ToolsView` (Apps/MCP toggles + Local Services status), `SkillsView` (`Built in` + `Added` `skills.sh` search/preview/install/diff/5-cap), `Duplicate bot`, and `Delete all conversations`.
 - **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_settings_skills_ui.spec.ts` + Light/Dark design audit against `06-ui-design.md`.
 
 ### `T-27` — Permissions, Command Allowlist, Daily Send & Global Bots Defaults UI *(Frontend)*

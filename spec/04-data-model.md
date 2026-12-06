@@ -142,6 +142,7 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
   - `working_folder_path TEXT` (single canonicalized host folder when `working_folder_mode = 'custom'`, migrated from `bot_folder_grants`)
   - `send_policy TEXT NOT NULL DEFAULT 'ask_each_time' CHECK (send_policy IN ('never','ask_each_time','daily_limit'))`
   - `send_daily_limit INTEGER NOT NULL DEFAULT 10`
+  - `backup_model_id TEXT` (optional local fallback model ID used automatically if primary model fails; `NULL` / off by default)
 - **`threads` *(extended in migration `005`)*:**
   - `approval_level_snapshot TEXT` — locks the approval level a chat started with until the user clicks `"Apply to every chat"` (which updates all threads for that bot).
 - **`bot_superpowers` & `bot_folder_grants` *(deprecated & migrated in `005`)*:** Migration `005` converts existing `bot_folder_grants` (first grant -> `working_folder_mode = 'custom'`, `working_folder_path`) and maps `bot_superpowers` to the strictest matching `autonomy_level`, then drops `bot_superpowers` and `bot_folder_grants` without losing any user chats, memories, or files.
