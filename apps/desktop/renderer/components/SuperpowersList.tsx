@@ -7,12 +7,18 @@ import {
   FileText,
   Globe,
   Monitor,
+  Play,
   Plug,
   Search,
   Terminal,
   Trash2,
 } from 'lucide-react';
-import type { SuperpowerId, SuperpowerMode, SuperpowerStatus } from '@sanctum/contracts';
+import type {
+  CompanionName,
+  SuperpowerId,
+  SuperpowerMode,
+  SuperpowerStatus,
+} from '@sanctum/contracts';
 
 interface SuperpowerMeta {
   readonly id: SuperpowerId;
@@ -108,6 +114,13 @@ const MODE_OPTIONS: ReadonlyArray<{ readonly value: SuperpowerMode; readonly lab
   { value: 'allow', label: 'Allow' },
 ];
 
+const SUPERPOWER_COMPANION: Partial<Record<SuperpowerId, CompanionName>> = {
+  web_search: 'searxng',
+  web_read: 'firecrawl',
+  run_commands: 'bot_image',
+  browser_control: 'bot_image',
+};
+
 export function createDefaultSuperpowers(): SuperpowerStatus[] {
   return SUPERPOWER_CATALOG.map((item) => ({
     powerId: item.id,
@@ -129,17 +142,21 @@ export function formatSuperpowersSummary(superpowers: ReadonlyArray<SuperpowerSt
 interface SuperpowersListProps {
   readonly superpowers: ReadonlyArray<SuperpowerStatus>;
   readonly busyPowerId?: SuperpowerId | null;
+  readonly startingCompanion?: CompanionName | null;
   readonly disabled?: boolean;
   readonly testId?: string;
   readonly onChangeMode: (powerId: SuperpowerId, mode: SuperpowerMode) => void;
+  readonly onStartCompanion?: (name: CompanionName) => void;
 }
 
 export function SuperpowersList({
   superpowers,
   busyPowerId = null,
+  startingCompanion = null,
   disabled = false,
   testId = 'superpowers-list',
   onChangeMode,
+  onStartCompanion,
 }: SuperpowersListProps) {
   const statusById = new Map<SuperpowerId, SuperpowerStatus>();
   for (const s of superpowers) {
@@ -178,12 +195,32 @@ export function SuperpowersList({
                   )}
                 </div>
                 <div className="row-sub">{meta.description}</div>
-                {!available && unavailableReason && (
-                  <div
-                    className="superpower-unavailable-reason"
-                    data-testid={`superpower-unavailable-reason-${meta.id}`}
-                  >
-                    {unavailableReason}
+                {!available && (unavailableReason || (SUPERPOWER_COMPANION[meta.id] && onStartCompanion)) && (
+                  <div className="superpower-unavailable-row">
+                    {unavailableReason && (
+                      <div
+                        className="superpower-unavailable-reason"
+                        data-testid={`superpower-unavailable-reason-${meta.id}`}
+                      >
+                        {unavailableReason}
+                      </div>
+                    )}
+                    {SUPERPOWER_COMPANION[meta.id] && onStartCompanion && (
+                      <button
+                        type="button"
+                        className="btn btn-neutral btn-xs superpower-start-btn"
+                        data-testid={`superpower-start-${meta.id}`}
+                        disabled={startingCompanion !== null}
+                        onClick={() => onStartCompanion(SUPERPOWER_COMPANION[meta.id]!)}
+                      >
+                        <Play size={11} strokeWidth={1.8} aria-hidden="true" />
+                        <span>
+                          {startingCompanion === SUPERPOWER_COMPANION[meta.id]
+                            ? 'Starting...'
+                            : 'Start'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

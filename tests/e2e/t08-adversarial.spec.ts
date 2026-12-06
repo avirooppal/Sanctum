@@ -206,6 +206,8 @@ const EXPECTED_SANCTUM_METHODS = [
   'pickFolder',
   'getWebToolsSettings',
   'setWebToolsSettings',
+  'listCompanions',
+  'startCompanion',
   'listUsage',
   'listActivity',
   'updateOverlay',

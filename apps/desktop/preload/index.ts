@@ -11,6 +11,8 @@ import type {
   BotSkill,
   BotSuperpower,
   ChatBackground,
+  CompanionName,
+  CompanionStatus,
   ComputerSession,
   Integration,
   IntegrationKind,
@@ -581,6 +583,20 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly listCompanions: () => Promise<
+    DaemonIpcResponse<{
+      companions?: CompanionStatus[];
+      message?: string;
+    }>
+  >;
+  readonly startCompanion: (
+    name: CompanionName,
+  ) => Promise<
+    DaemonIpcResponse<{
+      companion?: CompanionStatus;
+      message?: string;
+    }>
+  >;
   readonly listUsage: (
     botId: string,
   ) => Promise<DaemonIpcResponse<{ usage?: UsageDaily[]; message?: string }>>;
@@ -707,6 +723,8 @@ const sanctumApi: SanctumBridgeApi = {
   pickFolder: () => ipcRenderer.invoke('sanctum:pick-folder'),
   getWebToolsSettings: () => ipcRenderer.invoke('sanctum:get-web-tools-settings'),
   setWebToolsSettings: (patch) => ipcRenderer.invoke('sanctum:set-web-tools-settings', patch),
+  listCompanions: () => ipcRenderer.invoke('sanctum:list-companions'),
+  startCompanion: (name) => ipcRenderer.invoke('sanctum:start-companion', name),
   listUsage: (botId) => ipcRenderer.invoke('sanctum:list-usage', botId),
   listActivity: (botId, limit = 100) => ipcRenderer.invoke('sanctum:list-activity', botId, limit),
   updateOverlay: (state) => ipcRenderer.invoke('sanctum:overlay-update', state),

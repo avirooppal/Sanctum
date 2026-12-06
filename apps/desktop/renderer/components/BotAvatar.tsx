@@ -3,6 +3,7 @@ import type { Bot } from '@sanctum/contracts';
 import catPlayingUrl from '../assets/avatars/cat-playing.webp';
 import catSleepingUrl from '../assets/avatars/cat-sleeping.webp';
 import goldenRetrieverUrl from '../assets/avatars/golden-retriever.webp';
+import koalaUrl from '../assets/avatars/koala.webp';
 import toadUrl from '../assets/avatars/toad.webp';
 import {
   getBotAccent,
@@ -17,6 +18,7 @@ export const BOT_AVATAR_SRC: Readonly<Record<BotAvatarId, string>> = {
   'cat-sleeping': catSleepingUrl,
   'golden-retriever': goldenRetrieverUrl,
   toad: toadUrl,
+  koala: koalaUrl,
 };
 
 function getInitialReducedMotion(): boolean {
@@ -191,7 +193,7 @@ interface BotAvatarProps {
 }
 
 /**
- * Renders animated agent avatars (`cat-playing`, `cat-sleeping`, `golden-retriever`, `toad`)
+ * Renders animated agent avatars (`cat-playing`, `cat-sleeping`, `golden-retriever`, `toad`, `koala`)
  * framed cleanly with the bot's curated WCAG-AA accent color.
  */
 export function BotAvatar({ bot, theme, size = 32 }: BotAvatarProps) {

@@ -2455,6 +2455,7 @@ select:focus-visible {
 .avatar-picker {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -3423,11 +3424,34 @@ select:focus-visible {
   gap: 6px;
 }
 
+.superpower-unavailable-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .superpower-unavailable-reason {
   font-size: 12px;
   line-height: 16px;
   color: var(--text-muted);
-  margin-top: 4px;
+}
+
+.superpower-start-btn {
+  flex-shrink: 0;
+}
+
+.companion-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.companion-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .superpower-segment {
@@ -3754,6 +3778,10 @@ select:focus-visible {
 
 .tool-action-error {
   font-size: 12px;
+  color: var(--status-danger);
+}
+
+.tool-action-pre-error {
   color: var(--status-danger);
 }
 
