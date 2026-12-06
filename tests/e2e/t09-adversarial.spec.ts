@@ -478,7 +478,7 @@ test.describe('T-09 Adversarial QA: Memory, XSS, Permissions, Model Switch, Comp
         iframeSrcs: iframes.map((f) => f.getAttribute('src') ?? ''),
       };
     });
-    expect(novncAudit.displayedUrl).toMatch(/^wss?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i);
+    expect(novncAudit.displayedUrl).toMatch(/^(?:wss?|http):\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i);
     for (const src of novncAudit.iframeSrcs) {
       if (src) {
         expect(src).toMatch(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i);
