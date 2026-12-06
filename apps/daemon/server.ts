@@ -1988,7 +1988,13 @@ export class DaemonServer {
       const companionStartMatch = pathname.match(/^\/v1\/companions\/([^/]+)\/start$/);
       if (method === 'POST' && companionStartMatch?.[1]) {
         if (!requireTrustedChannel(channel, res, 'companions.start')) return;
-        const rawName = decodeURIComponent(companionStartMatch[1]);
+        let rawName: string;
+        try {
+          rawName = decodeURIComponent(companionStartMatch[1]);
+        } catch {
+          sendError(res, 400, 'validation_error', 'Malformed companion name encoding.');
+          return;
+        }
         const parsedName = CompanionNameSchema.safeParse(rawName);
         if (!parsedName.success) {
           sendError(

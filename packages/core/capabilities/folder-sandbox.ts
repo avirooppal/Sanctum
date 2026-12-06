@@ -87,14 +87,15 @@ export function resolveModelPathAgainstGrants(
   trimmed: string,
   homeDir: string = os.homedir(),
 ): string {
-  const homeMatch = /^(~|%USERPROFILE%|\$HOME|\$env:USERPROFILE)(?=[\\/]|$)/i.exec(trimmed);
+  const safe = assertSafeInputString(trimmed);
+  const homeMatch = /^(~|%USERPROFILE%|\$HOME|\$env:USERPROFILE)(?=[\\/]|$)/i.exec(safe);
   if (homeMatch) {
-    return path.resolve(homeDir, '.' + trimmed.slice(homeMatch[0].length));
+    return path.resolve(homeDir, '.' + safe.slice(homeMatch[0].length));
   }
-  if (path.isAbsolute(trimmed)) {
-    return path.resolve(trimmed);
+  if (path.isAbsolute(safe)) {
+    return path.resolve(safe);
   }
-  const segments = trimmed.split(/[\\/]+/).filter((s) => s && s !== '.');
+  const segments = safe.split(/[\\/]+/).filter((s) => s && s !== '.');
   const first = segments[0];
   if (first) {
     const named = roots.filter((r) => sameName(path.basename(r), first));
@@ -105,9 +106,9 @@ export function resolveModelPathAgainstGrants(
     }
   }
   if (roots.length === 1) {
-    return path.resolve(roots[0]!, trimmed);
+    return path.resolve(roots[0]!, safe);
   }
-  const homeCandidate = path.resolve(homeDir, trimmed);
+  const homeCandidate = path.resolve(homeDir, safe);
   const containing = roots.filter((r) => isCanonicalPathInside(r, homeCandidate));
   if (containing.length === 1) {
     return homeCandidate;

@@ -312,6 +312,17 @@ export class BuiltinLocalReader {
 
   private async validateTargetUrl(rawUrl: string): Promise<string> {
     this.assertNotOffline();
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new Error('Blocked target URL (INVALID_URL): Malformed URL.');
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+      throw new Error(
+        'Blocked target URL (CREDENTIALS_IN_URL): Credentials in URL are not permitted.',
+      );
+    }
     const validation = await validateEgressUrl(rawUrl, {
       ...this.browserPolicy,
       offlineMode: false,
@@ -344,6 +355,7 @@ export class BuiltinLocalReader {
 
       // Handle explicit 3xx redirects with SSRF validation on every hop
       if (response.status >= 300 && response.status < 400) {
+        void response.body?.cancel().catch(() => undefined);
         const location = response.headers.get('location');
         if (!location) {
           throw new Error(`HTTP ${response.status} redirect without Location header.`);
@@ -351,7 +363,13 @@ export class BuiltinLocalReader {
         if (hop >= this.maxRedirects) {
           throw new Error(`Too many redirects (exceeded ${this.maxRedirects}).`);
         }
-        const nextRaw = new URL(location, currentUrl).toString();
+        const nextParsed = new URL(location, currentUrl);
+        if (nextParsed.username !== '' || nextParsed.password !== '') {
+          throw new Error(
+            'Blocked redirected response URL (CREDENTIALS_IN_URL): Credentials in redirect URL are not permitted.',
+          );
+        }
+        const nextRaw = nextParsed.toString();
         const nextValidation = await validateEgressUrl(nextRaw, {
           ...this.browserPolicy,
           offlineMode: false,
@@ -479,10 +497,19 @@ export class BuiltinLocalReader {
         let res: { finalUrl: string; status: number; contentType: string; body: string };
         try {
           res = await this.fetchWithSafeRedirects(next.url, signal);
-        } catch {
-          if (next.depth === 0) {
-            throw new Error(`Built-in local reader failed to fetch start URL ${next.url}.`);
+        } catch (err) {
+          if (this.isOfflineMode() || next.depth === 0) {
+            throw err;
           }
+          continue;
+        }
+
+        // Enforce robots.txt on post-redirect final URL as well
+        const parsedFinal = new URL(res.finalUrl);
+        if (
+          parsedFinal.origin === startOrigin &&
+          !isPathAllowedByRobots(parsedFinal.pathname, robotsRules)
+        ) {
           continue;
         }
 

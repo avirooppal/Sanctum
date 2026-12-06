@@ -36,18 +36,8 @@ export function looksLikeInfrastructureError(message: string): boolean {
 }
 
 export function isToolInfrastructureError(err: unknown): err is ToolInfrastructureError {
-  if (
+  return (
     err instanceof ToolInfrastructureError ||
     (err instanceof Error && err.name === 'ToolInfrastructureError')
-  ) {
-    return true;
-  }
-  if (err instanceof Error && err.cause instanceof Error) {
-    const causeMsg = err.cause.message || '';
-    const causeCode = (err.cause as { code?: unknown }).code;
-    if (causeCode === 'ECONNREFUSED' || looksLikeInfrastructureError(causeMsg)) {
-      return true;
-    }
-  }
-  return false;
+  );
 }

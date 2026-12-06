@@ -61,7 +61,7 @@ import {
 } from '../security/index.js';
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
-import { isToolInfrastructureError, looksLikeInfrastructureError } from './tool-errors.js';
+import { isToolInfrastructureError } from './tool-errors.js';
 
 export interface ToolInvocationMeta {
   readonly diffText?: string;
@@ -2211,8 +2211,10 @@ export class AgentHarness {
           } catch (toolErr) {
             toolOk = false;
             const rawMsg = toolErr instanceof Error ? toolErr.message : String(toolErr);
-            infraFailure =
-              isToolInfrastructureError(toolErr) || looksLikeInfrastructureError(rawMsg);
+            // Only explicit ToolInfrastructureError instances raised by trusted local
+            // runtime/companion layers may bypass untrusted wrapping and tainting.
+            // Never classify arbitrary error strings from untrusted tools as infra errors.
+            infraFailure = isToolInfrastructureError(toolErr);
             toolOutput = infraFailure
               ? `Tool error (system, not retryable): ${rawMsg}`
               : `Tool error: ${rawMsg}`;

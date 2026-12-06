@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DaemonServer } from './server.js';
 import { openDatabase, StorageRepositories } from '@sanctum/core/storage';
 import { LmStudioProvider, OllamaProvider } from '@sanctum/core/providers';
-import { AgentHarness } from '@sanctum/core/harness';
+import { AgentHarness, ToolInfrastructureError } from '@sanctum/core/harness';
 import {
   BuiltinLocalReader,
   CheckpointStore,
@@ -291,13 +291,17 @@ async function main(): Promise<void> {
               ensureEngineReady: async () => {
                 const res = await companionManager.ensureDockerEngine();
                 if (!res.ok) {
-                  throw new Error(`Docker Desktop is not running: ${res.detail}`);
+                  throw new ToolInfrastructureError(
+                    'docker',
+                    `Docker Desktop is not running: ${res.detail}`,
+                  );
                 }
               },
               ensureImageReady: async () => {
                 const status = await companionManager.startCompanion('bot_image');
                 if (status.status !== 'running') {
-                  throw new Error(
+                  throw new ToolInfrastructureError(
+                    'bot_image',
                     status.detail || 'Failed to build sandbox image sanctum-bot:latest.',
                   );
                 }
