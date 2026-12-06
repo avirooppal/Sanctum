@@ -7,8 +7,8 @@ type ComputerSessionWithOptionalUrl = ComputerSession & {
 };
 
 /**
- * Validates that a noVNC iframe URL is strictly loopback HTTP (`http://127.0.0.1:<port>/...`
- * or `http://localhost:<port>/...`). Rejects external hosts, non-HTTP schemes, and missing ports.
+ * Validates that a noVNC iframe URL is strictly loopback HTTP (127.0.0.1 or localhost
+ * with an explicit port). Rejects external hosts, non-HTTP schemes, credentials, and missing ports.
  */
 function validateLocalNovncHttpUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -42,9 +42,12 @@ function resolveNovncIframeUrl(session: ComputerSessionWithOptionalUrl | null): 
     if (host !== '127.0.0.1' && host !== 'localhost') return null;
     const portNum = Number(wsParsed.port);
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
-    return validateLocalNovncHttpUrl(
-      `http://${host}:${portNum}/vnc.html?autoconnect=true&resize=scale`,
-    );
+    const httpUrl = new URL(wsParsed.toString());
+    httpUrl.protocol = 'http:';
+    httpUrl.pathname = '/vnc.html';
+    httpUrl.search = '?autoconnect=true&resize=scale';
+    httpUrl.hash = '';
+    return validateLocalNovncHttpUrl(httpUrl.toString());
   } catch {
     return null;
   }
