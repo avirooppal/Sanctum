@@ -150,21 +150,30 @@ export class FirecrawlLocalClient {
         ? (rawItem.metadata as Record<string, unknown>)
         : {};
 
-    const candidateUrl =
-      typeof metadata.sourceURL === 'string' && metadata.sourceURL.trim()
-        ? metadata.sourceURL.trim()
-        : typeof metadata.url === 'string' && metadata.url.trim()
-          ? metadata.url.trim()
-          : typeof rawItem.url === 'string' && rawItem.url.trim()
-            ? rawItem.url.trim()
-            : fallbackUrl;
+    const candidateUrls = new Set<string>();
+    for (const raw of [metadata.sourceURL, metadata.url, rawItem.url]) {
+      if (typeof raw === 'string' && raw.trim()) {
+        candidateUrls.add(raw.trim());
+      }
+    }
+    if (candidateUrls.size === 0) {
+      candidateUrls.add(fallbackUrl);
+    }
 
-    // Re-validate final/redirected URL against SSRF policy
-    const validatedFinal = await validateEgressUrl(candidateUrl, {
-      ...this.browserPolicy,
-      offlineMode: false,
-    });
-    if (!validatedFinal.allowed || !validatedFinal.normalizedUrl) {
+    // Re-validate ALL reported URLs (sourceURL, metadata.url, item.url) against SSRF policy
+    let finalNormalizedUrl: string | undefined;
+    for (const candidateUrl of candidateUrls) {
+      const validated = await validateEgressUrl(candidateUrl, {
+        ...this.browserPolicy,
+        offlineMode: false,
+      });
+      if (!validated.allowed || !validated.normalizedUrl) {
+        return null;
+      }
+      finalNormalizedUrl = validated.normalizedUrl;
+    }
+
+    if (!finalNormalizedUrl) {
       return null;
     }
 
@@ -182,7 +191,7 @@ export class FirecrawlLocalClient {
           : undefined;
 
     return {
-      url: validatedFinal.normalizedUrl,
+      url: finalNormalizedUrl,
       ...(title ? { title } : {}),
       markdown: truncateUtf8(rawMd, MAX_MARKDOWN_BYTES),
     };
@@ -254,14 +263,16 @@ export class FirecrawlLocalClient {
     }
 
     const startUrl = await this.validateTargetUrl(url);
-    const limit = Math.min(
-      MAX_CRAWL_LIMIT,
-      Math.max(1, Math.floor(options.limit ?? DEFAULT_CRAWL_LIMIT)),
-    );
-    const maxDepth = Math.min(
-      MAX_CRAWL_DEPTH,
-      Math.max(1, Math.floor(options.maxDepth ?? DEFAULT_CRAWL_DEPTH)),
-    );
+    const rawLimit =
+      typeof options.limit === 'number' && Number.isFinite(options.limit)
+        ? options.limit
+        : DEFAULT_CRAWL_LIMIT;
+    const rawDepth =
+      typeof options.maxDepth === 'number' && Number.isFinite(options.maxDepth)
+        ? options.maxDepth
+        : DEFAULT_CRAWL_DEPTH;
+    const limit = Math.min(MAX_CRAWL_LIMIT, Math.max(1, Math.floor(rawLimit)));
+    const maxDepth = Math.min(MAX_CRAWL_DEPTH, Math.max(1, Math.floor(rawDepth)));
 
     const baseUrl = this.getBaseUrl();
     const { signal, cleanup } = createCombinedSignal(this.timeoutMs, options.signal);

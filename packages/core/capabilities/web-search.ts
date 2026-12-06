@@ -1,7 +1,9 @@
+import net from 'node:net';
 import { z } from 'zod';
 import type { SourceCitation } from '@sanctum/contracts';
 import type { HarnessTool } from '../harness/index.js';
 import { assertLoopbackUrl, LoopbackValidationError } from '../providers/index.js';
+import { isPrivateOrReservedIp } from '../security/index.js';
 
 export const DEFAULT_SEARXNG_URL = 'http://127.0.0.1:8080';
 const DEFAULT_SEARCH_TIMEOUT_MS = 10_000;
@@ -29,10 +31,42 @@ export interface WebToolHealthResult {
   readonly reason?: string;
 }
 
+const BLOCKED_LOCAL_SERVICE_PORTS = new Set([11434, 1234]);
+
 function isSafeHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+      return false;
+    }
+    const hostname = parsed.hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '');
+    if (
+      !hostname ||
+      hostname === 'localhost' ||
+      hostname.endsWith('.localhost') ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.internal')
+    ) {
+      return false;
+    }
+    const effectivePort = parsed.port
+      ? parseInt(parsed.port, 10)
+      : parsed.protocol === 'https:'
+        ? 443
+        : 80;
+    if (BLOCKED_LOCAL_SERVICE_PORTS.has(effectivePort)) {
+      return false;
+    }
+    if (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname).isPrivate) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }

@@ -363,7 +363,9 @@ export class MockContainerRuntime implements IContainerRuntime {
       lastActivityAt: new Date(nowMs).toISOString(),
     };
 
-    const clampedTimeout = Math.min(60_000, Math.max(100, Math.floor(timeoutMs)));
+    const rawTimeout =
+      typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? timeoutMs : 15_000;
+    const clampedTimeout = Math.min(60_000, Math.max(100, Math.floor(rawTimeout)));
     let rawResult: SandboxExecResult = {
       ok: true,
       exitCode: 0,

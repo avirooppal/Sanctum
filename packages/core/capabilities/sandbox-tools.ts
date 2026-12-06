@@ -1,7 +1,9 @@
+import net from 'node:net';
 import { z } from 'zod';
 import type { ActionResult, IContainerRuntime, SourceCitation } from '@sanctum/contracts';
 import type { HarnessTool, ToolExecutionContext } from '../harness/index.js';
 import {
+  isPrivateOrReservedIp,
   validateEgressUrl,
   type BlindSecretInjector,
   type BrowserPolicyConfig,
@@ -76,6 +78,37 @@ export function extractReadableDomText(html: string, maxChars = MAX_DOM_TEXT_CHA
   return text;
 }
 
+function isSafeCitationUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+      return false;
+    }
+    const hostname = parsed.hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '');
+    if (
+      !hostname ||
+      hostname === 'localhost' ||
+      hostname.endsWith('.localhost') ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.internal')
+    ) {
+      return false;
+    }
+    if (net.isIP(hostname) !== 0 && isPrivateOrReservedIp(hostname).isPrivate) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function attachUrlCitation(
   ctx: ToolExecutionContext,
   url: string | undefined,
@@ -83,7 +116,7 @@ function attachUrlCitation(
   extraDetail?: Record<string, unknown>,
 ): void {
   const cleanUrl = typeof url === 'string' ? url.trim() : '';
-  const hasBrowsableUrl = cleanUrl.length > 0 && cleanUrl !== 'about:blank';
+  const hasBrowsableUrl = cleanUrl.length > 0 && cleanUrl !== 'about:blank' && isSafeCitationUrl(cleanUrl);
   const citations: SourceCitation[] | undefined = hasBrowsableUrl
     ? [{ url: cleanUrl, ...(title ? { title } : {}) }]
     : undefined;
@@ -250,6 +283,19 @@ export function createSandboxAndBrowserTools(
           ctx,
           navResult,
         );
+
+        // Re-validate final/redirected browser URL against SSRF policy
+        if (finalResult.url && finalResult.url !== 'about:blank') {
+          const finalValidation = await validateEgressUrl(finalResult.url, {
+            ...options.browserPolicy,
+            offlineMode: false,
+          });
+          if (!finalValidation.allowed) {
+            throw new Error(
+              `Blocked redirected browser URL (${finalValidation.code ?? 'SSRF_BLOCKED'}): ${finalValidation.reason ?? 'Disallowed destination URL.'}`,
+            );
+          }
+        }
 
         attachUrlCitation(ctx, finalResult.url, finalResult.title, {
           pausedForHuman,

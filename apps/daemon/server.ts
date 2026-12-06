@@ -413,16 +413,16 @@ export class DaemonServer {
         if (method === 'PUT') {
           if (!requireTrustedChannel(channel, res, 'settings.web_tools.update')) return;
           const body = await readJsonBody(req);
+          let validatedSearxng: string | undefined;
+          let validatedFirecrawl: string | undefined;
           if (body.searxngUrl !== undefined) {
             if (typeof body.searxngUrl !== 'string') {
               sendError(res, 400, 'validation_error', 'Field "searxngUrl" must be a string.');
               return;
             }
-            const validated = assertLoopbackUrl(body.searxngUrl);
-            this.harness.repos.settings.set(
-              'searxng_url',
-              validated.toString().replace(/\/+$/, ''),
-            );
+            validatedSearxng = assertLoopbackUrl(body.searxngUrl)
+              .toString()
+              .replace(/\/+$/, '');
           }
           if (body.firecrawlLocalUrl !== undefined) {
             if (typeof body.firecrawlLocalUrl !== 'string') {
@@ -434,11 +434,15 @@ export class DaemonServer {
               );
               return;
             }
-            const validated = assertLoopbackUrl(body.firecrawlLocalUrl);
-            this.harness.repos.settings.set(
-              'firecrawl_local_url',
-              validated.toString().replace(/\/+$/, ''),
-            );
+            validatedFirecrawl = assertLoopbackUrl(body.firecrawlLocalUrl)
+              .toString()
+              .replace(/\/+$/, '');
+          }
+          if (validatedSearxng !== undefined) {
+            this.harness.repos.settings.set('searxng_url', validatedSearxng);
+          }
+          if (validatedFirecrawl !== undefined) {
+            this.harness.repos.settings.set('firecrawl_local_url', validatedFirecrawl);
           }
           const searxngUrl = this.harness.repos.settings.getString(
             'searxng_url',

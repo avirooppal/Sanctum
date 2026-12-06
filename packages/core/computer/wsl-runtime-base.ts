@@ -145,7 +145,11 @@ export async function defaultExecBridgeRequest(
   endpoint: string,
   req: SandboxExecRequest,
 ): Promise<SandboxExecResult> {
-  const timeoutMs = Math.min(60_000, Math.max(100, Math.floor(req.timeoutMs ?? 15_000)));
+  const rawTimeout =
+    typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs)
+      ? req.timeoutMs
+      : 15_000;
+  const timeoutMs = Math.min(60_000, Math.max(100, Math.floor(rawTimeout)));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs + 2_000);
   try {
@@ -529,7 +533,9 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
       };
     }
 
-    const clampedTimeoutMs = Math.min(60_000, Math.max(100, Math.floor(timeoutMs)));
+    const rawTimeout =
+      typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) ? timeoutMs : 15_000;
+    const clampedTimeoutMs = Math.min(60_000, Math.max(100, Math.floor(rawTimeout)));
     record.session = {
       ...record.session,
       lastActivityAt: new Date(this.now()).toISOString(),
