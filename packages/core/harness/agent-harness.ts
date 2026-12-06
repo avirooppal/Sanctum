@@ -31,10 +31,11 @@ import {
   type TriggerKind,
   type UsageDaily,
 } from '@sanctum/contracts';
-import type {
-  CheckpointStore,
-  HostFolderSandbox,
-  RewindResult,
+import {
+  formatSkillSummarySection,
+  type CheckpointStore,
+  type HostFolderSandbox,
+  type RewindResult,
 } from '../capabilities/index.js';
 import {
   StorageError,
@@ -1387,6 +1388,45 @@ export class AgentHarness {
       }
     }
 
+    // Lazy-loaded skills: expose read_skill only when the bot has >= 1 enabled added skill.
+    const enabledInstalledSkills = this.repos.botSkills.listEnabledInstalledForBot(botId);
+    if (enabledInstalledSkills.length > 0 && !allKnownTools.has('read_skill')) {
+      const readSkillTool: HarnessTool = {
+        name: 'read_skill',
+        description:
+          'Load the full SKILL.md instructions for one of this bot\'s enabled skills on demand.',
+        parameters: {
+          type: 'object',
+          properties: {
+            slug: {
+              type: 'string',
+              description: 'The slug (or id) of an enabled skill listed in the system prompt.',
+            },
+          },
+          required: ['slug'],
+          additionalProperties: false,
+        },
+        riskClass: 'read',
+        untrustedOutput: 'skill',
+        summarize: (args) => `Read skill "${String(args.slug ?? '')}"`,
+        execute: async (args, ctx) => {
+          const requested = String(args.slug ?? '').trim();
+          if (!requested) {
+            return 'Error: slug is required.';
+          }
+          const allowed = this.repos.botSkills.listEnabledInstalledForBot(ctx.bot.id);
+          const match = allowed.find(
+            (s) => s.slug === requested || s.id === requested || s.name === requested,
+          );
+          if (!match) {
+            return `Error: Skill "${requested}" is not enabled for this bot.`;
+          }
+          return match.skillMd;
+        },
+      };
+      allKnownTools.set(readSkillTool.name, readSkillTool);
+    }
+
     const enabledTools: HarnessTool[] = [];
     for (const tool of allKnownTools.values()) {
       if (tool.powerId !== undefined) {
@@ -1546,7 +1586,9 @@ export class AgentHarness {
       const sandboxContextSection = hasSandboxRun
         ? '\n\nSandbox Runtime: sandbox_run executes inside an isolated Linux container (/home/bot) with NO host filesystem mounts. Files in granted host folders are not mounted inside /home/bot; to execute code in sandbox_run, pass it inline (for example `python3 -c "..."`) or write it inside /home/bot.'
         : '';
-      const systemPrompt = `${bot.instructions}${memorySection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
+      const enabledSkills = this.repos.botSkills.listEnabledInstalledForBot(botId);
+      const skillsSection = formatSkillSummarySection(enabledSkills);
+      const systemPrompt = `${bot.instructions}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -2243,7 +2285,11 @@ export class AgentHarness {
           // Infrastructure failures are trusted daemon messages and are never wrapped.
           if (tool.untrustedOutput && !infraFailure) {
             this.repos.runs.markTainted(runId);
-            toolOutput = wrapUntrustedContent(tool.untrustedOutput, tool.name, toolOutput);
+            const untrustedSource =
+              tool.name === 'read_skill' && typeof finalArgs.slug === 'string' && finalArgs.slug.trim()
+                ? `skill:${finalArgs.slug.trim()}`
+                : tool.name;
+            toolOutput = wrapUntrustedContent(tool.untrustedOutput, untrustedSource, toolOutput);
             this.auditLog.append(
               'run_tainted',
               { toolName: tool.name, kind: tool.untrustedOutput },

@@ -24,10 +24,12 @@ export const ErrorCodeSchema = z.enum([
   'invalid_approval_binding',
   'approval_expired',
   'offline_mode_active',
+  'offline_mode_enabled',
   'egress_blocked',
   'secret_origin_mismatch',
   'secret_grant_required',
   'memory_cap_exceeded',
+  'skill_cap_exceeded',
   'run_stopped',
   'internal_error',
 ]);
