@@ -20,7 +20,9 @@ import type {
   ProviderId,
   RunStatus,
   SearchResult,
+  SourceCitation,
   Thread,
+  ToolInvocation,
 } from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
@@ -32,6 +34,12 @@ import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { SlotReplaceModal, type SlotReplaceOption } from './components/SlotReplaceModal.js';
+import {
+  SourceLinksStrip,
+  deduplicateCitations,
+  parseCitationsJson,
+} from './components/SourceLinksStrip.js';
+import { ToolActionLine } from './components/ToolActionLine.js';
 import { TransferBotModal } from './components/TransferBotModal.js';
 import { UniversalSearchModal } from './components/UniversalSearchModal.js';
 import { WorkspaceIndicator } from './components/WorkspaceIndicator.js';
@@ -82,6 +90,43 @@ interface ReplaceSlotModalState {
   readonly pendingJumpMessageId?: string;
 }
 
+const UNTRUSTED_POWER_IDS = new Set([
+  'web_search',
+  'web_read',
+  'browser_control',
+  'documents',
+  'apps_mcp',
+]);
+
+function mergeToolInvocation(
+  list: ReadonlyArray<ToolInvocation>,
+  incoming: ToolInvocation,
+): ToolInvocation[] {
+  const idx = list.findIndex((item) => item.callId === incoming.callId);
+  if (idx === -1) {
+    return [...list, incoming];
+  }
+  const next = [...list];
+  next[idx] = { ...next[idx]!, ...incoming };
+  return next;
+}
+
+function mergeHydratedInvocations(
+  existing: ReadonlyArray<ToolInvocation>,
+  hydrated: ReadonlyArray<ToolInvocation>,
+): ToolInvocation[] {
+  const byCallId = new Map<string, ToolInvocation>();
+  for (const item of hydrated) {
+    byCallId.set(item.callId, item);
+  }
+  for (const item of existing) {
+    if (!byCallId.has(item.callId)) {
+      byCallId.set(item.callId, item);
+    }
+  }
+  return Array.from(byCallId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [bots, setBots] = useState<Bot[]>([]);
@@ -89,6 +134,11 @@ export function App() {
   const [threadsByBot, setThreadsByBot] = useState<Record<string, Thread[]>>({});
   const [activeSlotByBot, setActiveSlotByBot] = useState<Record<string, number>>({});
   const [messagesByThread, setMessagesByThread] = useState<Record<string, Message[]>>({});
+  const [toolInvocationsByThread, setToolInvocationsByThread] = useState<
+    Record<string, ToolInvocation[]>
+  >({});
+  const [rewoundCheckpoints, setRewoundCheckpoints] = useState<Record<string, string>>({});
+  const [taintedRunIds, setTaintedRunIds] = useState<Set<string>>(() => new Set());
   const [approvalsByBot, setApprovalsByBot] = useState<Record<string, Approval[]>>({});
   const [approvalThreadById, setApprovalThreadById] = useState<Record<string, string>>({});
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(() => new Set());
@@ -218,6 +268,36 @@ export function App() {
   const activeMessages = useMemo(
     () => (activeThreadId ? (messagesByThread[activeThreadId] ?? []) : []),
     [activeThreadId, messagesByThread],
+  );
+
+  const activeToolInvocations = useMemo(
+    () => (activeThreadId ? (toolInvocationsByThread[activeThreadId] ?? []) : []),
+    [activeThreadId, toolInvocationsByThread],
+  );
+
+  const invocationsByRunId = useMemo(() => {
+    const map = new Map<string, ToolInvocation[]>();
+    for (const inv of activeToolInvocations) {
+      const list = map.get(inv.runId) ?? [];
+      list.push(inv);
+      map.set(inv.runId, list);
+    }
+    return map;
+  }, [activeToolInvocations]);
+
+  const botMessageRunIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of activeMessages) {
+      if (m.senderType === 'bot' && m.runId) {
+        set.add(m.runId);
+      }
+    }
+    return set;
+  }, [activeMessages]);
+
+  const unattachedToolInvocations = useMemo(
+    () => activeToolInvocations.filter((inv) => !botMessageRunIds.has(inv.runId)),
+    [activeToolInvocations, botMessageRunIds],
   );
 
   const botApprovals = useMemo(
@@ -603,6 +683,44 @@ export function App() {
     };
   }, [selectedBotId, subscribeThreadSafe, clearUnreadThread]);
 
+  // Hydrate persisted tool invocations whenever the active thread changes (persists across reloads & slot switches)
+  useEffect(() => {
+    if (!activeThreadId || !window.sanctum?.listToolInvocations) return;
+    let cancelled = false;
+    void window.sanctum
+      .listToolInvocations(activeThreadId)
+      .then((res) => {
+        if (cancelled || !res.ok || !Array.isArray(res.data.invocations)) return;
+        const hydrated = res.data.invocations;
+        setToolInvocationsByThread((prev) => ({
+          ...prev,
+          [activeThreadId]: mergeHydratedInvocations(prev[activeThreadId] ?? [], hydrated),
+        }));
+        const newlyTainted: string[] = [];
+        for (const inv of hydrated) {
+          if (
+            UNTRUSTED_POWER_IDS.has(inv.powerId) ||
+            (inv.detailJson && inv.detailJson.includes('<untrusted_'))
+          ) {
+            newlyTainted.push(inv.runId);
+          }
+        }
+        if (newlyTainted.length > 0) {
+          setTaintedRunIds((prev) => {
+            const next = new Set(prev);
+            for (const rid of newlyTainted) next.add(rid);
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        // ignore transient hydration errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThreadId]);
+
   // Clear inline message edit when switching tabs or bots
   useEffect(() => {
     setEditingMessageId(null);
@@ -666,6 +784,27 @@ export function App() {
               ...prev,
               [ev.threadId!]: ev.summary || `Running ${ev.toolName}...`,
             }));
+            const liveInv: ToolInvocation = {
+              id: `live-${ev.callId}`,
+              callId: ev.callId,
+              runId: ev.runId,
+              threadId: ev.threadId,
+              botId: ev.botId ?? selectedBotIdRef.current ?? '',
+              toolName: ev.toolName,
+              powerId: ev.powerId ?? 'read_files',
+              summary: ev.summary || `Running ${ev.toolName}`,
+              status: 'running',
+              detailJson: null,
+              diffText: null,
+              checkpointId: null,
+              citationsJson: null,
+              createdAt: ev.timestamp,
+              finishedAt: null,
+            };
+            setToolInvocationsByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: mergeToolInvocation(prev[ev.threadId!] ?? [], liveInv),
+            }));
           }
           break;
         }
@@ -675,7 +814,50 @@ export function App() {
               ...prev,
               [ev.threadId!]: ev.ok ? ev.summary : `${ev.toolName} failed`,
             }));
+            const finishedStatus = ev.status ?? (ev.ok ? 'completed' : 'failed');
+            const finishedInv: ToolInvocation = {
+              id: `live-${ev.callId}`,
+              callId: ev.callId,
+              runId: ev.runId,
+              threadId: ev.threadId,
+              botId: ev.botId ?? selectedBotIdRef.current ?? '',
+              toolName: ev.toolName,
+              powerId: ev.powerId ?? 'read_files',
+              summary: ev.summary || ev.toolName,
+              status: finishedStatus,
+              detailJson: ev.detailJson ?? null,
+              diffText: ev.diffText ?? null,
+              checkpointId: ev.checkpointId ?? null,
+              citationsJson: ev.citationsJson ?? null,
+              createdAt: ev.timestamp,
+              finishedAt: ev.timestamp,
+            };
+            setToolInvocationsByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: mergeToolInvocation(prev[ev.threadId!] ?? [], finishedInv),
+            }));
+            if (
+              (ev.powerId && UNTRUSTED_POWER_IDS.has(ev.powerId)) ||
+              (ev.detailJson && ev.detailJson.includes('<untrusted_'))
+            ) {
+              setTaintedRunIds((prev) => {
+                if (prev.has(ev.runId)) return prev;
+                const next = new Set(prev);
+                next.add(ev.runId);
+                return next;
+              });
+            }
           }
+          break;
+        }
+        case 'takeover_requested': {
+          setSystemBanner(
+            `Human takeover requested: ${ev.reason}. Open the Computer tab to take control.`,
+          );
+          break;
+        }
+        case 'takeover_resumed': {
+          setSystemBanner('Control handed back — bot resumed.');
           break;
         }
         case 'approval_requested': {
@@ -1680,6 +1862,25 @@ export function App() {
     }
   };
 
+  const handleRewindCheckpoint = useCallback(
+    async (
+      botId: string,
+      checkpointId: string,
+    ): Promise<{ ok: boolean; restoredPath?: string; message?: string }> => {
+      if (!window.sanctum?.rewindCheckpoint) {
+        return { ok: false, message: 'Undo is not available.' };
+      }
+      const res = await window.sanctum.rewindCheckpoint(botId, checkpointId);
+      if (!res.ok) {
+        return { ok: false, message: res.data.message || 'Could not undo this edit.' };
+      }
+      const restoredPath = res.data.result?.restoredPath ?? 'restored';
+      setRewoundCheckpoints((prev) => ({ ...prev, [checkpointId]: restoredPath }));
+      return { ok: true, restoredPath };
+    },
+    [],
+  );
+
   const handleResolveApproval = async (
     approvalId: string,
     decision: 'approved' | 'edited_approved' | 'denied',
@@ -1918,6 +2119,7 @@ export function App() {
 
                 {activeThreadId &&
                   activeMessages.length === 0 &&
+                  activeToolInvocations.length === 0 &&
                   activeApprovals.length === 0 &&
                   !activeStreamingText &&
                   !showTypingIndicator && (
@@ -2037,22 +2239,61 @@ export function App() {
                         </div>
                       );
                     }
+                    const runInvocations = msg.runId
+                      ? (invocationsByRunId.get(msg.runId) ?? [])
+                      : [];
+                    const runCitations: SourceCitation[] = deduplicateCitations([
+                      parseCitationsJson(msg.attachmentsJson),
+                      ...runInvocations.map((inv) => parseCitationsJson(inv.citationsJson)),
+                    ]);
                     return (
                       <div
                         key={msg.id}
                         data-testid="bot-message"
                         data-message-id={msg.id}
-                        className={isHighlighted ? 'msg-search-highlight' : undefined}
+                        className={`bot-turn-group ${isHighlighted ? 'msg-search-highlight' : ''}`.trim()}
                       >
+                        {runInvocations.length > 0 && (
+                          <div className="tool-action-stack" data-testid="tool-action-stack">
+                            {runInvocations.map((inv) => (
+                              <ToolActionLine
+                                key={inv.callId}
+                                invocation={inv}
+                                botId={selectedBot.id}
+                                undonePath={
+                                  inv.checkpointId ? (rewoundCheckpoints[inv.checkpointId] ?? null) : null
+                                }
+                                onRewind={handleRewindCheckpoint}
+                              />
+                            ))}
+                          </div>
+                        )}
                         <MarkdownMessage
                           content={msg.contentMd}
                           attachmentsJson={msg.attachmentsJson}
                         />
+                        {runCitations.length > 0 && <SourceLinksStrip citations={runCitations} />}
                       </div>
                     );
                   })}
 
-                {activeStepProgress && (
+                {unattachedToolInvocations.length > 0 && (
+                  <div className="tool-action-stack" data-testid="live-tool-action-stack">
+                    {unattachedToolInvocations.map((inv) => (
+                      <ToolActionLine
+                        key={inv.callId}
+                        invocation={inv}
+                        botId={selectedBot.id}
+                        undonePath={
+                          inv.checkpointId ? (rewoundCheckpoints[inv.checkpointId] ?? null) : null
+                        }
+                        onRewind={handleRewindCheckpoint}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {activeStepProgress && unattachedToolInvocations.length === 0 && (
                   <div className="step-progress" data-testid="step-progress">
                     <span className="status-dot working" aria-hidden="true" />
                     <span>{activeStepProgress}</span>
@@ -2087,6 +2328,7 @@ export function App() {
                   <ApprovalCard
                     key={approval.id}
                     approval={approval}
+                    tainted={taintedRunIds.has(approval.runId)}
                     onResolve={handleResolveApproval}
                   />
                 ))}

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, dialog, globalShortcut, ipcMain, Menu, session, type BrowserWindow } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, Menu, session, shell, type BrowserWindow } from 'electron';
 import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
 import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
@@ -378,6 +378,59 @@ function registerIpcHandlers(): void {
       'GET',
       `/v1/threads/${encodeURIComponent(threadId)}/messages?after=${Math.max(0, Math.floor(afterSeq))}`,
     );
+  });
+
+  ipcMain.handle('sanctum:list-tool-invocations', async (_event, threadId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/threads/${encodeURIComponent(threadId)}/tool-invocations`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:rewind-checkpoint',
+    async (_event, botId: string, checkpointId: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/checkpoints/${encodeURIComponent(checkpointId)}/rewind`,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:open-external-safe', async (_event, rawUrl: string) => {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+      return { ok: false, opened: false, message: 'URL is required.' };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl.trim());
+    } catch {
+      return { ok: false, opened: false, message: 'Invalid URL.' };
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, opened: false, message: 'Only http:// and https:// URLs are allowed.' };
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const isPrivateOrLocal =
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal');
+    if (isPrivateOrLocal) {
+      return { ok: false, opened: false, message: 'Private or loopback URLs cannot be opened externally.' };
+    }
+    const safeUrl = parsed.toString();
+    if (!isTestMode) {
+      await shell.openExternal(safeUrl);
+    }
+    return { ok: true, opened: true, url: safeUrl };
   });
 
   ipcMain.handle(

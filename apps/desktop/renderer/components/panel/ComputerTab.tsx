@@ -2,10 +2,55 @@ import { useEffect, useState } from 'react';
 import { Hand, Maximize2, Monitor, Play, Power, RotateCcw, X } from 'lucide-react';
 import type { Bot, ComputerSession } from '@sanctum/contracts';
 
+type ComputerSessionWithOptionalUrl = ComputerSession & {
+  readonly novncUrl?: string | null;
+};
+
+/**
+ * Validates that a noVNC iframe URL is strictly loopback HTTP (`http://127.0.0.1:<port>/...`
+ * or `http://localhost:<port>/...`). Rejects external hosts, non-HTTP schemes, and missing ports.
+ */
+function validateLocalNovncHttpUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== '127.0.0.1' && host !== 'localhost') return null;
+    const portNum = Number(parsed.port);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveNovncIframeUrl(session: ComputerSessionWithOptionalUrl | null): string | null {
+  if (!session) return null;
+  const explicit = validateLocalNovncHttpUrl(session.novncUrl);
+  if (explicit) return explicit;
+  // Mock container runtime has no live HTTP noVNC server unless an explicit novncUrl is supplied
+  if (session.containerId.startsWith('mock-')) return null;
+  if (!session.novncWsUrl) return null;
+  try {
+    const wsParsed = new URL(session.novncWsUrl);
+    if (wsParsed.protocol !== 'ws:' && wsParsed.protocol !== 'http:') return null;
+    const host = wsParsed.hostname.toLowerCase();
+    if (host !== '127.0.0.1' && host !== 'localhost') return null;
+    const portNum = Number(wsParsed.port);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+    return validateLocalNovncHttpUrl(
+      `http://${host}:${portNum}/vnc.html?autoconnect=true&resize=scale`,
+    );
+  } catch {
+    return null;
+  }
+}
+
 interface ComputerTabProps {
   readonly bot: Bot;
   readonly available: boolean;
-  readonly session: ComputerSession | null;
+  readonly session: ComputerSessionWithOptionalUrl | null;
   readonly status: 'running' | 'paused_for_human' | 'stopped';
   readonly busy: boolean;
   readonly error: string | null;
@@ -55,6 +100,8 @@ export function ComputerTab({
         ? 'status-pill success'
         : 'status-pill neutral';
 
+  const novncIframeUrl = status !== 'stopped' ? resolveNovncIframeUrl(session) : null;
+
   const renderViewport = (large: boolean) => (
     <div
       className={`screen-bezel ${large ? 'screen-bezel-large' : ''}`}
@@ -83,21 +130,31 @@ export function ComputerTab({
         <>
           <div className="screen-browser">
             <div className="screen-url">
-              {session?.novncWsUrl ?? 'ws://127.0.0.1:6080/websockify'}
+              {novncIframeUrl ?? session?.novncWsUrl ?? 'ws://127.0.0.1:6080/websockify'}
             </div>
-            <div className="screen-live-body">
-              <Monitor size={large ? 28 : 20} strokeWidth={1.5} />
-              <div className="screen-live-title">
-                {status === 'paused_for_human'
-                  ? `You are controlling ${bot.name}'s screen`
-                  : `${bot.name}'s isolated desktop`}
+            {novncIframeUrl ? (
+              <iframe
+                className="screen-novnc-iframe"
+                data-testid={large ? 'computer-novnc-iframe-expanded' : 'computer-novnc-iframe'}
+                src={novncIframeUrl}
+                title={`${bot.name}'s isolated desktop`}
+                sandbox="allow-scripts allow-same-origin"
+              />
+            ) : (
+              <div className="screen-live-body">
+                <Monitor size={large ? 28 : 20} strokeWidth={1.5} />
+                <div className="screen-live-title">
+                  {status === 'paused_for_human'
+                    ? `You are controlling ${bot.name}'s screen`
+                    : `${bot.name}'s isolated desktop`}
+                </div>
+                <div className="screen-live-sub">
+                  {status === 'paused_for_human'
+                    ? 'Bot loop paused until you hand control back.'
+                    : 'Localhost noVNC stream active · zero host access'}
+                </div>
               </div>
-              <div className="screen-live-sub">
-                {status === 'paused_for_human'
-                  ? 'Bot loop paused until you hand control back.'
-                  : 'Localhost noVNC stream active · zero host access'}
-              </div>
-            </div>
+            )}
           </div>
           <div className="screen-dock" aria-hidden="true">
             <span />

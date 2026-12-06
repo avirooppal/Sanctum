@@ -26,7 +26,51 @@ function parseArgsObject(argsJson: string): Record<string, unknown> {
   return {};
 }
 
-function formatPreview(args: Record<string, unknown>): string {
+function formatPreview(approval: Approval, args: Record<string, unknown>): string {
+  const tool = approval.toolName.toLowerCase();
+  const pathVal =
+    typeof args.path === 'string'
+      ? args.path
+      : typeof args.filePath === 'string'
+        ? args.filePath
+        : typeof args.targetPath === 'string'
+          ? args.targetPath
+          : null;
+
+  if (approval.riskCategory === 'delete' || tool.includes('delete_file')) {
+    return pathVal
+      ? `Target: ${pathVal}\nAction: Move to Windows Recycle Bin`
+      : 'Action: Move selected file to Windows Recycle Bin';
+  }
+
+  if (tool === 'edit_file' || tool === 'create_file' || tool === 'write_file') {
+    const lines: string[] = [];
+    if (pathVal) lines.push(`File: ${pathVal}`);
+    if (typeof args.oldText === 'string' && typeof args.newText === 'string') {
+      lines.push(`- ${args.oldText.slice(0, 160)}`);
+      lines.push(`+ ${args.newText.slice(0, 160)}`);
+    } else if (typeof args.content === 'string') {
+      lines.push(`Content: ${args.content.slice(0, 220)}`);
+    }
+    if (lines.length > 0) return lines.join('\n');
+  }
+
+  if (approval.riskCategory === 'send') {
+    const lines: string[] = [];
+    if (typeof args.to === 'string') lines.push(`To: ${args.to}`);
+    if (typeof args.recipient === 'string') lines.push(`To: ${args.recipient}`);
+    if (typeof args.subject === 'string') lines.push(`Subject: ${args.subject}`);
+    if (typeof args.body === 'string') lines.push(`Message: ${args.body.slice(0, 240)}`);
+    if (typeof args.text === 'string') lines.push(`Message: ${args.text.slice(0, 240)}`);
+    if (lines.length > 0) return lines.join('\n');
+  }
+
+  if (approval.riskCategory === 'run' || tool === 'sandbox_run') {
+    if (typeof args.command === 'string') {
+      return `Sandbox command: ${args.command}`;
+    }
+  }
+
   const entries = Object.entries(args);
   if (entries.length === 0) return 'No additional parameters.';
   return entries
@@ -152,8 +196,8 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
       <div className="approval-title">{humanizeSummary(approval.summaryText)}</div>
 
       {tainted && (
-        <div className="taint-note">
-          Triggered after reading external content. Please review before approving.
+        <div className="taint-note" data-testid="approval-taint-note">
+          This run read outside web/file data — approval required before acting.
         </div>
       )}
 
@@ -170,7 +214,9 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
           )}
         </>
       ) : (
-        <div className="approval-preview">{formatPreview(argsObj)}</div>
+        <div className="approval-preview" data-testid="approval-preview">
+          {formatPreview(approval, argsObj)}
+        </div>
       )}
 
       <div className="approval-actions">

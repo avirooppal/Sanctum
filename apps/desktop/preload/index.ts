@@ -31,6 +31,7 @@ import type {
   SuperpowerMode,
   SuperpowerStatus,
   Thread,
+  ToolInvocation,
   UsageDaily,
 } from '@sanctum/contracts';
 
@@ -386,6 +387,21 @@ export interface SanctumBridgeApi {
     threadId: string,
     afterSeq?: number,
   ) => Promise<DaemonIpcResponse<{ messages?: Message[] }>>;
+  readonly listToolInvocations: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ invocations?: ToolInvocation[]; message?: string }>>;
+  readonly rewindCheckpoint: (
+    botId: string,
+    checkpointId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      result?: { checkpointId: string; restoredPath: string; deletedNewFile: boolean };
+      message?: string;
+    }>
+  >;
+  readonly openExternalSafe: (
+    url: string,
+  ) => Promise<{ ok: boolean; opened: boolean; url?: string; message?: string }>;
   readonly sendMessage: (
     threadId: string,
     contentMd: string,
@@ -630,6 +646,11 @@ const sanctumApi: SanctumBridgeApi = {
   deleteThread: (threadId) => ipcRenderer.invoke('sanctum:delete-thread', threadId),
   listMessages: (threadId, afterSeq = 0) =>
     ipcRenderer.invoke('sanctum:list-messages', threadId, afterSeq),
+  listToolInvocations: (threadId) =>
+    ipcRenderer.invoke('sanctum:list-tool-invocations', threadId),
+  rewindCheckpoint: (botId, checkpointId) =>
+    ipcRenderer.invoke('sanctum:rewind-checkpoint', botId, checkpointId),
+  openExternalSafe: (url) => ipcRenderer.invoke('sanctum:open-external-safe', url),
   sendMessage: (threadId, contentMd, idempotencyKey) =>
     ipcRenderer.invoke('sanctum:send-message', threadId, contentMd, idempotencyKey),
   editUserMessage: (threadId, messageId, contentMd) =>
