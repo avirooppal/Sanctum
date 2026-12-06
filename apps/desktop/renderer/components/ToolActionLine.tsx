@@ -60,6 +60,23 @@ function parseToolDetail(detailJson?: string | null): ParsedToolDetail {
   return {};
 }
 
+function formatToolOutputText(raw: string, isError: boolean): string {
+  // Strip internal untrusted-content XML delimiter tags (both raw and entity-escaped) so users see clean plain text
+  let cleaned = raw
+    .replace(/(?:<|&lt;)\/?untrusted_[a-z0-9_-]*content(?:\s[^>&]*)?(?:>|&gt;)/gi, '')
+    .replace(/\r\n/g, '\n');
+
+  if (isError) {
+    // Replace raw Windows named pipe paths with plain-English service labels
+    cleaned = cleaned
+      .replace(/npipe:\/\/\/\/\.\/pipe\/docker[^\s"'`),:]*/gi, 'Docker Desktop')
+      .replace(/\/\/\.\/pipe\/docker[^\s"'`),:]*/gi, 'Docker Desktop')
+      .replace(/npipe:\/\/\/\/\.\/pipe\/[^\s"'`),:]*/gi, 'local service');
+  }
+
+  return cleaned.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function basenameFromPath(rawPath: string): string {
   const normalized = rawPath.replace(/\\/g, '/').replace(/\/+$/, '');
   const parts = normalized.split('/');
@@ -208,6 +225,13 @@ export function ToolActionLine({
   const summary = formatToolSummary(invocation, detail);
   const badge = statusBadgeInfo(invocation.status);
   const effectiveUndone = undonePath ?? localUndonePath;
+  const isErrorOutput =
+    invocation.status === 'failed' ||
+    (invocation.status as string) === 'error' ||
+    detail.ok === false;
+  const formattedOutput = detail.outputPreview
+    ? formatToolOutputText(detail.outputPreview, isErrorOutput)
+    : null;
 
   const isRecycleDelete =
     (invocation.powerId === 'delete_files' || invocation.toolName.toLowerCase().includes('delete')) &&
@@ -377,16 +401,21 @@ export function ToolActionLine({
             </div>
           )}
 
-          {detail.outputPreview && (
+          {formattedOutput && (
             <div className="tool-action-section">
-              <div className="tool-action-section-label">Output</div>
-              <pre className="tool-action-pre" data-testid="tool-action-output">
-                {detail.outputPreview}
+              <div className="tool-action-section-label">
+                {isErrorOutput ? 'Error' : 'Output'}
+              </div>
+              <pre
+                className={`tool-action-pre ${isErrorOutput ? 'tool-action-pre-error' : ''}`.trim()}
+                data-testid="tool-action-output"
+              >
+                {formattedOutput}
               </pre>
             </div>
           )}
 
-          {argsEntries.length === 0 && !detail.outputPreview && !diffLines && !isRecycleDelete && (
+          {argsEntries.length === 0 && !formattedOutput && !diffLines && !isRecycleDelete && (
             <div className="tool-action-empty">No additional details recorded.</div>
           )}
         </div>

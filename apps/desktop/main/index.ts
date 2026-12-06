@@ -908,6 +908,18 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     },
   );
 
+  // --- Auto-Managed Local Companions (Docker, SearXNG, Firecrawl Local, Bot Image) ---
+  ipcMain.handle('sanctum:list-companions', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/companions');
+  });
+
+  ipcMain.handle('sanctum:start-companion', async (_event, name: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/companions/${encodeURIComponent(name)}/start`,
+    );
+  });
+
   // --- Usage & Activity Log ---
   ipcMain.handle('sanctum:list-usage', async (_event, botId: string) => {
     return requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/usage`);

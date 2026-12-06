@@ -10,6 +10,8 @@ import type {
   BotSkill,
   BotSuperpower,
   ChatBackground,
+  CompanionName,
+  CompanionStatus,
   ComputerSession,
   Integration,
   IntegrationKind,
@@ -58,7 +60,7 @@ export const BOT_ACCENTS: ReadonlyArray<{
   { id: 'slate', label: 'Slate', hexLight: '#475569', hexDark: '#475569' },
 ];
 
-export type BotAvatarId = 'cat-playing' | 'cat-sleeping' | 'golden-retriever' | 'toad';
+export type BotAvatarId = 'cat-playing' | 'cat-sleeping' | 'golden-retriever' | 'toad' | 'koala';
 
 export const BOT_AVATARS: ReadonlyArray<{
   readonly id: BotAvatarId;
@@ -68,6 +70,7 @@ export const BOT_AVATARS: ReadonlyArray<{
   { id: 'cat-sleeping', label: 'Sleepy cat' },
   { id: 'golden-retriever', label: 'Golden retriever' },
   { id: 'toad', label: 'Toad' },
+  { id: 'koala', label: 'Koala' },
 ];
 
 export function encodeBotAvatar(accent: BotAccentName, avatarId: BotAvatarId): string {
@@ -667,6 +670,20 @@ export interface SanctumBridgeApi {
     DaemonIpcResponse<{
       searxngUrl?: string;
       firecrawlLocalUrl?: string;
+      message?: string;
+    }>
+  >;
+  readonly listCompanions: () => Promise<
+    DaemonIpcResponse<{
+      companions?: CompanionStatus[];
+      message?: string;
+    }>
+  >;
+  readonly startCompanion: (
+    name: CompanionName,
+  ) => Promise<
+    DaemonIpcResponse<{
+      companion?: CompanionStatus;
       message?: string;
     }>
   >;

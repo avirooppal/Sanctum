@@ -8,6 +8,8 @@ import type {
   BotMemory,
   BotSkill,
   ChatBackground,
+  CompanionName,
+  CompanionStatus,
   ComputerSession,
   ModelInfo,
   ProviderId,
@@ -117,6 +119,7 @@ export function RightPanelShell({
   const [skills, setSkills] = useState<BotSkill[]>([]);
   const [superpowers, setSuperpowers] = useState<SuperpowerStatus[]>([]);
   const [folders, setFolders] = useState<BotFolderGrant[]>([]);
+  const [companions, setCompanions] = useState<CompanionStatus[]>([]);
   const [usage, setUsage] = useState<UsageDaily[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -214,11 +217,17 @@ export function RightPanelShell({
     if (!open || !botId || !window.sanctum) return;
     let cancelled = false;
     if (drill === 'superpowers') {
-      void window.sanctum.listSuperpowers(botId).then((res) => {
+      void Promise.all([
+        window.sanctum.listSuperpowers(botId),
+        window.sanctum.listCompanions(),
+      ]).then(([spRes, compRes]) => {
         if (cancelled || activeBotIdRef.current !== botId) return;
-        if (res.ok) {
-          if (Array.isArray(res.data.superpowers)) setSuperpowers(res.data.superpowers);
-          if (Array.isArray(res.data.folders)) setFolders(res.data.folders);
+        if (spRes.ok) {
+          if (Array.isArray(spRes.data.superpowers)) setSuperpowers(spRes.data.superpowers);
+          if (Array.isArray(spRes.data.folders)) setFolders(spRes.data.folders);
+        }
+        if (compRes.ok && Array.isArray(compRes.data.companions)) {
+          setCompanions(compRes.data.companions);
         }
       });
     } else if (drill === 'activity') {
@@ -360,6 +369,35 @@ export function RightPanelShell({
       setSuperpowers((prev) =>
         prev.map((s) => (s.powerId === powerId ? { ...s, mode } : s)),
       );
+    }
+  };
+
+  const handleStartCompanion = async (name: CompanionName) => {
+    const targetBotId = bot.id;
+    const res = await window.sanctum.startCompanion(name);
+    if (!res.ok) {
+      throw new Error(res.data.message || 'Could not start local service.');
+    }
+    if (res.data.companion) {
+      const updated = res.data.companion;
+      setCompanions((prev) => {
+        const exists = prev.some((c) => c.name === updated.name);
+        return exists
+          ? prev.map((c) => (c.name === updated.name ? updated : c))
+          : [...prev, updated];
+      });
+    }
+    const [compRes, spRes] = await Promise.all([
+      window.sanctum.listCompanions(),
+      window.sanctum.listSuperpowers(targetBotId),
+    ]);
+    if (activeBotIdRef.current !== targetBotId) return;
+    if (compRes.ok && Array.isArray(compRes.data.companions)) {
+      setCompanions(compRes.data.companions);
+    }
+    if (spRes.ok) {
+      if (Array.isArray(spRes.data.superpowers)) setSuperpowers(spRes.data.superpowers);
+      if (Array.isArray(spRes.data.folders)) setFolders(spRes.data.folders);
     }
   };
 
@@ -595,9 +633,11 @@ export function RightPanelShell({
           <SuperpowersView
             superpowers={superpowers}
             folders={folders}
+            companions={companions}
             onSetSuperpower={handleSetSuperpower}
             onAddFolder={handleAddFolder}
             onRemoveFolder={handleRemoveFolder}
+            onStartCompanion={handleStartCompanion}
           />
         )}
 
