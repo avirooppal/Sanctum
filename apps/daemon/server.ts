@@ -1344,6 +1344,7 @@ export class DaemonServer {
         // Elevating autonomy beyond default or enabling allowSendAsUser requires trusted pipe
         const wantsElevated =
           autonomyParsed.data === 'auto_safe' ||
+          autonomyParsed.data === 'auto_edits' ||
           autonomyParsed.data === 'full_access' ||
           body.allowSendAsUser === true;
         if (wantsElevated && !requireTrustedChannel(channel, res, 'bots.create.elevated')) {
@@ -1417,6 +1418,35 @@ export class DaemonServer {
         }
         const result = await this.harness.transferBotData(sourceBotId, targetBotId, this.dataDir);
         sendJson(res, 200, result);
+        return;
+      }
+
+      const botDuplicateMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/duplicate$/);
+      if (method === 'POST' && botDuplicateMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.duplicate')) return;
+        const botId = decodeURIComponent(botDuplicateMatch[1]);
+        const bot = this.harness.repos.bots.duplicate(botId);
+        sendJson(res, 201, { bot });
+        return;
+      }
+
+      const botConversationsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/conversations$/);
+      if (method === 'DELETE' && botConversationsMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.conversations.delete_all')) return;
+        const botId = decodeURIComponent(botConversationsMatch[1]);
+        const result = this.harness.repos.bots.deleteAllConversations(botId);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const botThreadsListMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/threads$/);
+      if (method === 'GET' && botThreadsListMatch?.[1]) {
+        const botId = decodeURIComponent(botThreadsListMatch[1]);
+        if (!this.harness.getBot(botId)) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { threads: this.harness.repos.threads.listByBot(botId) });
         return;
       }
 

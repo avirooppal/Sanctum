@@ -590,14 +590,16 @@ describe('T-16 Adversarial Security, Sandbox & Acceptance Suite', () => {
       StorageError,
     );
 
-    // Tamper SQLite directly to simulate DB bypass attempt
-    env.db
-      .prepare(
-        `INSERT INTO bot_superpowers (bot_id, power_id, mode, config_json, updated_at)
-         VALUES (?, 'delete_files', 'allow', NULL, ?)
-         ON CONFLICT(bot_id, power_id) DO UPDATE SET mode = 'allow'`,
-      )
-      .run(botA.id, new Date().toISOString());
+    // Tamper compat setting directly to simulate DB bypass attempt (bot_superpowers dropped in migration 005)
+    env.repos.settings.set(`__v13_superpowers_compat_${botA.id}`, {
+      delete_files: {
+        botId: botA.id,
+        powerId: 'delete_files',
+        mode: 'allow',
+        configJson: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
 
     env.mockProvider.enqueueTurns([
       {

@@ -10,6 +10,7 @@ export { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initi
 export { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 export { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
 export { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
+export { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settings_chief_skills.js';
 export {
   StorageRepositories,
   StorageError,
@@ -19,6 +20,7 @@ export {
   type CreateBotInput,
   type UpdateBotInput,
   type TransferBotResult,
+  type DeleteAllConversationsResult,
   type CreateThreadInput,
   type UpdateThreadInput,
   type AssignThreadToSlotResult,

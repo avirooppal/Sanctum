@@ -1,14 +1,17 @@
+import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { INITIAL_SCHEMA_MIGRATION, type Migration } from './migrations/001_initial_schema.js';
 import { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_backgrounds_rerun.js';
 import { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
 import { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
+import { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settings_chief_skills.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
   V11_TABS_BACKGROUNDS_RERUN_MIGRATION,
   V12_WORKSPACE_SLOTS_MIGRATION,
   V13_SUPERPOWERS_MIGRATION,
+  V14_SETTINGS_CHIEF_SKILLS_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {
@@ -73,12 +76,32 @@ export function runMigrations(
       continue;
     }
 
+    if (migration.preBackupSuffix && db.name && db.name !== ':memory:' && fs.existsSync(db.name)) {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const backupPath = `${db.name}${migration.preBackupSuffix}`;
+      fs.copyFileSync(db.name, backupPath);
+    }
+
     const applyTx = db.transaction((m: Migration) => {
-      db.exec(m.sql);
+      if (m.sql.trim().length > 0) {
+        db.exec(m.sql);
+      }
+      if (m.run) {
+        m.run(db);
+      }
       insertMigration.run(m.id, m.name, new Date().toISOString());
     });
 
-    applyTx(migration);
+    if (migration.disableForeignKeys) {
+      db.pragma('foreign_keys = OFF');
+      try {
+        applyTx(migration);
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+    } else {
+      applyTx(migration);
+    }
     newlyApplied.push(migration.id);
   }
 

@@ -308,7 +308,7 @@ describe('T-16: Superpowers Policy, Loop Hardening, Host Folder Sandbox & Local 
     cleanups.push(env.cleanup);
 
     const applied = listAppliedMigrations(env.db).map((m) => m.id);
-    expect(applied).toEqual(['001', '002', '003', '004']);
+    expect(applied).toEqual(['001', '002', '003', '004', '005']);
     expect(runMigrations(env.db, CORE_MIGRATIONS)).toEqual([]);
 
     const bot = env.harness.createBot({
