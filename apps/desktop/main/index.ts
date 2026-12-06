@@ -397,6 +397,104 @@ function registerIpcHandlers(): void {
     },
   );
 
+function isPrivateIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if (
+    !Number.isInteger(a) ||
+    !Number.isInteger(b) ||
+    !Number.isInteger(c) ||
+    !Number.isInteger(d) ||
+    a < 0 ||
+    a > 255 ||
+    b < 0 ||
+    b > 255 ||
+    c < 0 ||
+    c > 255 ||
+    d < 0 ||
+    d > 255
+  ) {
+    return true;
+  }
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && c === 0) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isPrivateOrLocalHost(rawHostname: string): boolean {
+  const host = rawHostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0]!
+    .replace(/\.+$/, '');
+
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+
+  // IPv4 dotted-quad (Node URL parser already canonicalizes decimal/hex/octal/shorthand IPv4)
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    return isPrivateIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
+  }
+
+  // IPv6 literals
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1') return true;
+    // IPv4-mapped IPv6 in dotted form (::ffff:127.0.0.1) or hex form (::ffff:7f00:1)
+    const mappedDotted = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (mappedDotted) {
+      return isPrivateIpv4Octets(
+        Number(mappedDotted[1]),
+        Number(mappedDotted[2]),
+        Number(mappedDotted[3]),
+        Number(mappedDotted[4]),
+      );
+    }
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (mappedHex) {
+      const hi = Number.parseInt(mappedHex[1]!, 16);
+      const lo = Number.parseInt(mappedHex[2]!, 16);
+      return isPrivateIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+    }
+    // Expand leading hextet for ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), unspecified/loopback
+    const firstPart = host.split(':')[0] ?? '';
+    if (firstPart) {
+      const firstHextet = Number.parseInt(firstPart, 16);
+      if (Number.isFinite(firstHextet)) {
+        if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+        if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+        if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+      }
+    }
+    // Zero-expanded unspecified/loopback forms (e.g. 0:0:0:0:0:0:0:0 or 0:0:0:0:0:0:0:1)
+    const nonZeroGroups = host.split(':').filter((g) => g !== '' && Number.parseInt(g, 16) !== 0);
+    if (
+      nonZeroGroups.length === 0 ||
+      (nonZeroGroups.length === 1 && Number.parseInt(nonZeroGroups[0]!, 16) === 1 && host.endsWith(':1'))
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
   ipcMain.handle('sanctum:open-external-safe', async (_event, rawUrl: string) => {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
       return { ok: false, opened: false, message: 'URL is required.' };
@@ -410,20 +508,14 @@ function registerIpcHandlers(): void {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return { ok: false, opened: false, message: 'Only http:// and https:// URLs are allowed.' };
     }
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    const isPrivateOrLocal =
-      !host ||
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.startsWith('127.') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('169.254.') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal');
-    if (isPrivateOrLocal) {
+    if (parsed.username || parsed.password) {
+      return {
+        ok: false,
+        opened: false,
+        message: 'URLs with embedded credentials cannot be opened externally.',
+      };
+    }
+    if (isPrivateOrLocalHost(parsed.hostname)) {
       return { ok: false, opened: false, message: 'Private or loopback URLs cannot be opened externally.' };
     }
     const safeUrl = parsed.toString();

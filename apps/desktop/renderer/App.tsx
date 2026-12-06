@@ -907,6 +907,22 @@ export function App() {
               setActiveRunByThread((prev) => ({ ...prev, [ev.threadId!]: null }));
               setStepProgressByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
               setStreamingByThread((prev) => ({ ...prev, [ev.threadId!]: '' }));
+              if (ev.status === 'stopped') {
+                setToolInvocationsByThread((prev) => {
+                  const list = prev[ev.threadId!];
+                  if (!list || !list.some((i) => i.runId === ev.runId && i.status === 'running')) {
+                    return prev;
+                  }
+                  return {
+                    ...prev,
+                    [ev.threadId!]: list.map((i) =>
+                      i.runId === ev.runId && i.status === 'running'
+                        ? { ...i, status: 'stopped' as const }
+                        : i,
+                    ),
+                  };
+                });
+              }
               if (ev.status === 'failed' && ev.errorMessage) {
                 setErrorBanner(ev.errorMessage);
               }
@@ -919,6 +935,21 @@ export function App() {
           setRunStatusByThread({});
           setStreamingByThread({});
           setStepProgressByThread({});
+          setToolInvocationsByThread((prev) => {
+            let changed = false;
+            const next: Record<string, ToolInvocation[]> = {};
+            for (const [tid, list] of Object.entries(prev)) {
+              if (list.some((i) => i.status === 'running')) {
+                changed = true;
+                next[tid] = list.map((i) =>
+                  i.status === 'running' ? { ...i, status: 'stopped' as const } : i,
+                );
+              } else {
+                next[tid] = list;
+              }
+            }
+            return changed ? next : prev;
+          });
           setBots((prev) =>
             prev.map((b) =>
               b.status === 'working' || b.status === 'needs_you' ? { ...b, status: 'idle' } : b,
@@ -935,6 +966,21 @@ export function App() {
       setRunStatusByThread({});
       setStreamingByThread({});
       setStepProgressByThread({});
+      setToolInvocationsByThread((prev) => {
+        let changed = false;
+        const next: Record<string, ToolInvocation[]> = {};
+        for (const [tid, list] of Object.entries(prev)) {
+          if (list.some((i) => i.status === 'running')) {
+            changed = true;
+            next[tid] = list.map((i) =>
+              i.status === 'running' ? { ...i, status: 'stopped' as const } : i,
+            );
+          } else {
+            next[tid] = list;
+          }
+        }
+        return changed ? next : prev;
+      });
       setBots((prev) =>
         prev.map((b) =>
           b.status === 'working' || b.status === 'needs_you' ? { ...b, status: 'idle' } : b,

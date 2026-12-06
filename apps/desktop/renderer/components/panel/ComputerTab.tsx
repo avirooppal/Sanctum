@@ -15,6 +15,7 @@ function validateLocalNovncHttpUrl(rawUrl: string | null | undefined): string | 
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
     const host = parsed.hostname.toLowerCase();
     if (host !== '127.0.0.1' && host !== 'localhost') return null;
     const portNum = Number(parsed.port);
@@ -27,14 +28,16 @@ function validateLocalNovncHttpUrl(rawUrl: string | null | undefined): string | 
 
 function resolveNovncIframeUrl(session: ComputerSessionWithOptionalUrl | null): string | null {
   if (!session) return null;
-  const explicit = validateLocalNovncHttpUrl(session.novncUrl);
-  if (explicit) return explicit;
+  if (typeof session.novncUrl === 'string' && session.novncUrl.trim().length > 0) {
+    return validateLocalNovncHttpUrl(session.novncUrl);
+  }
   // Mock container runtime has no live HTTP noVNC server unless an explicit novncUrl is supplied
   if (session.containerId.startsWith('mock-')) return null;
   if (!session.novncWsUrl) return null;
   try {
     const wsParsed = new URL(session.novncWsUrl);
     if (wsParsed.protocol !== 'ws:' && wsParsed.protocol !== 'http:') return null;
+    if (wsParsed.username || wsParsed.password) return null;
     const host = wsParsed.hostname.toLowerCase();
     if (host !== '127.0.0.1' && host !== 'localhost') return null;
     const portNum = Number(wsParsed.port);
