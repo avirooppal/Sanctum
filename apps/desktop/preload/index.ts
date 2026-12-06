@@ -4,6 +4,7 @@ import type {
   Approval,
   AutonomyLevel,
   Bot,
+  BotCommandAllowlistEntry,
   BotDeletePreview,
   BotIntegration,
   BotMemory,
@@ -20,6 +21,7 @@ import type {
   MemoryProvenance,
   Message,
   ModelInfo,
+  NewBotDefaults,
   ProtocolEvent,
   ProviderId,
   Routine,
@@ -28,6 +30,7 @@ import type {
   SearchResult,
   SecretKind,
   SecretMetadata,
+  SendPolicy,
   Thread,
   ToolInvocation,
   UsageDaily,
@@ -568,6 +571,80 @@ export interface SanctumBridgeApi {
     mode: WorkingFolderMode,
     path?: string | null,
   ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly updateBotPermissions: (
+    botId: string,
+    payload: {
+      autonomyLevel?: AutonomyLevel;
+      askBeforeContactingBots?: boolean;
+      sendPolicy?: SendPolicy;
+      sendDailyLimit?: number;
+      backupModelId?: string | null;
+    },
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly applyApprovalToAllChats: (
+    botId: string,
+    autonomyLevel?: AutonomyLevel,
+  ) => Promise<
+    DaemonIpcResponse<{
+      botId?: string;
+      autonomyLevel?: AutonomyLevel;
+      updatedThreads?: number;
+      message?: string;
+    }>
+  >;
+  readonly listAllowlist: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ entries?: BotCommandAllowlistEntry[]; message?: string }>>;
+  readonly addAllowlistCommand: (
+    botId: string,
+    commandExact: string,
+  ) => Promise<DaemonIpcResponse<{ entry?: BotCommandAllowlistEntry; message?: string }>>;
+  readonly updateAllowlistCommand: (
+    botId: string,
+    entryId: string,
+    commandExact: string,
+  ) => Promise<DaemonIpcResponse<{ entry?: BotCommandAllowlistEntry; message?: string }>>;
+  readonly deleteAllowlistCommand: (
+    botId: string,
+    entryId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean; message?: string }>>;
+  readonly getSendUsage: (
+    botId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      policy?: SendPolicy;
+      limit?: number;
+      usedToday?: number;
+      dateUtc?: string;
+      message?: string;
+    }>
+  >;
+  readonly setChiefOfStaff: (
+    botId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      chiefBot?: Bot;
+      previousChiefBotId?: string | null;
+      message?: string;
+    }>
+  >;
+  readonly removeChiefOfStaff: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
+  readonly getChiefMetadata: () => Promise<
+    DaemonIpcResponse<{
+      minRecommendedParamsB?: number;
+      chiefBotId?: string | null;
+      measuredModels?: unknown[];
+      message?: string;
+    }>
+  >;
+  readonly getNewBotDefaults: () => Promise<
+    DaemonIpcResponse<{ defaults?: NewBotDefaults; message?: string }>
+  >;
+  readonly setNewBotDefaults: (
+    defaults: Partial<NewBotDefaults>,
+  ) => Promise<DaemonIpcResponse<{ defaults?: NewBotDefaults; message?: string }>>;
   readonly listInstalledSkills: () => Promise<
     DaemonIpcResponse<{ skills?: InstalledSkill[]; message?: string }>
   >;
@@ -750,6 +827,23 @@ const sanctumApi: SanctumBridgeApi = {
     ipcRenderer.invoke('sanctum:delete-all-conversations', botId),
   setWorkingFolder: (botId, mode, path) =>
     ipcRenderer.invoke('sanctum:set-working-folder', botId, mode, path),
+  updateBotPermissions: (botId, payload) =>
+    ipcRenderer.invoke('sanctum:update-bot-permissions', botId, payload),
+  applyApprovalToAllChats: (botId, autonomyLevel) =>
+    ipcRenderer.invoke('sanctum:apply-approval-to-all-chats', botId, autonomyLevel),
+  listAllowlist: (botId) => ipcRenderer.invoke('sanctum:list-allowlist', botId),
+  addAllowlistCommand: (botId, commandExact) =>
+    ipcRenderer.invoke('sanctum:add-allowlist-command', botId, commandExact),
+  updateAllowlistCommand: (botId, entryId, commandExact) =>
+    ipcRenderer.invoke('sanctum:update-allowlist-command', botId, entryId, commandExact),
+  deleteAllowlistCommand: (botId, entryId) =>
+    ipcRenderer.invoke('sanctum:delete-allowlist-command', botId, entryId),
+  getSendUsage: (botId) => ipcRenderer.invoke('sanctum:get-send-usage', botId),
+  setChiefOfStaff: (botId) => ipcRenderer.invoke('sanctum:set-chief-of-staff', botId),
+  removeChiefOfStaff: (botId) => ipcRenderer.invoke('sanctum:remove-chief-of-staff', botId),
+  getChiefMetadata: () => ipcRenderer.invoke('sanctum:get-chief-metadata'),
+  getNewBotDefaults: () => ipcRenderer.invoke('sanctum:get-new-bot-defaults'),
+  setNewBotDefaults: (defaults) => ipcRenderer.invoke('sanctum:set-new-bot-defaults', defaults),
   listInstalledSkills: () => ipcRenderer.invoke('sanctum:list-installed-skills'),
   searchSkillsDirectory: (query) => ipcRenderer.invoke('sanctum:search-skills-directory', query),
   previewSkill: (source) => ipcRenderer.invoke('sanctum:preview-skill', source),

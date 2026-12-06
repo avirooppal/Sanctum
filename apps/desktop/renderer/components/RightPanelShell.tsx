@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Clock, Pencil, X } from 'lucide-react';
 import type {
   ActivityEvent,
-  AutonomyLevel,
   Bot,
   BotIntegration,
   BotMemory,
@@ -37,7 +36,7 @@ import { InstructionsView } from './panel/InstructionsView.js';
 import { MemoryView } from './panel/MemoryView.js';
 import { ModelView } from './panel/ModelView.js';
 import { OverviewTab, type PanelDrillView } from './panel/OverviewTab.js';
-import { PermissionsView } from './panel/PermissionsView.js';
+import { PermissionsView, type PermissionsPatch } from './panel/PermissionsView.js';
 import { RoutinesView } from './panel/RoutinesView.js';
 import { SessionsView } from './panel/SessionsView.js';
 import { SettingsTab } from './panel/SettingsTab.js';
@@ -48,6 +47,7 @@ import { WorkingFolderView } from './panel/WorkingFolderView.js';
 
 interface RightPanelShellProps {
   readonly bot: Bot | null;
+  readonly bots: ReadonlyArray<Bot>;
   readonly theme: ThemeMode;
   readonly open: boolean;
   readonly offlineMode: boolean;
@@ -66,6 +66,7 @@ interface RightPanelShellProps {
   readonly onDeleteAllConversations: (bot: Bot) => Promise<void>;
   readonly onRequestDeleteBot: (bot: Bot) => void;
   readonly onBotUpdated: (updated: Bot) => void;
+  readonly onChiefChanged: (chiefBot: Bot, previousChiefBotId: string | null) => void;
 }
 
 type PanelTab = 'overview' | 'computer' | 'settings';
@@ -118,6 +119,7 @@ function botStatusLabel(status: Bot['status']): string {
 
 export function RightPanelShell({
   bot,
+  bots,
   theme,
   open,
   offlineMode,
@@ -136,6 +138,7 @@ export function RightPanelShell({
   onDeleteAllConversations,
   onRequestDeleteBot,
   onBotUpdated,
+  onChiefChanged,
 }: RightPanelShellProps) {
   const [tab, setTab] = useState<PanelTab>('overview');
   const [drill, setDrill] = useState<PanelDrillView>(null);
@@ -359,13 +362,26 @@ export function RightPanelShell({
     setMemories((prev) => prev.filter((m) => m.id !== memId));
   };
 
-  const handleUpdatePermissions = async (patch: {
-    autonomyLevel?: AutonomyLevel;
-    allowSendAsUser?: boolean;
-  }) => {
-    const res = await window.sanctum.updateBot(bot.id, patch);
+  const handleUpdatePermissions = async (patch: PermissionsPatch) => {
+    const res = await window.sanctum.updateBotPermissions(bot.id, patch);
     if (!res.ok || !res.data.bot) {
       throw new Error(res.data.message || 'Could not update permissions.');
+    }
+    onBotUpdated(res.data.bot);
+  };
+
+  const handleSetChiefOfStaff = async (targetBotId: string) => {
+    const res = await window.sanctum.setChiefOfStaff(targetBotId);
+    if (!res.ok || !res.data.chiefBot) {
+      throw new Error(res.data.message || 'Could not set Chief of staff.');
+    }
+    onChiefChanged(res.data.chiefBot, res.data.previousChiefBotId ?? null);
+  };
+
+  const handleRemoveChiefOfStaff = async (targetBotId: string) => {
+    const res = await window.sanctum.removeChiefOfStaff(targetBotId);
+    if (!res.ok || !res.data.bot) {
+      throw new Error(res.data.message || 'Could not remove Chief of staff.');
     }
     onBotUpdated(res.data.bot);
   };
@@ -659,6 +675,7 @@ export function RightPanelShell({
                 threads={threads}
                 onDrill={setDrill}
                 onEditBot={onEditBot}
+                onRemoveChiefOfStaff={(target) => handleRemoveChiefOfStaff(target.id)}
                 onDuplicateBot={onDuplicateBot}
                 onDeleteAllConversations={onDeleteAllConversations}
                 onRequestDeleteBot={onRequestDeleteBot}
@@ -739,7 +756,13 @@ export function RightPanelShell({
         )}
 
         {drill === 'permissions' && (
-          <PermissionsView bot={bot} onUpdatePermissions={handleUpdatePermissions} />
+          <PermissionsView
+            bot={bot}
+            bots={bots}
+            onUpdatePermissions={handleUpdatePermissions}
+            onSetChiefOfStaff={handleSetChiefOfStaff}
+            onRemoveChiefOfStaff={handleRemoveChiefOfStaff}
+          />
         )}
 
         {drill === 'instructions' && (

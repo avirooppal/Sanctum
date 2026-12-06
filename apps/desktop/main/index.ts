@@ -874,6 +874,105 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     },
   );
 
+  // --- v1.4 Permissions, Command Allowlist, Daily Send, Chief of Staff & Bot Defaults ---
+  ipcMain.handle(
+    'sanctum:update-bot-permissions',
+    async (_event, botId: string, payload: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/permissions`,
+        payload,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:apply-approval-to-all-chats',
+    async (_event, botId: string, autonomyLevel?: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/apply-approval-all`,
+        autonomyLevel !== undefined ? { autonomyLevel } : {},
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:list-allowlist', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/allowlist`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:add-allowlist-command',
+    async (_event, botId: string, commandExact: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/allowlist`,
+        { commandExact },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:update-allowlist-command',
+    async (_event, botId: string, entryId: string, commandExact: string) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/bots/${encodeURIComponent(botId)}/allowlist/${encodeURIComponent(entryId)}`,
+        { commandExact },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:delete-allowlist-command',
+    async (_event, botId: string, entryId: string) => {
+      return requireDaemon().pipeRequest(
+        'DELETE',
+        `/v1/bots/${encodeURIComponent(botId)}/allowlist/${encodeURIComponent(entryId)}`,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:get-send-usage', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/send-usage`,
+    );
+  });
+
+  ipcMain.handle('sanctum:set-chief-of-staff', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'PUT',
+      `/v1/bots/${encodeURIComponent(botId)}/chief`,
+      {},
+    );
+  });
+
+  ipcMain.handle('sanctum:remove-chief-of-staff', async (_event, botId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/bots/${encodeURIComponent(botId)}/chief`,
+    );
+  });
+
+  ipcMain.handle('sanctum:get-chief-metadata', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/chief/metadata');
+  });
+
+  ipcMain.handle('sanctum:get-new-bot-defaults', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/settings/bot-defaults');
+  });
+
+  ipcMain.handle(
+    'sanctum:set-new-bot-defaults',
+    async (_event, defaults: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest('PUT', '/v1/settings/bot-defaults', defaults);
+    },
+  );
+
   // --- v1.4 skills.sh Installer & Per-Bot Skills ---
   ipcMain.handle('sanctum:list-installed-skills', async () => {
     return requireDaemon().httpRequest('GET', '/v1/skills/installed');

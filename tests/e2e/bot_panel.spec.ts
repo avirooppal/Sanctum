@@ -301,19 +301,22 @@ test('T-09 Right Bot Panel: Overview, Computer Take Control, Routines, Memory, P
     await expect(page.getByTestId('computer-status-pill')).toContainText('Running');
     expect(fixture.mockContainer.getSession(fixture.botId)?.status).toBe('running');
 
-    // 6. Settings -> Permissions (update autonomy + Send in my name over Named Pipe)
+    // 6. Settings -> Permissions (update autonomy + Sending in my name over Named Pipe)
     await page.getByTestId('panel-tab-settings').click();
     await page.getByTestId('settings-permissions-row').click();
     await expect(page.getByTestId('panel-permissions')).toBeVisible();
-    await page.getByTestId('autonomy-option-auto_safe').click();
-    await expect(page.getByTestId('autonomy-option-auto_safe')).toHaveAttribute(
+    await page.getByTestId('autonomy-option-auto_edits').click();
+    await expect(page.getByTestId('autonomy-option-auto_edits')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await page.getByTestId('send-as-user-toggle').click();
-    await expect(page.getByTestId('send-as-user-toggle')).toHaveAttribute('aria-checked', 'true');
-    expect(fixture.harness.getBot(fixture.botId)?.autonomyLevel).toBe('auto_safe');
-    expect(fixture.harness.getBot(fixture.botId)?.allowSendAsUser).toBe(true);
+    await page.getByTestId('send-policy-daily_limit').click();
+    await expect(page.getByTestId('send-policy-daily_limit')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(fixture.harness.getBot(fixture.botId)?.autonomyLevel).toBe('auto_edits');
+    expect(fixture.harness.getBot(fixture.botId)?.sendPolicy).toBe('daily_limit');
     await page.getByTestId('panel-back-btn').click();
 
     // 7. Overview -> Model: switch bot's model and verify chat history & memories remain 100% preserved
