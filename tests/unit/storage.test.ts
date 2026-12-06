@@ -23,8 +23,11 @@ const EXPECTED_TABLES = [
   'bot_skills',
   'settings',
   'executed_side_effects',
-  'bot_superpowers',
-  'bot_folder_grants',
+  'bot_command_allowlist',
+  'bot_send_usage_daily',
+  'bot_first_app_use',
+  'installed_skills',
+  'delegated_tasks',
   'tool_invocations',
   'schema_migrations',
   'messages_fts',
@@ -59,7 +62,7 @@ describe('SQLite storage & migrations', () => {
       expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
 
       const applied = listAppliedMigrations(db);
-      expect(applied).toHaveLength(4);
+      expect(applied).toHaveLength(5);
       expect(applied[0]?.id).toBe('001');
       expect(applied[0]?.name).toBe('initial_schema');
       expect(applied[1]?.id).toBe('002');
@@ -68,11 +71,13 @@ describe('SQLite storage & migrations', () => {
       expect(applied[2]?.name).toBe('v12_workspace_slots');
       expect(applied[3]?.id).toBe('004');
       expect(applied[3]?.name).toBe('v13_superpowers');
+      expect(applied[4]?.id).toBe('005');
+      expect(applied[4]?.name).toBe('v14_settings_chief_skills');
 
       // Re-running migrations must be a no-op
       const secondRun = runMigrations(db);
       expect(secondRun).toEqual([]);
-      expect(listAppliedMigrations(db)).toHaveLength(4);
+      expect(listAppliedMigrations(db)).toHaveLength(5);
 
       // Verify all 17 core tables + schema_migrations + 2 FTS5 virtual tables exist
       const rows = db

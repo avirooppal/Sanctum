@@ -258,8 +258,8 @@ describe('T-14 Integration: Workspace Slots Schema, Overflow Migration & Slot Pe
 
       // Apply migration 003 (+ 004)
       const appliedNow = runMigrations(db, CORE_MIGRATIONS);
-      expect(appliedNow).toEqual(['003', '004']);
-      expect(listAppliedMigrations(db).map((m) => m.id)).toEqual(['001', '002', '003', '004']);
+      expect(appliedNow).toEqual(['003', '004', '005']);
+      expect(listAppliedMigrations(db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005']);
 
       // Re-running is idempotent
       expect(runMigrations(db, CORE_MIGRATIONS)).toEqual([]);

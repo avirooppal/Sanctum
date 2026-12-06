@@ -7,21 +7,28 @@ import {
   MAX_MEMORY_CHARS,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
+  normalizeAutonomyLevel,
   type ActivityEvent,
   type ActivityEventKind,
   type Approval,
   type ApprovalStatus,
   type AutonomyLevel,
   type Bot,
+  type BotCommandAllowlistEntry,
   type BotDeletePreview,
+  type BotFirstAppUse,
   type BotFolderGrant,
   type BotIntegration,
   type BotMemory,
+  type BotSendUsageDaily,
   type BotSkill,
   type BotStatus,
   type BotSuperpower,
+  type DelegatedTask,
+  type DelegatedTaskStatus,
   type ErrorCode,
   type ExecutedSideEffect,
+  type InstalledSkill,
   type Integration,
   type IntegrationKind,
   type IntegrationProvider,
@@ -37,6 +44,7 @@ import {
   type Run,
   type RunStatus,
   type SearchResult,
+  type SendPolicy,
   type SenderType,
   type Setting,
   type SuperpowerId,
@@ -47,6 +55,7 @@ import {
   type ToolInvocationStatus,
   type TriggerKind,
   type UsageDaily,
+  type WorkingFolderMode,
 } from '@sanctum/contracts';
 
 export class StorageError extends Error {
@@ -91,6 +100,13 @@ interface BotRow {
   computer_enabled: number;
   background_json?: string | null;
   active_workspace_slot?: number;
+  is_chief_of_staff?: number;
+  ask_before_contacting_bots?: number;
+  working_folder_mode?: WorkingFolderMode;
+  working_folder_path?: string | null;
+  send_policy?: SendPolicy;
+  send_daily_limit?: number;
+  backup_model_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -110,6 +126,14 @@ function mapBot(row: BotRow): Bot {
     computerEnabled: row.computer_enabled === 1,
     backgroundJson: row.background_json ?? null,
     activeWorkspaceSlot: row.active_workspace_slot ?? 1,
+    isChiefOfStaff: row.is_chief_of_staff === 1,
+    askBeforeContactingBots:
+      row.ask_before_contacting_bots !== undefined ? row.ask_before_contacting_bots === 1 : true,
+    workingFolderMode: row.working_folder_mode ?? 'private',
+    workingFolderPath: row.working_folder_path ?? null,
+    sendPolicy: row.send_policy ?? 'ask_each_time',
+    sendDailyLimit: row.send_daily_limit ?? 10,
+    backupModelId: row.backup_model_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -126,6 +150,7 @@ interface ThreadRow {
   is_active_tab?: number;
   max_turns_per_msg: number;
   max_ping_pong: number;
+  approval_level_snapshot?: AutonomyLevel | null;
   created_at: string;
   updated_at: string;
 }
@@ -142,6 +167,7 @@ function mapThread(row: ThreadRow): Thread {
     isActiveTab: row.is_active_tab !== undefined ? row.is_active_tab === 1 : false,
     maxTurnsPerMsg: row.max_turns_per_msg,
     maxPingPong: row.max_ping_pong,
+    approvalLevelSnapshot: row.approval_level_snapshot ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -610,6 +636,13 @@ export interface CreateBotInput {
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
   readonly backgroundJson?: string | null;
+  readonly isChiefOfStaff?: boolean;
+  readonly askBeforeContactingBots?: boolean;
+  readonly workingFolderMode?: WorkingFolderMode;
+  readonly workingFolderPath?: string | null;
+  readonly sendPolicy?: SendPolicy;
+  readonly sendDailyLimit?: number;
+  readonly backupModelId?: string | null;
 }
 
 export interface UpdateBotInput {
@@ -624,6 +657,19 @@ export interface UpdateBotInput {
   readonly status?: BotStatus;
   readonly computerEnabled?: boolean;
   readonly backgroundJson?: string | null;
+  readonly isChiefOfStaff?: boolean;
+  readonly askBeforeContactingBots?: boolean;
+  readonly workingFolderMode?: WorkingFolderMode;
+  readonly workingFolderPath?: string | null;
+  readonly sendPolicy?: SendPolicy;
+  readonly sendDailyLimit?: number;
+  readonly backupModelId?: string | null;
+}
+
+export interface DeleteAllConversationsResult {
+  readonly botId: string;
+  readonly deletedThreads: number;
+  readonly deletedMessages: number;
 }
 
 export interface TransferBotResult {
@@ -646,6 +692,7 @@ export interface CreateThreadInput {
   readonly isActiveTab?: boolean;
   readonly maxTurnsPerMsg?: number;
   readonly maxPingPong?: number;
+  readonly approvalLevelSnapshot?: AutonomyLevel | null;
   readonly createdAt?: string;
 }
 
@@ -655,6 +702,7 @@ export interface UpdateThreadInput {
   readonly tabOrder?: number;
   readonly workspaceSlot?: number | null;
   readonly isActiveTab?: boolean;
+  readonly approvalLevelSnapshot?: AutonomyLevel | null;
 }
 
 export interface AssignThreadToSlotResult {
@@ -841,18 +889,29 @@ export class StorageRepositories {
     this.db = db;
   }
 
+  private hasTable(tableName: string): boolean {
+    const row = this.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(tableName) as { name: string } | undefined;
+    return Boolean(row);
+  }
+
   // --- Bots ---
   public readonly bots = {
     create: (input: CreateBotInput): Bot => {
       const now = new Date().toISOString();
       const id = input.id ?? generateId('bot');
+      const autonomyLevel = input.autonomyLevel ?? 'auto_read_only';
       this.db
         .prepare(
           `INSERT INTO bots (
             id, name, job, instructions, avatar, provider_id, model_id,
             autonomy_level, allow_send_as_user, status, computer_enabled, background_json,
+            is_chief_of_staff, ask_before_contacting_bots,
+            working_folder_mode, working_folder_path,
+            send_policy, send_daily_limit, backup_model_id,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -862,10 +921,17 @@ export class StorageRepositories {
           input.avatar ?? null,
           input.providerId,
           input.modelId,
-          input.autonomyLevel ?? 'auto_read_only',
+          autonomyLevel,
           input.allowSendAsUser ? 1 : 0,
           input.computerEnabled === false ? 0 : 1,
           input.backgroundJson ?? null,
+          input.isChiefOfStaff ? 1 : 0,
+          input.askBeforeContactingBots === false ? 0 : 1,
+          input.workingFolderMode ?? (input.workingFolderPath ? 'custom' : 'private'),
+          input.workingFolderPath ?? null,
+          input.sendPolicy ?? 'ask_each_time',
+          input.sendDailyLimit ?? 10,
+          input.backupModelId ?? null,
           now,
           now,
         );
@@ -888,12 +954,16 @@ export class StorageRepositories {
       const existing = this.bots.getById(id);
       if (!existing) return null;
       const now = new Date().toISOString();
+      const nextAutonomy = patch.autonomyLevel ?? existing.autonomyLevel;
       this.db
         .prepare(
           `UPDATE bots SET
             name = ?, job = ?, instructions = ?, avatar = ?,
             provider_id = ?, model_id = ?, autonomy_level = ?,
             allow_send_as_user = ?, status = ?, computer_enabled = ?, background_json = ?,
+            is_chief_of_staff = ?, ask_before_contacting_bots = ?,
+            working_folder_mode = ?, working_folder_path = ?,
+            send_policy = ?, send_daily_limit = ?, backup_model_id = ?,
             updated_at = ?
           WHERE id = ?`,
         )
@@ -904,17 +974,118 @@ export class StorageRepositories {
           patch.avatar !== undefined ? patch.avatar : (existing.avatar ?? null),
           patch.providerId ?? existing.providerId,
           patch.modelId ?? existing.modelId,
-          patch.autonomyLevel ?? existing.autonomyLevel,
+          nextAutonomy,
           (patch.allowSendAsUser ?? existing.allowSendAsUser) ? 1 : 0,
           patch.status ?? existing.status,
           (patch.computerEnabled ?? existing.computerEnabled) ? 1 : 0,
           patch.backgroundJson !== undefined
             ? patch.backgroundJson
             : (existing.backgroundJson ?? null),
+          (patch.isChiefOfStaff ?? existing.isChiefOfStaff) ? 1 : 0,
+          (patch.askBeforeContactingBots ?? existing.askBeforeContactingBots) ? 1 : 0,
+          patch.workingFolderMode ?? existing.workingFolderMode,
+          patch.workingFolderPath !== undefined
+            ? patch.workingFolderPath
+            : (existing.workingFolderPath ?? null),
+          patch.sendPolicy ?? existing.sendPolicy,
+          patch.sendDailyLimit ?? existing.sendDailyLimit,
+          patch.backupModelId !== undefined
+            ? patch.backupModelId
+            : (existing.backupModelId ?? null),
           now,
           id,
         );
       return this.bots.getById(id);
+    },
+
+    duplicate: (botId: string): Bot => {
+      const source = this.bots.getById(botId);
+      if (!source) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+
+      const tx = this.db.transaction(() => {
+        const cloned = this.bots.create({
+          name: `${source.name} (Copy)`,
+          job: source.job,
+          instructions: source.instructions,
+          avatar: source.avatar ?? null,
+          providerId: source.providerId,
+          modelId: source.modelId,
+          autonomyLevel: source.autonomyLevel,
+          allowSendAsUser: source.allowSendAsUser,
+          computerEnabled: source.computerEnabled,
+          backgroundJson: source.backgroundJson ?? null,
+          isChiefOfStaff: false,
+          askBeforeContactingBots: source.askBeforeContactingBots,
+          workingFolderMode: source.workingFolderMode,
+          workingFolderPath: source.workingFolderPath ?? null,
+          sendPolicy: source.sendPolicy,
+          sendDailyLimit: source.sendDailyLimit,
+          backupModelId: source.backupModelId ?? null,
+        });
+
+        // Clone bot_skills
+        const skills = this.db
+          .prepare('SELECT skill_id, enabled, config_json FROM bot_skills WHERE bot_id = ?')
+          .all(botId) as Array<{ skill_id: string; enabled: number; config_json: string | null }>;
+        const insertSkill = this.db.prepare(
+          'INSERT INTO bot_skills (bot_id, skill_id, enabled, config_json) VALUES (?, ?, ?, ?)',
+        );
+        for (const s of skills) {
+          insertSkill.run(cloned.id, s.skill_id, s.enabled, s.config_json);
+        }
+
+        // Clone bot_command_allowlist
+        if (this.hasTable('bot_command_allowlist')) {
+          const allowlist = this.db
+            .prepare('SELECT command_exact FROM bot_command_allowlist WHERE bot_id = ?')
+            .all(botId) as Array<{ command_exact: string }>;
+          const now = new Date().toISOString();
+          const insertAllow = this.db.prepare(
+            'INSERT INTO bot_command_allowlist (id, bot_id, command_exact, created_at) VALUES (?, ?, ?, ?)',
+          );
+          for (const entry of allowlist) {
+            insertAllow.run(generateId('cmd'), cloned.id, entry.command_exact, now);
+          }
+        }
+
+        return cloned;
+      });
+      return tx();
+    },
+
+    deleteAllConversations: (botId: string): DeleteAllConversationsResult => {
+      const existing = this.bots.getById(botId);
+      if (!existing) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+
+      const tx = this.db.transaction(() => {
+        const deletedMessages = (
+          this.db
+            .prepare(
+              `SELECT COUNT(*) AS cnt FROM messages
+               WHERE thread_id IN (SELECT id FROM threads WHERE primary_bot_id = ?)`,
+            )
+            .get(botId) as { cnt: number }
+        ).cnt;
+
+        const info = this.db
+          .prepare('DELETE FROM threads WHERE primary_bot_id = ?')
+          .run(botId);
+
+        this.db
+          .prepare('UPDATE bots SET active_workspace_slot = 1, updated_at = ? WHERE id = ?')
+          .run(new Date().toISOString(), botId);
+
+        return {
+          botId,
+          deletedThreads: info.changes,
+          deletedMessages,
+        };
+      });
+      return tx();
     },
 
     setActiveWorkspaceSlot: (botId: string, slot: number): Bot | null => {
@@ -1314,12 +1485,18 @@ export class StorageRepositories {
           }
         }
 
+        const primaryBot = primaryBotId ? this.bots.getById(primaryBotId) : null;
+        const approvalLevelSnapshot =
+          input.approvalLevelSnapshot !== undefined
+            ? (input.approvalLevelSnapshot ? normalizeAutonomyLevel(input.approvalLevelSnapshot) : null)
+            : (primaryBot ? normalizeAutonomyLevel(primaryBot.autonomyLevel) : null);
+
         this.db
           .prepare(
             `INSERT INTO threads (
               id, kind, title, primary_bot_id, tab_open, tab_order, workspace_slot, is_active_tab,
-              max_turns_per_msg, max_ping_pong, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              max_turns_per_msg, max_ping_pong, approval_level_snapshot, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
@@ -1332,6 +1509,7 @@ export class StorageRepositories {
             isActiveTab ? 1 : 0,
             input.maxTurnsPerMsg ?? 8,
             input.maxPingPong ?? 2,
+            approvalLevelSnapshot,
             now,
             now,
           );
@@ -1451,10 +1629,16 @@ export class StorageRepositories {
           }
         }
 
+        const nextApprovalSnapshot =
+          patch.approvalLevelSnapshot !== undefined
+            ? (patch.approvalLevelSnapshot ? normalizeAutonomyLevel(patch.approvalLevelSnapshot) : null)
+            : (existing.approvalLevelSnapshot ?? null);
+
         this.db
           .prepare(
             `UPDATE threads
-             SET title = ?, tab_open = ?, tab_order = ?, workspace_slot = ?, is_active_tab = ?, updated_at = ?
+             SET title = ?, tab_open = ?, tab_order = ?, workspace_slot = ?, is_active_tab = ?,
+                 approval_level_snapshot = ?, updated_at = ?
              WHERE id = ?`,
           )
           .run(
@@ -1463,6 +1647,7 @@ export class StorageRepositories {
             nextTabOrder,
             nextWorkspaceSlot,
             nextIsActiveTab ? 1 : 0,
+            nextApprovalSnapshot,
             now,
             id,
           );
@@ -2538,9 +2723,27 @@ export class StorageRepositories {
     },
   };
 
-  // --- v1.3 Bot Superpowers ---
+  // --- v1.3 Bot Superpowers (transition shim until T-23 removes superpowers filtering) ---
+  private readCompatSuperpowers(botId: string): Record<string, BotSuperpower> {
+    const raw = this.settings.get(`__v13_superpowers_compat_${botId}`);
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw.valueJson) as Record<string, BotSuperpower>;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeCompatSuperpowers(botId: string, map: Record<string, BotSuperpower>): void {
+    this.settings.set(`__v13_superpowers_compat_${botId}`, map);
+  }
+
   public readonly superpowers = {
     listByBot: (botId: string): BotSuperpower[] => {
+      if (!this.hasTable('bot_superpowers')) {
+        const map = this.readCompatSuperpowers(botId);
+        return Object.values(map).sort((a, b) => a.powerId.localeCompare(b.powerId));
+      }
       const rows = this.db
         .prepare('SELECT * FROM bot_superpowers WHERE bot_id = ? ORDER BY power_id ASC')
         .all(botId) as BotSuperpowerRow[];
@@ -2548,6 +2751,9 @@ export class StorageRepositories {
     },
 
     get: (botId: string, powerId: SuperpowerId): BotSuperpower | null => {
+      if (!this.hasTable('bot_superpowers')) {
+        return this.readCompatSuperpowers(botId)[powerId] ?? null;
+      }
       const row = this.db
         .prepare('SELECT * FROM bot_superpowers WHERE bot_id = ? AND power_id = ?')
         .get(botId, powerId) as BotSuperpowerRow | undefined;
@@ -2555,6 +2761,9 @@ export class StorageRepositories {
     },
 
     getMode: (botId: string, powerId: SuperpowerId): SuperpowerMode => {
+      if (!this.hasTable('bot_superpowers')) {
+        return this.readCompatSuperpowers(botId)[powerId]?.mode ?? 'off';
+      }
       const row = this.db
         .prepare('SELECT mode FROM bot_superpowers WHERE bot_id = ? AND power_id = ?')
         .get(botId, powerId) as { mode: SuperpowerMode } | undefined;
@@ -2588,6 +2797,20 @@ export class StorageRepositories {
         configJson !== undefined ? configJson : (existing?.configJson ?? null);
       const now = new Date().toISOString();
 
+      if (!this.hasTable('bot_superpowers')) {
+        const map = this.readCompatSuperpowers(botId);
+        const entry: BotSuperpower = {
+          botId,
+          powerId: parsedPower.data,
+          mode: parsedMode.data,
+          configJson: nextConfig,
+          updatedAt: now,
+        };
+        map[parsedPower.data] = entry;
+        this.writeCompatSuperpowers(botId, map);
+        return entry;
+      }
+
       this.db
         .prepare(
           `INSERT INTO bot_superpowers (bot_id, power_id, mode, config_json, updated_at)
@@ -2603,9 +2826,23 @@ export class StorageRepositories {
     },
   };
 
-  // --- v1.3 Host Folder Grants ---
+  // --- Host Folder Grants (backed by bots.working_folder_path in v1.4) ---
   public readonly folders = {
     listByBot: (botId: string): BotFolderGrant[] => {
+      if (!this.hasTable('bot_folder_grants')) {
+        const bot = this.bots.getById(botId);
+        if (!bot || bot.workingFolderMode !== 'custom' || !bot.workingFolderPath) {
+          return [];
+        }
+        return [
+          {
+            id: `fld_${botId}`,
+            botId,
+            folderPath: bot.workingFolderPath,
+            createdAt: bot.updatedAt,
+          },
+        ];
+      }
       const rows = this.db
         .prepare('SELECT * FROM bot_folder_grants WHERE bot_id = ? ORDER BY created_at ASC, id ASC')
         .all(botId) as BotFolderGrantRow[];
@@ -2613,6 +2850,12 @@ export class StorageRepositories {
     },
 
     getById: (folderId: string): BotFolderGrant | null => {
+      if (!this.hasTable('bot_folder_grants')) {
+        if (!folderId.startsWith('fld_')) return null;
+        const botId = folderId.slice(4);
+        const list = this.folders.listByBot(botId);
+        return list[0] ?? null;
+      }
       const row = this.db
         .prepare('SELECT * FROM bot_folder_grants WHERE id = ?')
         .get(folderId) as BotFolderGrantRow | undefined;
@@ -2666,6 +2909,19 @@ export class StorageRepositories {
         );
       }
 
+      if (!this.hasTable('bot_folder_grants')) {
+        const updated = this.bots.update(botId, {
+          workingFolderMode: 'custom',
+          workingFolderPath: canonicalPath,
+        })!;
+        return {
+          id: `fld_${botId}`,
+          botId,
+          folderPath: canonicalPath,
+          createdAt: updated.updatedAt,
+        };
+      }
+
       const existing = this.db
         .prepare('SELECT * FROM bot_folder_grants WHERE bot_id = ? AND folder_path = ?')
         .get(botId, canonicalPath) as BotFolderGrantRow | undefined;
@@ -2685,6 +2941,20 @@ export class StorageRepositories {
     },
 
     remove: (botId: string, folderId: string): boolean => {
+      if (!this.hasTable('bot_folder_grants')) {
+        const bot = this.bots.getById(botId);
+        if (!bot || bot.workingFolderMode !== 'custom' || !bot.workingFolderPath) {
+          return false;
+        }
+        if (folderId !== `fld_${botId}`) {
+          return false;
+        }
+        this.bots.update(botId, {
+          workingFolderMode: 'private',
+          workingFolderPath: null,
+        });
+        return true;
+      }
       const info = this.db
         .prepare('DELETE FROM bot_folder_grants WHERE id = ? AND bot_id = ?')
         .run(folderId, botId);
@@ -2776,6 +3046,363 @@ export class StorageRepositories {
         .prepare('SELECT * FROM tool_invocations WHERE run_id = ? ORDER BY created_at ASC, rowid ASC')
         .all(runId) as ToolInvocationRow[];
       return rows.map(mapToolInvocation);
+    },
+  };
+
+  // --- v1.4 Command Allowlist ---
+  public readonly commandAllowlist = {
+    listByBot: (botId: string): BotCommandAllowlistEntry[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_command_allowlist WHERE bot_id = ? ORDER BY created_at ASC')
+        .all(botId) as Array<{ id: string; bot_id: string; command_exact: string; created_at: string }>;
+      return rows.map((r) => ({
+        id: r.id,
+        botId: r.bot_id,
+        commandExact: r.command_exact,
+        createdAt: r.created_at,
+      }));
+    },
+
+    add: (botId: string, commandExact: string): BotCommandAllowlistEntry => {
+      const trimmed = commandExact.trim();
+      if (!trimmed) {
+        throw new StorageError('validation_error', 'Command cannot be empty.');
+      }
+      const existing = this.db
+        .prepare('SELECT * FROM bot_command_allowlist WHERE bot_id = ? AND command_exact = ?')
+        .get(botId, trimmed) as
+        | { id: string; bot_id: string; command_exact: string; created_at: string }
+        | undefined;
+      if (existing) {
+        return {
+          id: existing.id,
+          botId: existing.bot_id,
+          commandExact: existing.command_exact,
+          createdAt: existing.created_at,
+        };
+      }
+      const id = generateId('cmd');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          'INSERT INTO bot_command_allowlist (id, bot_id, command_exact, created_at) VALUES (?, ?, ?, ?)',
+        )
+        .run(id, botId, trimmed, now);
+      return { id, botId, commandExact: trimmed, createdAt: now };
+    },
+
+    remove: (botId: string, id: string): boolean => {
+      const info = this.db
+        .prepare('DELETE FROM bot_command_allowlist WHERE id = ? AND bot_id = ?')
+        .run(id, botId);
+      return info.changes > 0;
+    },
+
+    has: (botId: string, commandExact: string): boolean => {
+      const row = this.db
+        .prepare('SELECT 1 AS ok FROM bot_command_allowlist WHERE bot_id = ? AND command_exact = ?')
+        .get(botId, commandExact.trim()) as { ok: number } | undefined;
+      return Boolean(row);
+    },
+  };
+
+  // --- v1.4 Daily Send Usage ---
+  public readonly sendUsageDaily = {
+    get: (botId: string, dateUtc: string): BotSendUsageDaily => {
+      const row = this.db
+        .prepare('SELECT * FROM bot_send_usage_daily WHERE bot_id = ? AND date_utc = ?')
+        .get(botId, dateUtc) as { bot_id: string; date_utc: string; used_count: number } | undefined;
+      return {
+        botId,
+        dateUtc,
+        usedCount: row?.used_count ?? 0,
+      };
+    },
+
+    increment: (botId: string, dateUtc: string, delta = 1): BotSendUsageDaily => {
+      this.db
+        .prepare(
+          `INSERT INTO bot_send_usage_daily (bot_id, date_utc, used_count)
+           VALUES (?, ?, ?)
+           ON CONFLICT(bot_id, date_utc) DO UPDATE SET used_count = used_count + excluded.used_count`,
+        )
+        .run(botId, dateUtc, delta);
+      return this.sendUsageDaily.get(botId, dateUtc);
+    },
+  };
+
+  // --- v1.4 First App Use ---
+  public readonly firstAppUse = {
+    hasApproved: (botId: string, integrationId: string): boolean => {
+      const row = this.db
+        .prepare('SELECT 1 AS ok FROM bot_first_app_use WHERE bot_id = ? AND integration_id = ?')
+        .get(botId, integrationId) as { ok: number } | undefined;
+      return Boolean(row);
+    },
+
+    markApproved: (botId: string, integrationId: string): BotFirstAppUse => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO bot_first_app_use (bot_id, integration_id, approved_at)
+           VALUES (?, ?, ?)`,
+        )
+        .run(botId, integrationId, now);
+      const row = this.db
+        .prepare('SELECT * FROM bot_first_app_use WHERE bot_id = ? AND integration_id = ?')
+        .get(botId, integrationId) as { bot_id: string; integration_id: string; approved_at: string };
+      return {
+        botId: row.bot_id,
+        integrationId: row.integration_id,
+        approvedAt: row.approved_at,
+      };
+    },
+
+    listByBot: (botId: string): BotFirstAppUse[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM bot_first_app_use WHERE bot_id = ? ORDER BY approved_at ASC')
+        .all(botId) as Array<{ bot_id: string; integration_id: string; approved_at: string }>;
+      return rows.map((r) => ({
+        botId: r.bot_id,
+        integrationId: r.integration_id,
+        approvedAt: r.approved_at,
+      }));
+    },
+  };
+
+  // --- v1.4 Installed Skills ---
+  public readonly installedSkills = {
+    list: (): InstalledSkill[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM installed_skills ORDER BY name ASC')
+        .all() as Array<{
+        id: string;
+        slug: string;
+        name: string;
+        description: string;
+        source_repo: string;
+        source_commit: string;
+        license_spdx: string | null;
+        osi_approved: number;
+        skill_md: string;
+        scripts_json: string | null;
+        installed_at: string;
+        updated_at: string;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        description: r.description,
+        sourceRepo: r.source_repo,
+        sourceCommit: r.source_commit,
+        licenseSpdx: r.license_spdx,
+        osiApproved: r.osi_approved === 1,
+        skillMd: r.skill_md,
+        scriptsJson: r.scripts_json,
+        installedAt: r.installed_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    getById: (id: string): InstalledSkill | null => {
+      const r = this.db
+        .prepare('SELECT * FROM installed_skills WHERE id = ?')
+        .get(id) as
+        | {
+            id: string;
+            slug: string;
+            name: string;
+            description: string;
+            source_repo: string;
+            source_commit: string;
+            license_spdx: string | null;
+            osi_approved: number;
+            skill_md: string;
+            scripts_json: string | null;
+            installed_at: string;
+            updated_at: string;
+          }
+        | undefined;
+      if (!r) return null;
+      return {
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        description: r.description,
+        sourceRepo: r.source_repo,
+        sourceCommit: r.source_commit,
+        licenseSpdx: r.license_spdx,
+        osiApproved: r.osi_approved === 1,
+        skillMd: r.skill_md,
+        scriptsJson: r.scripts_json,
+        installedAt: r.installed_at,
+        updatedAt: r.updated_at,
+      };
+    },
+
+    getBySlug: (slug: string): InstalledSkill | null => {
+      const row = this.db
+        .prepare('SELECT id FROM installed_skills WHERE slug = ?')
+        .get(slug) as { id: string } | undefined;
+      return row ? this.installedSkills.getById(row.id) : null;
+    },
+
+    upsert: (input: Omit<InstalledSkill, 'id' | 'installedAt' | 'updatedAt'> & { id?: string }): InstalledSkill => {
+      const now = new Date().toISOString();
+      const existing = this.installedSkills.getBySlug(input.slug);
+      const id = existing?.id ?? input.id ?? generateId('skl');
+      this.db
+        .prepare(
+          `INSERT INTO installed_skills (
+            id, slug, name, description, source_repo, source_commit,
+            license_spdx, osi_approved, skill_md, scripts_json, installed_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(slug) DO UPDATE SET
+            name = excluded.name,
+            description = excluded.description,
+            source_repo = excluded.source_repo,
+            source_commit = excluded.source_commit,
+            license_spdx = excluded.license_spdx,
+            osi_approved = excluded.osi_approved,
+            skill_md = excluded.skill_md,
+            scripts_json = excluded.scripts_json,
+            updated_at = excluded.updated_at`,
+        )
+        .run(
+          id,
+          input.slug,
+          input.name,
+          input.description,
+          input.sourceRepo,
+          input.sourceCommit,
+          input.licenseSpdx ?? null,
+          input.osiApproved ? 1 : 0,
+          input.skillMd,
+          input.scriptsJson ?? null,
+          existing?.installedAt ?? now,
+          now,
+        );
+      return this.installedSkills.getBySlug(input.slug)!;
+    },
+
+    delete: (id: string): boolean => {
+      const info = this.db.prepare('DELETE FROM installed_skills WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+  };
+
+  // --- v1.4 Delegated Tasks ---
+  public readonly delegatedTasks = {
+    create: (input: {
+      id?: string;
+      chiefBotId: string;
+      chiefRunId: string;
+      chiefThreadId: string;
+      workerBotId: string;
+      workerRunId?: string | null;
+      workerThreadId?: string | null;
+      taskPrompt: string;
+      status?: DelegatedTaskStatus;
+    }): DelegatedTask => {
+      const id = input.id ?? generateId('dlg');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO delegated_tasks (
+            id, chief_bot_id, chief_run_id, chief_thread_id, worker_bot_id,
+            worker_run_id, worker_thread_id, task_prompt, status, result_summary, created_at, finished_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+        )
+        .run(
+          id,
+          input.chiefBotId,
+          input.chiefRunId,
+          input.chiefThreadId,
+          input.workerBotId,
+          input.workerRunId ?? null,
+          input.workerThreadId ?? null,
+          input.taskPrompt,
+          input.status ?? 'queued',
+          now,
+        );
+      return this.delegatedTasks.getById(id)!;
+    },
+
+    getById: (id: string): DelegatedTask | null => {
+      const r = this.db
+        .prepare('SELECT * FROM delegated_tasks WHERE id = ?')
+        .get(id) as
+        | {
+            id: string;
+            chief_bot_id: string;
+            chief_run_id: string;
+            chief_thread_id: string;
+            worker_bot_id: string;
+            worker_run_id: string | null;
+            worker_thread_id: string | null;
+            task_prompt: string;
+            status: DelegatedTaskStatus;
+            result_summary: string | null;
+            created_at: string;
+            finished_at: string | null;
+          }
+        | undefined;
+      if (!r) return null;
+      return {
+        id: r.id,
+        chiefBotId: r.chief_bot_id,
+        chiefRunId: r.chief_run_id,
+        chiefThreadId: r.chief_thread_id,
+        workerBotId: r.worker_bot_id,
+        workerRunId: r.worker_run_id,
+        workerThreadId: r.worker_thread_id,
+        taskPrompt: r.task_prompt,
+        status: r.status,
+        resultSummary: r.result_summary,
+        createdAt: r.created_at,
+        finishedAt: r.finished_at,
+      };
+    },
+
+    listByChiefRun: (chiefRunId: string): DelegatedTask[] => {
+      const rows = this.db
+        .prepare('SELECT * FROM delegated_tasks WHERE chief_run_id = ? ORDER BY created_at ASC')
+        .all(chiefRunId) as Array<{ id: string }>;
+      return rows
+        .map((r) => this.delegatedTasks.getById(r.id))
+        .filter((t): t is DelegatedTask => t !== null);
+    },
+
+    updateStatus: (
+      id: string,
+      status: DelegatedTaskStatus,
+      patch?: { workerRunId?: string | null; workerThreadId?: string | null; resultSummary?: string | null },
+    ): DelegatedTask | null => {
+      const existing = this.delegatedTasks.getById(id);
+      if (!existing) return null;
+      const isTerminal =
+        status === 'completed' || status === 'failed' || status === 'stopped' || status === 'timed_out';
+      const finishedAt = isTerminal ? new Date().toISOString() : existing.finishedAt ?? null;
+      this.db
+        .prepare(
+          `UPDATE delegated_tasks
+           SET status = ?, worker_run_id = ?, worker_thread_id = ?, result_summary = ?, finished_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          status,
+          patch?.workerRunId !== undefined ? patch.workerRunId : (existing.workerRunId ?? null),
+          patch?.workerThreadId !== undefined
+            ? patch.workerThreadId
+            : (existing.workerThreadId ?? null),
+          patch?.resultSummary !== undefined
+            ? patch.resultSummary
+            : (existing.resultSummary ?? null),
+          finishedAt,
+          id,
+        );
+      return this.delegatedTasks.getById(id);
     },
   };
 }

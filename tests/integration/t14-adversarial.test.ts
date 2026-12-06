@@ -726,8 +726,8 @@ describe('T-14 Adversarial: Workspace Slots Validation, Security, Migration & Ze
 
       // Apply migration 003 (+ 004)
       const applied = runMigrations(v11Db, CORE_MIGRATIONS);
-      expect(applied).toEqual(['003', '004']);
-      expect(listAppliedMigrations(v11Db).map((m) => m.id)).toEqual(['001', '002', '003', '004']);
+      expect(applied).toEqual(['003', '004', '005']);
+      expect(listAppliedMigrations(v11Db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005']);
     } finally {
       v11Db.close();
     }

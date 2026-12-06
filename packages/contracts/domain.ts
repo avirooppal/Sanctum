@@ -6,13 +6,46 @@ export const IsoTimestampSchema = z.string().min(1);
 export const ProviderIdSchema = z.enum(['ollama', 'lmstudio', 'openai-local', 'mock']);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 
-export const AutonomyLevelSchema = z.enum([
+export const V14AutonomyLevelSchema = z.enum([
+  'read_only',
   'ask_first',
-  'auto_read_only',
-  'auto_safe',
+  'auto_edits',
   'full_access',
 ]);
+export type V14AutonomyLevel = z.infer<typeof V14AutonomyLevelSchema>;
+
+export const AutonomyLevelSchema = z.enum([
+  'read_only',
+  'ask_first',
+  'auto_edits',
+  'full_access',
+  'auto_read_only',
+  'auto_safe',
+]);
 export type AutonomyLevel = z.infer<typeof AutonomyLevelSchema>;
+
+export function normalizeAutonomyLevel(level: AutonomyLevel | string | undefined | null): V14AutonomyLevel {
+  switch (level) {
+    case 'read_only':
+    case 'auto_read_only':
+      return 'read_only';
+    case 'ask_first':
+      return 'ask_first';
+    case 'auto_edits':
+    case 'auto_safe':
+      return 'auto_edits';
+    case 'full_access':
+      return 'full_access';
+    default:
+      return 'ask_first';
+  }
+}
+
+export const WorkingFolderModeSchema = z.enum(['private', 'custom']);
+export type WorkingFolderMode = z.infer<typeof WorkingFolderModeSchema>;
+
+export const SendPolicySchema = z.enum(['never', 'ask_each_time', 'daily_limit']);
+export type SendPolicy = z.infer<typeof SendPolicySchema>;
 
 export const BotStatusSchema = z.enum([
   'idle',
@@ -48,6 +81,13 @@ export const BotSchema = z.object({
   computerEnabled: z.boolean(),
   backgroundJson: z.string().nullable().optional(),
   activeWorkspaceSlot: z.number().int().min(1).max(5).default(1),
+  isChiefOfStaff: z.boolean().default(false),
+  askBeforeContactingBots: z.boolean().default(true),
+  workingFolderMode: WorkingFolderModeSchema.default('private'),
+  workingFolderPath: z.string().nullable().default(null),
+  sendPolicy: SendPolicySchema.default('ask_each_time'),
+  sendDailyLimit: z.number().int().nonnegative().default(10),
+  backupModelId: z.string().nullable().default(null),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -68,6 +108,7 @@ export const ThreadSchema = z.object({
   isActiveTab: z.boolean().default(false),
   maxTurnsPerMsg: z.number().int().positive().default(8),
   maxPingPong: z.number().int().positive().default(2),
+  approvalLevelSnapshot: AutonomyLevelSchema.nullable().default(null),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -478,3 +519,83 @@ export const CompanionStatusSchema = z.object({
   url: z.string().optional(),
 });
 export type CompanionStatus = z.infer<typeof CompanionStatusSchema>;
+
+// --- v1.4 Settings, Allowlist, Daily Send, Skills, Chief of Staff ---
+export const BotCommandAllowlistEntrySchema = z.object({
+  id: z.string().min(1),
+  botId: z.string().min(1),
+  commandExact: z.string().min(1),
+  createdAt: IsoTimestampSchema,
+});
+export type BotCommandAllowlistEntry = z.infer<typeof BotCommandAllowlistEntrySchema>;
+
+export const BotSendUsageDailySchema = z.object({
+  botId: z.string().min(1),
+  dateUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  usedCount: z.number().int().nonnegative(),
+});
+export type BotSendUsageDaily = z.infer<typeof BotSendUsageDailySchema>;
+
+export const BotFirstAppUseSchema = z.object({
+  botId: z.string().min(1),
+  integrationId: z.string().min(1),
+  approvedAt: IsoTimestampSchema,
+});
+export type BotFirstAppUse = z.infer<typeof BotFirstAppUseSchema>;
+
+export const InstalledSkillSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string(),
+  sourceRepo: z.string().min(1),
+  sourceCommit: z.string().min(1),
+  licenseSpdx: z.string().nullable().optional(),
+  osiApproved: z.boolean().default(false),
+  skillMd: z.string(),
+  scriptsJson: z.string().nullable().optional(),
+  installedAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type InstalledSkill = z.infer<typeof InstalledSkillSchema>;
+
+export const DelegatedTaskStatusSchema = z.enum([
+  'queued',
+  'running',
+  'needs_approval',
+  'completed',
+  'failed',
+  'stopped',
+  'timed_out',
+]);
+export type DelegatedTaskStatus = z.infer<typeof DelegatedTaskStatusSchema>;
+
+export const DelegatedTaskSchema = z.object({
+  id: z.string().min(1),
+  chiefBotId: z.string().min(1),
+  chiefRunId: z.string().min(1),
+  chiefThreadId: z.string().min(1),
+  workerBotId: z.string().min(1),
+  workerRunId: z.string().nullable().optional(),
+  workerThreadId: z.string().nullable().optional(),
+  taskPrompt: z.string().min(1),
+  status: DelegatedTaskStatusSchema,
+  resultSummary: z.string().nullable().optional(),
+  createdAt: IsoTimestampSchema,
+  finishedAt: IsoTimestampSchema.nullable().optional(),
+});
+export type DelegatedTask = z.infer<typeof DelegatedTaskSchema>;
+
+export const NewBotDefaultsSchema = z.object({
+  providerId: ProviderIdSchema.default('ollama'),
+  modelId: z.string().min(1).default('qwen3:4b'),
+  backupModelId: z.string().nullable().default(null),
+  autonomyLevel: V14AutonomyLevelSchema.default('ask_first'),
+  sendPolicy: SendPolicySchema.default('ask_each_time'),
+  sendDailyLimit: z.number().int().nonnegative().default(10),
+  workingFolderMode: WorkingFolderModeSchema.default('private'),
+  workingFolderPath: z.string().nullable().default(null),
+  askBeforeContactingBots: z.boolean().default(true),
+  computerEnabled: z.boolean().default(true),
+});
+export type NewBotDefaults = z.infer<typeof NewBotDefaultsSchema>;

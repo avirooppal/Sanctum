@@ -1,7 +1,12 @@
+import type Database from 'better-sqlite3';
+
 export interface Migration {
   readonly id: string;
   readonly name: string;
   readonly sql: string;
+  readonly disableForeignKeys?: boolean;
+  readonly preBackupSuffix?: string;
+  readonly run?: (db: Database.Database) => void;
 }
 
 export const INITIAL_SCHEMA_MIGRATION: Migration = {
