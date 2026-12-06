@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, globalShortcut, ipcMain, Menu, session, type BrowserWindow } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, Menu, session, type BrowserWindow } from 'electron';
 import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
 import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
@@ -693,6 +693,73 @@ function registerIpcHandlers(): void {
         `/v1/bots/${encodeURIComponent(botId)}/skills/${encodeURIComponent(skillId)}`,
         { enabled, ...(configJson !== undefined ? { configJson } : {}) },
       );
+    },
+  );
+
+  // --- Bot Superpowers, Host Folder Grants & Web Tools Settings ---
+  ipcMain.handle('sanctum:list-superpowers', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/superpowers`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:set-superpower',
+    async (_event, botId: string, powerId: string, mode: string) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/superpowers/${encodeURIComponent(powerId)}`,
+        { mode },
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:list-bot-folders', async (_event, botId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/folders`,
+    );
+  });
+
+  ipcMain.handle(
+    'sanctum:add-bot-folder',
+    async (_event, botId: string, folderPath: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/folders`,
+        { folderPath },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:remove-bot-folder',
+    async (_event, botId: string, folderId: string) => {
+      return requireDaemon().pipeRequest(
+        'DELETE',
+        `/v1/bots/${encodeURIComponent(botId)}/folders/${encodeURIComponent(folderId)}`,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:pick-folder', async () => {
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
+        : await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    const folderPath = !result.canceled && result.filePaths[0] ? result.filePaths[0] : null;
+    return { canceled: result.canceled || !folderPath, folderPath };
+  });
+
+  ipcMain.handle('sanctum:get-web-tools-settings', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/settings/web-tools');
+  });
+
+  ipcMain.handle(
+    'sanctum:set-web-tools-settings',
+    async (_event, patch: { searxngUrl?: string; firecrawlLocalUrl?: string }) => {
+      return requireDaemon().pipeRequest('PUT', '/v1/settings/web-tools', patch);
     },
   );
 

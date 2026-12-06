@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
-import type { Bot, ProviderId } from '@sanctum/contracts';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
+import type {
+  Bot,
+  ProviderId,
+  SuperpowerId,
+  SuperpowerMode,
+  SuperpowerStatus,
+} from '@sanctum/contracts';
 import {
   BOT_ACCENTS,
   BOT_AVATARS,
@@ -13,6 +19,16 @@ import {
   type ThemeMode,
 } from '../types.js';
 import { AnimatedAvatar, BOT_AVATAR_SRC } from './BotAvatar.js';
+import {
+  createDefaultSuperpowers,
+  formatSuperpowersSummary,
+  SuperpowersList,
+} from './SuperpowersList.js';
+
+export interface InitialSuperpowerSelection {
+  readonly powerId: SuperpowerId;
+  readonly mode: SuperpowerMode;
+}
 
 interface CreateBotModalProps {
   readonly theme: ThemeMode;
@@ -20,7 +36,10 @@ interface CreateBotModalProps {
   readonly defaultModelId: string;
   readonly initialBot?: Bot | null;
   readonly onClose: () => void;
-  readonly onCreate: (input: CreateBotInput) => Promise<void>;
+  readonly onCreate: (
+    input: CreateBotInput,
+    initialSuperpowers?: ReadonlyArray<InitialSuperpowerSelection>,
+  ) => Promise<void>;
   readonly onUpdate?: (botId: string, patch: Partial<CreateBotInput>) => Promise<void>;
 }
 
@@ -61,8 +80,22 @@ export function CreateBotModal({
     initialBot ? getBotAvatarId(initialBot) : 'cat-playing',
   );
   const [modelId, setModelId] = useState(initialBot?.modelId ?? defaultModelId);
+  const [superpowersOpen, setSuperpowersOpen] = useState(false);
+  const [superpowers, setSuperpowers] = useState<SuperpowerStatus[]>(() =>
+    createDefaultSuperpowers(),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleSuperpowerChange = (powerId: SuperpowerId, mode: SuperpowerMode) => {
+    setSuperpowers((prev) =>
+      prev.map((item) => {
+        if (item.powerId !== powerId) return item;
+        if (item.maxMode === 'ask' && mode === 'allow') return item;
+        return { ...item, mode };
+      }),
+    );
+  };
 
   const handleQuickApply = (value: string) => {
     setQuickPrompt(value);
@@ -96,19 +129,25 @@ export function CreateBotModal({
           modelId: modelId.trim() || initialBot.modelId || defaultModelId,
         });
       } else {
-        await onCreate({
-          name: finalName,
-          job: job.trim() || 'General assistant',
-          instructions:
-            instructions.trim() ||
-            `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
-          avatar: encodeBotAvatar(accent, avatarId),
-          providerId: defaultProviderId,
-          modelId: modelId.trim() || defaultModelId,
-          autonomyLevel: 'auto_read_only',
-          allowSendAsUser: false,
-          computerEnabled: true,
-        });
+        const chosenSuperpowers: InitialSuperpowerSelection[] = superpowers
+          .filter((s) => s.mode !== 'off')
+          .map((s) => ({ powerId: s.powerId, mode: s.mode }));
+        await onCreate(
+          {
+            name: finalName,
+            job: job.trim() || 'General assistant',
+            instructions:
+              instructions.trim() ||
+              `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
+            avatar: encodeBotAvatar(accent, avatarId),
+            providerId: defaultProviderId,
+            modelId: modelId.trim() || defaultModelId,
+            autonomyLevel: 'auto_read_only',
+            allowSendAsUser: false,
+            computerEnabled: true,
+          },
+          chosenSuperpowers,
+        );
       }
       onClose();
     } catch (err) {
@@ -131,7 +170,7 @@ export function CreateBotModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <form className="modal-card" onSubmit={(e) => void handleSubmit(e)}>
+      <form className="modal-card modal-card-scroll" onSubmit={(e) => void handleSubmit(e)}>
         <div className="modal-header">
           <h2 id="create-bot-title" className="modal-title">
             {isEdit ? 'Edit bot' : 'New bot'}
@@ -271,6 +310,44 @@ export function CreateBotModal({
             onChange={(e) => setModelId(e.target.value)}
           />
         </div>
+
+        {!isEdit && (
+          <div className="form-field">
+            <button
+              type="button"
+              className="collapsible-section-toggle"
+              data-testid="create-bot-superpowers-toggle"
+              aria-expanded={superpowersOpen}
+              onClick={() => setSuperpowersOpen((prev) => !prev)}
+            >
+              <div>
+                <div className="row-title">Superpowers</div>
+                <div className="row-sub">All off by default. Turn on only what this bot needs.</div>
+              </div>
+              <div className="collapsible-section-meta">
+                <span className="status-pill neutral">
+                  {formatSuperpowersSummary(superpowers)}
+                </span>
+                {superpowersOpen ? (
+                  <ChevronDown size={16} strokeWidth={1.6} className="row-chevron" />
+                ) : (
+                  <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+                )}
+              </div>
+            </button>
+
+            {superpowersOpen && (
+              <div className="create-bot-superpowers-body">
+                <SuperpowersList
+                  superpowers={superpowers}
+                  disabled={submitting}
+                  testId="create-bot-superpowers-list"
+                  onChangeMode={handleSuperpowerChange}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {error && (
           <div style={{ color: 'var(--status-danger)', fontSize: 13 }}>{error}</div>

@@ -5,9 +5,11 @@ import type {
   AutonomyLevel,
   Bot,
   BotDeletePreview,
+  BotFolderGrant,
   BotIntegration,
   BotMemory,
   BotSkill,
+  BotSuperpower,
   ChatBackground,
   ComputerSession,
   Integration,
@@ -25,6 +27,9 @@ import type {
   SearchResult,
   SecretKind,
   SecretMetadata,
+  SuperpowerId,
+  SuperpowerMode,
+  SuperpowerStatus,
   Thread,
   UsageDaily,
 } from '@sanctum/contracts';
@@ -501,6 +506,65 @@ export interface SanctumBridgeApi {
     enabled: boolean,
     configJson?: string | Record<string, unknown>,
   ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; message?: string }>>;
+  readonly listSuperpowers: (botId: string) => Promise<
+    DaemonIpcResponse<{
+      superpowers?: SuperpowerStatus[];
+      folders?: BotFolderGrant[];
+      message?: string;
+    }>
+  >;
+  readonly setSuperpower: (
+    botId: string,
+    powerId: SuperpowerId,
+    mode: SuperpowerMode,
+  ) => Promise<
+    DaemonIpcResponse<{
+      superpower?: BotSuperpower;
+      superpowers?: SuperpowerStatus[];
+      message?: string;
+    }>
+  >;
+  readonly listBotFolders: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ folders?: BotFolderGrant[]; message?: string }>>;
+  readonly addBotFolder: (
+    botId: string,
+    folderPath: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      folder?: BotFolderGrant;
+      folders?: BotFolderGrant[];
+      message?: string;
+    }>
+  >;
+  readonly removeBotFolder: (
+    botId: string,
+    folderId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      folders?: BotFolderGrant[];
+      message?: string;
+    }>
+  >;
+  readonly pickFolder: () => Promise<{ canceled: boolean; folderPath: string | null }>;
+  readonly getWebToolsSettings: () => Promise<
+    DaemonIpcResponse<{
+      searxngUrl?: string;
+      firecrawlLocalUrl?: string;
+      message?: string;
+    }>
+  >;
+  readonly setWebToolsSettings: (patch: {
+    searxngUrl?: string;
+    firecrawlLocalUrl?: string;
+  }) => Promise<
+    DaemonIpcResponse<{
+      searxngUrl?: string;
+      firecrawlLocalUrl?: string;
+      message?: string;
+    }>
+  >;
   readonly listUsage: (
     botId: string,
   ) => Promise<DaemonIpcResponse<{ usage?: UsageDaily[]; message?: string }>>;
@@ -611,6 +675,17 @@ const sanctumApi: SanctumBridgeApi = {
   listSkills: (botId) => ipcRenderer.invoke('sanctum:list-skills', botId),
   setSkill: (botId, skillId, enabled, configJson) =>
     ipcRenderer.invoke('sanctum:set-skill', botId, skillId, enabled, configJson),
+  listSuperpowers: (botId) => ipcRenderer.invoke('sanctum:list-superpowers', botId),
+  setSuperpower: (botId, powerId, mode) =>
+    ipcRenderer.invoke('sanctum:set-superpower', botId, powerId, mode),
+  listBotFolders: (botId) => ipcRenderer.invoke('sanctum:list-bot-folders', botId),
+  addBotFolder: (botId, folderPath) =>
+    ipcRenderer.invoke('sanctum:add-bot-folder', botId, folderPath),
+  removeBotFolder: (botId, folderId) =>
+    ipcRenderer.invoke('sanctum:remove-bot-folder', botId, folderId),
+  pickFolder: () => ipcRenderer.invoke('sanctum:pick-folder'),
+  getWebToolsSettings: () => ipcRenderer.invoke('sanctum:get-web-tools-settings'),
+  setWebToolsSettings: (patch) => ipcRenderer.invoke('sanctum:set-web-tools-settings', patch),
   listUsage: (botId) => ipcRenderer.invoke('sanctum:list-usage', botId),
   listActivity: (botId, limit = 100) => ipcRenderer.invoke('sanctum:list-activity', botId, limit),
   updateOverlay: (state) => ipcRenderer.invoke('sanctum:overlay-update', state),

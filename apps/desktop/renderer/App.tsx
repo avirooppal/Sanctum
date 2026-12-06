@@ -26,7 +26,7 @@ import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
-import { CreateBotModal } from './components/CreateBotModal.js';
+import { CreateBotModal, type InitialSuperpowerSelection } from './components/CreateBotModal.js';
 import { MarkdownMessage } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
@@ -1060,7 +1060,10 @@ export function App() {
     handleSelectSlot,
   ]);
 
-  const handleCreateBot = async (input: CreateBotInput) => {
+  const handleCreateBot = async (
+    input: CreateBotInput,
+    initialSuperpowers?: ReadonlyArray<InitialSuperpowerSelection>,
+  ) => {
     if (!window.sanctum) return;
     const res = await window.sanctum.createBot(input);
     if (!res.ok || !res.data.bot) {
@@ -1071,7 +1074,27 @@ export function App() {
     if (!transferModalOpen) {
       setSelectedBotId(created.id);
     }
-    setSystemBanner(null);
+    const failedPowers: string[] = [];
+    if (initialSuperpowers && initialSuperpowers.length > 0) {
+      for (const item of initialSuperpowers) {
+        if (item.mode === 'off') continue;
+        try {
+          const spRes = await window.sanctum.setSuperpower(created.id, item.powerId, item.mode);
+          if (!spRes.ok) {
+            failedPowers.push(item.powerId);
+          }
+        } catch {
+          failedPowers.push(item.powerId);
+        }
+      }
+    }
+    if (failedPowers.length > 0) {
+      setSystemBanner(
+        `Created ${created.name}, but could not enable ${failedPowers.join(', ')}. You can adjust superpowers in bot Settings.`,
+      );
+    } else {
+      setSystemBanner(null);
+    }
   };
 
   const handleUpdateBot = async (botId: string, patch: Partial<CreateBotInput>) => {
