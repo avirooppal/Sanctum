@@ -21,6 +21,7 @@ import {
   PlanModeManager,
   RagVault,
   SearxngClient,
+  SkillInstaller,
   WindowsRecycleBinAdapter,
 } from '@sanctum/core/capabilities';
 import {
@@ -230,6 +231,11 @@ async function main(): Promise<void> {
   const bearerToken = crypto.randomBytes(32).toString('hex');
   const pipePath = `\\\\.\\pipe\\sanctum-desktop-${process.pid}`;
 
+  const skillInstaller = new SkillInstaller({
+    repos,
+    isOfflineMode: () => harness.isOfflineMode(),
+  });
+
   const server = new DaemonServer({
     harness,
     bearerToken,
@@ -241,6 +247,7 @@ async function main(): Promise<void> {
     secretsVault,
     connectorRegistry,
     mcpManager,
+    skillInstaller,
     dataDir,
   });
 

@@ -2847,6 +2847,74 @@ export class StorageRepositories {
         .run(botId, skillId);
       return info.changes > 0;
     },
+
+    listEnabledInstalledForBot: (botId: string): InstalledSkill[] => {
+      const rows = this.db
+        .prepare(
+          `SELECT i.*
+           FROM installed_skills i
+           INNER JOIN bot_skills bs ON bs.skill_id = i.id
+           WHERE bs.bot_id = ? AND bs.enabled = 1
+           ORDER BY i.name ASC`,
+        )
+        .all(botId) as Array<{
+        id: string;
+        slug: string;
+        name: string;
+        description: string;
+        source_repo: string;
+        source_commit: string;
+        license_spdx: string | null;
+        osi_approved: number;
+        skill_md: string;
+        scripts_json: string | null;
+        installed_at: string;
+        updated_at: string;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        description: r.description,
+        sourceRepo: r.source_repo,
+        sourceCommit: r.source_commit,
+        licenseSpdx: r.license_spdx,
+        osiApproved: r.osi_approved === 1,
+        skillMd: r.skill_md,
+        scriptsJson: r.scripts_json,
+        installedAt: r.installed_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    setInstalledSkillEnabled: (
+      botId: string,
+      skillId: string,
+      enabled: boolean,
+      maxEnabled = 5,
+    ): BotSkill => {
+      const bot = this.bots.getById(botId);
+      if (!bot) {
+        throw new StorageError('not_found', `Bot "${botId}" not found.`);
+      }
+      const installed = this.installedSkills.getById(skillId);
+      if (!installed) {
+        throw new StorageError('not_found', `Installed skill "${skillId}" not found.`);
+      }
+      if (enabled) {
+        const existing = this.botSkills.get(botId, skillId);
+        if (!existing || !existing.enabled) {
+          const enabledCount = this.botSkills.listEnabledInstalledForBot(botId).length;
+          if (enabledCount >= maxEnabled) {
+            throw new StorageError(
+              'skill_cap_exceeded',
+              `A bot can have at most ${maxEnabled} enabled added skills.`,
+            );
+          }
+        }
+      }
+      return this.botSkills.upsert({ botId, skillId, enabled });
+    },
   };
 
   // --- v1.3 Bot Superpowers (transition shim until T-23 removes superpowers filtering) ---
@@ -3433,6 +3501,7 @@ export class StorageRepositories {
     },
 
     delete: (id: string): boolean => {
+      this.db.prepare('DELETE FROM bot_skills WHERE skill_id = ?').run(id);
       const info = this.db.prepare('DELETE FROM installed_skills WHERE id = ?').run(id);
       return info.changes > 0;
     },

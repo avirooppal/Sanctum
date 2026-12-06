@@ -4,7 +4,8 @@ export type UntrustedContentKind =
   | 'file'
   | 'mcp'
   | 'bot_message'
-  | 'imported';
+  | 'imported'
+  | 'skill';
 
 function sanitizeSourceAttr(source: string): string {
   return source

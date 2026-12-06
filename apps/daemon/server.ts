@@ -35,6 +35,11 @@ import type { AgentHarness } from '@sanctum/core/harness';
 import {
   DEFAULT_FIRECRAWL_LOCAL_URL,
   DEFAULT_SEARXNG_URL,
+  MAX_ENABLED_SKILLS_PER_BOT,
+  SkillInstaller,
+  SkillInstallerError,
+  estimateSkillPromptTokens,
+  type SkillPreview,
 } from '@sanctum/core/capabilities';
 import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import {
@@ -67,6 +72,7 @@ export interface DaemonServerOptions {
   readonly secretsVault?: SecretsVault;
   readonly connectorRegistry?: ConnectorRegistry;
   readonly mcpManager?: McpClientManager;
+  readonly skillInstaller?: SkillInstaller;
   readonly dataDir?: string;
   readonly httpPort?: number;
   readonly pipePath?: string;
@@ -235,6 +241,7 @@ export class DaemonServer {
   private readonly secretsVault?: SecretsVault;
   private readonly connectorRegistry?: ConnectorRegistry;
   private readonly mcpManager?: McpClientManager;
+  private readonly skillInstaller: SkillInstaller;
   private readonly dataDir?: string;
   private readonly requestedHttpPort: number;
   private readonly pipePath: string;
@@ -254,6 +261,12 @@ export class DaemonServer {
     this.secretsVault = options.secretsVault;
     this.connectorRegistry = options.connectorRegistry;
     this.mcpManager = options.mcpManager;
+    this.skillInstaller =
+      options.skillInstaller ??
+      new SkillInstaller({
+        repos: options.harness.repos,
+        isOfflineMode: () => options.harness.isOfflineMode(),
+      });
     this.dataDir = options.dataDir;
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
@@ -2323,6 +2336,129 @@ export class DaemonServer {
         return;
       }
 
+      // --- v1.4 Skills Installer & Per-Bot Skills ---
+      if (method === 'GET' && pathname === '/v1/skills/installed') {
+        const skills = this.harness.repos.installedSkills.list();
+        sendJson(res, 200, { skills });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/v1/skills/search') {
+        const q = url.searchParams.get('q') ?? '';
+        const items = await this.skillInstaller.searchDirectory(q);
+        sendJson(res, 200, { items });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/skills/preview') {
+        const body = await readJsonBody(req);
+        const source = typeof body.source === 'string' ? body.source : '';
+        const preview = await this.skillInstaller.previewFromSource(source);
+        sendJson(res, 200, { preview });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/skills/install') {
+        if (!requireTrustedChannel(channel, res, 'skills.install')) return;
+        const body = await readJsonBody(req);
+        const preview = (body.preview ?? body) as SkillPreview;
+        const skill = this.skillInstaller.installFromPreview(preview);
+        this.harness.auditLog.append(
+          'skill_installed',
+          {
+            skillId: skill.id,
+            slug: skill.slug,
+            sourceRepo: skill.sourceRepo,
+            sourceCommit: skill.sourceCommit,
+            osiApproved: skill.osiApproved,
+          },
+          {},
+        );
+        sendJson(res, 201, { skill });
+        return;
+      }
+
+      const skillCheckUpdateMatch = pathname.match(/^\/v1\/skills\/([^/]+)\/check-update$/);
+      if (method === 'POST' && skillCheckUpdateMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'skills.check_update')) return;
+        const skillId = decodeURIComponent(skillCheckUpdateMatch[1]);
+        const result = await this.skillInstaller.checkUpdate(skillId);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      const skillApplyUpdateMatch = pathname.match(/^\/v1\/skills\/([^/]+)\/apply-update$/);
+      if (method === 'POST' && skillApplyUpdateMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'skills.apply_update')) return;
+        const skillId = decodeURIComponent(skillApplyUpdateMatch[1]);
+        const body = await readJsonBody(req);
+        const preview = (body.preview ?? body) as SkillPreview;
+        const skill = this.skillInstaller.applyUpdate(skillId, preview);
+        this.harness.auditLog.append(
+          'skill_updated',
+          { skillId: skill.id, slug: skill.slug, sourceCommit: skill.sourceCommit },
+          {},
+        );
+        sendJson(res, 200, { skill });
+        return;
+      }
+
+      const skillDeleteMatch = pathname.match(/^\/v1\/skills\/([^/]+)$/);
+      if (method === 'DELETE' && skillDeleteMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'skills.uninstall')) return;
+        const skillId = decodeURIComponent(skillDeleteMatch[1]);
+        const deleted = this.skillInstaller.uninstall(skillId);
+        if (!deleted) {
+          sendError(res, 404, 'not_found', `Installed skill "${skillId}" not found.`);
+          return;
+        }
+        this.harness.auditLog.append('skill_uninstalled', { skillId }, {});
+        sendJson(res, 200, { ok: true, skillId });
+        return;
+      }
+
+      const botSkillsListMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/skills$/);
+      if (method === 'GET' && botSkillsListMatch?.[1]) {
+        const botId = decodeURIComponent(botSkillsListMatch[1]);
+        if (!this.harness.repos.bots.getById(botId)) {
+          sendError(res, 404, 'not_found', `Bot "${botId}" not found.`);
+          return;
+        }
+        const enabledSkills = this.harness.repos.botSkills.listEnabledInstalledForBot(botId);
+        const tokenEstimate = estimateSkillPromptTokens(enabledSkills);
+        sendJson(res, 200, {
+          skills: enabledSkills,
+          maxEnabled: MAX_ENABLED_SKILLS_PER_BOT,
+          tokenEstimate,
+        });
+        return;
+      }
+
+      const botSkillToggleMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/skills\/([^/]+)$/);
+      if (method === 'PUT' && botSkillToggleMatch?.[1] && botSkillToggleMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'bot.skills.toggle')) return;
+        const botId = decodeURIComponent(botSkillToggleMatch[1]);
+        const skillId = decodeURIComponent(botSkillToggleMatch[2]);
+        const body = await readJsonBody(req);
+        if (typeof body.enabled !== 'boolean') {
+          sendError(res, 400, 'validation_error', 'Body must include boolean "enabled".');
+          return;
+        }
+        const botSkill = this.harness.repos.botSkills.setInstalledSkillEnabled(
+          botId,
+          skillId,
+          body.enabled,
+          MAX_ENABLED_SKILLS_PER_BOT,
+        );
+        this.harness.auditLog.append(
+          'bot_skill_toggled',
+          { skillId, enabled: body.enabled },
+          { botId },
+        );
+        sendJson(res, 200, { botSkill });
+        return;
+      }
+
       // --- Runs ---
       const runGetMatch = pathname.match(/^\/v1\/runs\/([^/]+)$/);
       if (method === 'GET' && runGetMatch?.[1]) {
@@ -2367,6 +2503,18 @@ export class DaemonServer {
                 err.code === 'secret_origin_mismatch'
               ? 403
               : 400;
+        sendError(res, status, err.code, err.message);
+        return;
+      }
+      if (err instanceof SkillInstallerError) {
+        const status =
+          err.code === 'offline_mode_enabled'
+            ? 403
+            : err.code === 'not_found'
+              ? 404
+              : err.code === 'provider_unavailable'
+                ? 502
+                : 400;
         sendError(res, status, err.code, err.message);
         return;
       }

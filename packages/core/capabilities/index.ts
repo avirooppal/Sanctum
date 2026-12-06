@@ -92,3 +92,23 @@ export {
   extractReadableDomText,
   type SandboxAndBrowserToolsOptions,
 } from './sandbox-tools.js';
+
+export {
+  DEFAULT_SKILLS_DIRECTORY_URL,
+  MAX_ENABLED_SKILLS_PER_BOT,
+  OSI_APPROVED_LICENSES,
+  SkillInstaller,
+  SkillInstallerError,
+  detectSpdxLicense,
+  estimateSkillPromptTokens,
+  formatSkillSummarySection,
+  parseGitHubSkillSource,
+  parseSkillFrontmatter,
+  type ParsedGitHubSource,
+  type SkillDirectoryItem,
+  type SkillInstallerOptions,
+  type SkillPreview,
+  type SkillPromptTokenEstimate,
+  type SkillScriptFile,
+  type SkillUpdateCheckResult,
+} from './skill-installer.js';
