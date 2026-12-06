@@ -4,6 +4,7 @@ import type {
   ActivityEvent,
   AutonomyLevel,
   Bot,
+  BotFolderGrant,
   BotMemory,
   BotSkill,
   ChatBackground,
@@ -11,6 +12,9 @@ import type {
   ModelInfo,
   ProviderId,
   Routine,
+  SuperpowerId,
+  SuperpowerMode,
+  SuperpowerStatus,
   UsageDaily,
 } from '@sanctum/contracts';
 import type {
@@ -33,6 +37,7 @@ import { PermissionsView } from './panel/PermissionsView.js';
 import { RoutinesView } from './panel/RoutinesView.js';
 import { SettingsTab } from './panel/SettingsTab.js';
 import { SkillsView } from './panel/SkillsView.js';
+import { SuperpowersView } from './panel/SuperpowersView.js';
 import { UsageView } from './panel/UsageView.js';
 
 interface RightPanelShellProps {
@@ -53,6 +58,8 @@ type PanelTab = 'overview' | 'computer' | 'settings';
 
 function drillTitle(drill: Exclude<PanelDrillView, null>): string {
   switch (drill) {
+    case 'superpowers':
+      return 'Superpowers';
     case 'routines':
       return 'Routines';
     case 'memory':
@@ -108,6 +115,8 @@ export function RightPanelShell({
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [memories, setMemories] = useState<BotMemory[]>([]);
   const [skills, setSkills] = useState<BotSkill[]>([]);
+  const [superpowers, setSuperpowers] = useState<SuperpowerStatus[]>([]);
+  const [folders, setFolders] = useState<BotFolderGrant[]>([]);
   const [usage, setUsage] = useState<UsageDaily[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -131,16 +140,25 @@ export function RightPanelShell({
   const refreshPanelData = useCallback(async (targetBotId: string) => {
     if (!window.sanctum) return;
     try {
-      const [routinesRes, memRes, skillsRes, usageRes, activityRes, compRes, modelsRes] =
-        await Promise.all([
-          window.sanctum.listRoutines(targetBotId),
-          window.sanctum.listMemories(targetBotId),
-          window.sanctum.listSkills(targetBotId),
-          window.sanctum.listUsage(targetBotId),
-          window.sanctum.listActivity(targetBotId, 100),
-          window.sanctum.getComputerStatus(targetBotId),
-          window.sanctum.listModels(),
-        ]);
+      const [
+        routinesRes,
+        memRes,
+        skillsRes,
+        superpowersRes,
+        usageRes,
+        activityRes,
+        compRes,
+        modelsRes,
+      ] = await Promise.all([
+        window.sanctum.listRoutines(targetBotId),
+        window.sanctum.listMemories(targetBotId),
+        window.sanctum.listSkills(targetBotId),
+        window.sanctum.listSuperpowers(targetBotId),
+        window.sanctum.listUsage(targetBotId),
+        window.sanctum.listActivity(targetBotId, 100),
+        window.sanctum.getComputerStatus(targetBotId),
+        window.sanctum.listModels(),
+      ]);
 
       if (routinesRes.ok && Array.isArray(routinesRes.data.routines)) {
         setRoutines(routinesRes.data.routines);
@@ -150,6 +168,14 @@ export function RightPanelShell({
       }
       if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) {
         setSkills(skillsRes.data.skills);
+      }
+      if (superpowersRes.ok) {
+        if (Array.isArray(superpowersRes.data.superpowers)) {
+          setSuperpowers(superpowersRes.data.superpowers);
+        }
+        if (Array.isArray(superpowersRes.data.folders)) {
+          setFolders(superpowersRes.data.folders);
+        }
       }
       if (usageRes.ok && Array.isArray(usageRes.data.usage)) {
         setUsage(usageRes.data.usage);
@@ -178,7 +204,14 @@ export function RightPanelShell({
   // Refresh dynamic views when drilling into activity, usage, or computer
   useEffect(() => {
     if (!open || !botId || !window.sanctum) return;
-    if (drill === 'activity') {
+    if (drill === 'superpowers') {
+      void window.sanctum.listSuperpowers(botId).then((res) => {
+        if (res.ok) {
+          if (Array.isArray(res.data.superpowers)) setSuperpowers(res.data.superpowers);
+          if (Array.isArray(res.data.folders)) setFolders(res.data.folders);
+        }
+      });
+    } else if (drill === 'activity') {
       void window.sanctum.listActivity(botId, 100).then((res) => {
         if (res.ok && Array.isArray(res.data.events)) setActivity(res.data.events);
       });
@@ -298,6 +331,44 @@ export function RightPanelShell({
         ? prev.map((s) => (s.skillId === updated.skillId ? updated : s))
         : [...prev, updated];
     });
+  };
+
+  const handleSetSuperpower = async (powerId: SuperpowerId, mode: SuperpowerMode) => {
+    const res = await window.sanctum.setSuperpower(bot.id, powerId, mode);
+    if (!res.ok) {
+      throw new Error(res.data.message || 'Could not update superpower.');
+    }
+    if (Array.isArray(res.data.superpowers)) {
+      setSuperpowers(res.data.superpowers);
+    } else {
+      setSuperpowers((prev) =>
+        prev.map((s) => (s.powerId === powerId ? { ...s, mode } : s)),
+      );
+    }
+  };
+
+  const handleAddFolder = async (folderPath: string) => {
+    const res = await window.sanctum.addBotFolder(bot.id, folderPath);
+    if (!res.ok) {
+      throw new Error(res.data.message || 'Could not add folder.');
+    }
+    if (Array.isArray(res.data.folders)) {
+      setFolders(res.data.folders);
+    } else if (res.data.folder) {
+      setFolders((prev) => [...prev, res.data.folder!]);
+    }
+  };
+
+  const handleRemoveFolder = async (folderId: string) => {
+    const res = await window.sanctum.removeBotFolder(bot.id, folderId);
+    if (!res.ok) {
+      throw new Error(res.data.message || 'Could not remove folder.');
+    }
+    if (Array.isArray(res.data.folders)) {
+      setFolders(res.data.folders);
+    } else {
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    }
   };
 
   const handleSwitchModel = async (providerId: ProviderId, modelId: string) => {
@@ -465,6 +536,7 @@ export function RightPanelShell({
             {tab === 'overview' && (
               <OverviewTab
                 bot={bot}
+                superpowers={superpowers}
                 routines={routines}
                 memories={memories}
                 usage={usage}
@@ -495,11 +567,22 @@ export function RightPanelShell({
               <SettingsTab
                 bot={bot}
                 skills={skills}
+                superpowers={superpowers}
                 onDrill={setDrill}
                 onRequestDeleteBot={onRequestDeleteBot}
               />
             )}
           </>
+        )}
+
+        {drill === 'superpowers' && (
+          <SuperpowersView
+            superpowers={superpowers}
+            folders={folders}
+            onSetSuperpower={handleSetSuperpower}
+            onAddFolder={handleAddFolder}
+            onRemoveFolder={handleRemoveFolder}
+          />
         )}
 
         {drill === 'background' && (

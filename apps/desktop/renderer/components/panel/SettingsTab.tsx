@@ -1,22 +1,43 @@
 import { ChevronRight, Trash2 } from 'lucide-react';
-import type { Bot, BotSkill } from '@sanctum/contracts';
+import type { Bot, BotSkill, SuperpowerStatus } from '@sanctum/contracts';
 import { describeBackground, parseBotBackground } from '../../utils/chat-background.js';
+import { formatSuperpowersSummary } from '../SuperpowersList.js';
 import { formatAutonomyLabel, type PanelDrillView } from './OverviewTab.js';
 
 interface SettingsTabProps {
   readonly bot: Bot;
   readonly skills: ReadonlyArray<BotSkill>;
+  readonly superpowers: ReadonlyArray<SuperpowerStatus>;
   readonly onDrill: (view: PanelDrillView) => void;
   readonly onRequestDeleteBot: (bot: Bot) => void;
 }
 
-export function SettingsTab({ bot, skills, onDrill, onRequestDeleteBot }: SettingsTabProps) {
+export function SettingsTab({
+  bot,
+  skills,
+  superpowers,
+  onDrill,
+  onRequestDeleteBot,
+}: SettingsTabProps) {
   const enabledSkills = skills.filter((s) => s.enabled && s.skillId !== 'memory').length;
   const botBg = parseBotBackground(bot.backgroundJson);
 
   return (
     <div className="panel-stack" data-testid="panel-settings">
       <div className="panel-card">
+        <button
+          type="button"
+          className="panel-row clickable"
+          data-testid="settings-superpowers-row"
+          onClick={() => onDrill('superpowers')}
+        >
+          <div className="panel-row-main">
+            <div className="row-title">Superpowers</div>
+            <div className="row-sub">{formatSuperpowersSummary(superpowers)}</div>
+          </div>
+          <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+        </button>
+
         <button
           type="button"
           className="panel-row clickable"

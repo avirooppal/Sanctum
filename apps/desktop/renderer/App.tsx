@@ -26,7 +26,7 @@ import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
-import { CreateBotModal } from './components/CreateBotModal.js';
+import { CreateBotModal, type InitialSuperpowerSelection } from './components/CreateBotModal.js';
 import { MarkdownMessage } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
@@ -1060,13 +1060,22 @@ export function App() {
     handleSelectSlot,
   ]);
 
-  const handleCreateBot = async (input: CreateBotInput) => {
+  const handleCreateBot = async (
+    input: CreateBotInput,
+    initialSuperpowers?: ReadonlyArray<InitialSuperpowerSelection>,
+  ) => {
     if (!window.sanctum) return;
     const res = await window.sanctum.createBot(input);
     if (!res.ok || !res.data.bot) {
       throw new Error(res.data.message || 'Could not create bot.');
     }
     const created = res.data.bot;
+    if (initialSuperpowers && initialSuperpowers.length > 0) {
+      for (const item of initialSuperpowers) {
+        if (item.mode === 'off') continue;
+        await window.sanctum.setSuperpower(created.id, item.powerId, item.mode);
+      }
+    }
     setBots((prev) => [...prev, created]);
     if (!transferModalOpen) {
       setSelectedBotId(created.id);
