@@ -78,6 +78,31 @@ function formatPreview(approval: Approval, args: Record<string, unknown>): strin
     .join('\n');
 }
 
+function extractWorkerLabel(
+  summaryText: string,
+  args: Record<string, unknown>,
+): { readonly workerName: string | null; readonly cleanSummary: string } {
+  const bracketMatch = /^\[([^\]]+)\]\s*(.*)$/.exec(summaryText.trim());
+  if (bracketMatch && bracketMatch[1]) {
+    return {
+      workerName: bracketMatch[1].trim(),
+      cleanSummary: (bracketMatch[2] ?? '').trim() || summaryText,
+    };
+  }
+  const argWorker =
+    typeof args.workerBotName === 'string'
+      ? args.workerBotName.trim()
+      : typeof args.fromBotName === 'string'
+        ? args.fromBotName.trim()
+        : typeof args.workerName === 'string'
+          ? args.workerName.trim()
+          : '';
+  return {
+    workerName: argWorker || null,
+    cleanSummary: summaryText,
+  };
+}
+
 function humanizeSummary(summaryText: string): string {
   const runMatch = /^Run\s+([a-z0-9_]+)(.*)$/i.exec(summaryText.trim());
   if (runMatch) {
@@ -125,6 +150,7 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
   }
 
   const argsObj = parseArgsObject(approval.argsJson);
+  const { workerName, cleanSummary } = extractWorkerLabel(approval.summaryText, argsObj);
   const choices = Array.isArray(argsObj.choices)
     ? argsObj.choices.map((c) => String(c))
     : null;
@@ -160,7 +186,14 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
   if (approval.riskCategory === 'question' && choices && choices.length > 0) {
     return (
       <div className="approval-card" data-testid={`approval-card-${approval.id}`}>
-        <div className="approval-title">{humanizeSummary(approval.summaryText)}</div>
+        <div className="approval-header-row">
+          <div className="approval-title">{humanizeSummary(cleanSummary)}</div>
+          {workerName && (
+            <span className="approval-worker-pill" data-testid="approval-worker-label">
+              From {workerName}
+            </span>
+          )}
+        </div>
         <div className="choice-list">
           {choices.map((choice, idx) => (
             <button
@@ -193,7 +226,14 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
 
   return (
     <div className="approval-card" data-testid={`approval-card-${approval.id}`}>
-      <div className="approval-title">{humanizeSummary(approval.summaryText)}</div>
+      <div className="approval-header-row">
+        <div className="approval-title">{humanizeSummary(cleanSummary)}</div>
+        {workerName && (
+          <span className="approval-worker-pill" data-testid="approval-worker-label">
+            From {workerName}
+          </span>
+        )}
+      </div>
 
       {tainted && (
         <div className="taint-note" data-testid="approval-taint-note">

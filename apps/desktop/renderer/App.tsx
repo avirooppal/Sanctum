@@ -43,6 +43,7 @@ import { ToolActionLine } from './components/ToolActionLine.js';
 import { TransferBotModal } from './components/TransferBotModal.js';
 import { UniversalSearchModal } from './components/UniversalSearchModal.js';
 import { WorkspaceIndicator } from './components/WorkspaceIndicator.js';
+import { isModelBelowChiefMinimum } from './utils/chief-model.js';
 import {
   getBotAccent,
   type CreateBotInput,
@@ -334,6 +335,73 @@ export function App() {
   const activeStepProgress = activeThreadId ? (stepProgressByThread[activeThreadId] ?? '') : '';
   const activeRunId = activeThreadId ? (activeRunByThread[activeThreadId] ?? null) : null;
 
+  const [minChiefParamsB, setMinChiefParamsB] = useState<number>(2);
+  useEffect(() => {
+    if (!window.sanctum?.getChiefMetadata) return;
+    let cancelled = false;
+    void window.sanctum
+      .getChiefMetadata()
+      .then((res) => {
+        if (
+          !cancelled &&
+          res.ok &&
+          typeof res.data.minRecommendedParamsB === 'number' &&
+          res.data.minRecommendedParamsB > 0
+        ) {
+          setMinChiefParamsB(res.data.minRecommendedParamsB);
+        }
+      })
+      .catch(() => {
+        // default 2B
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const waitingOnWorkerName = useMemo(() => {
+    for (let i = activeToolInvocations.length - 1; i >= 0; i -= 1) {
+      const inv = activeToolInvocations[i];
+      if (!inv || inv.status !== 'running' || inv.toolName.toLowerCase() !== 'delegate_task') {
+        continue;
+      }
+      if (inv.detailJson) {
+        try {
+          const parsed = JSON.parse(inv.detailJson) as { args?: Record<string, unknown> };
+          const args = parsed?.args ?? {};
+          const directName =
+            typeof args.botName === 'string'
+              ? args.botName
+              : typeof args.workerName === 'string'
+                ? args.workerName
+                : typeof args.targetBotName === 'string'
+                  ? args.targetBotName
+                  : typeof args.bot === 'string'
+                    ? args.bot
+                    : '';
+          if (directName.trim()) return directName.trim();
+          const targetId =
+            typeof args.targetBotId === 'string'
+              ? args.targetBotId
+              : typeof args.botId === 'string'
+                ? args.botId
+                : '';
+          if (targetId) {
+            const matchedBot = bots.find((b) => b.id === targetId);
+            if (matchedBot) return matchedBot.name;
+          }
+        } catch {
+          // ignore malformed JSON
+        }
+      }
+      const summaryMatch = /^Asked\s+(.+?)\s+to\b/i.exec(inv.summary?.trim() ?? '');
+      if (summaryMatch && summaryMatch[1]) {
+        return summaryMatch[1].trim();
+      }
+    }
+    return null;
+  }, [activeToolInvocations, bots]);
+
   const hasPendingApproval = useMemo(
     () => activeApprovals.some((a) => a.status === 'pending'),
     [activeApprovals],
@@ -341,7 +409,8 @@ export function App() {
   const lastActiveMessage = activeMessages[activeMessages.length - 1];
   const waitingForReply =
     (sending && sendingThreadId === activeThreadId) ||
-    (Boolean(activeRunId) && lastActiveMessage?.senderType !== 'bot');
+    (Boolean(activeRunId) && lastActiveMessage?.senderType !== 'bot') ||
+    Boolean(waitingOnWorkerName);
   const showTypingIndicator =
     Boolean(activeThreadId) &&
     waitingForReply &&
@@ -2051,6 +2120,21 @@ export function App() {
           </div>
         )}
 
+        {selectedBot &&
+          selectedBot.isChiefOfStaff &&
+          isModelBelowChiefMinimum(selectedBot.modelId, minChiefParamsB) && (
+            <div className="chief-chat-warning-bar">
+              <div
+                className="chief-small-model-warning"
+                data-testid="chief-small-model-warning-chat"
+                role="status"
+              >
+                This model (&lt; {minChiefParamsB}B) may struggle to delegate reliably. Consider a{' '}
+                {minChiefParamsB}B+ local model.
+              </div>
+            </div>
+          )}
+
         {loading ? (
           <div className="chat-scroll">
             <div className="chat-col" style={{ gap: 14, paddingTop: 24 }}>
@@ -2357,13 +2441,22 @@ export function App() {
                     className="msg-bot typing-bubble"
                     data-testid="typing-indicator"
                     role="status"
-                    aria-label={`${selectedBot.name} is typing`}
+                    aria-label={
+                      waitingOnWorkerName
+                        ? `${selectedBot.name} is waiting on ${waitingOnWorkerName}`
+                        : `${selectedBot.name} is typing`
+                    }
                   >
                     <span className="typing-dots" aria-hidden="true">
                       <span className="typing-dot" />
                       <span className="typing-dot" />
                       <span className="typing-dot" />
                     </span>
+                    {waitingOnWorkerName && (
+                      <span className="typing-waiting-text" data-testid="typing-waiting-on">
+                        Waiting on {waitingOnWorkerName}...
+                      </span>
+                    )}
                   </div>
                 )}
 

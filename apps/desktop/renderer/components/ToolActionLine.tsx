@@ -13,8 +13,11 @@ import {
   Plug,
   RotateCcw,
   Search,
+  Send,
   Terminal,
   Trash2,
+  UserPlus,
+  Users,
   Wrench,
 } from 'lucide-react';
 import type { ToolInvocation } from '@sanctum/contracts';
@@ -149,6 +152,49 @@ function formatToolSummary(invocation: ToolInvocation, detail: ParsedToolDetail)
   if (name.includes('routine') || invocation.powerId === 'routines') {
     return 'Managed routine';
   }
+  if (name === 'delegate_task') {
+    const worker =
+      typeof args.botName === 'string'
+        ? args.botName
+        : typeof args.workerName === 'string'
+          ? args.workerName
+          : typeof args.targetBotName === 'string'
+            ? args.targetBotName
+            : typeof args.bot === 'string'
+              ? args.bot
+              : null;
+    const task =
+      typeof args.task === 'string'
+        ? args.task
+        : typeof args.instruction === 'string'
+          ? args.instruction
+          : typeof args.prompt === 'string'
+            ? args.prompt
+            : typeof args.message === 'string'
+              ? args.message
+              : null;
+    const cleanTask = task ? task.trim().replace(/\s+/g, ' ').slice(0, 64) : null;
+    if (worker && cleanTask) {
+      return `Asked ${worker} to ${cleanTask}`;
+    }
+    if (worker) {
+      return `Asked ${worker} to help`;
+    }
+    return cleanTask ? `Delegated: ${cleanTask}` : 'Delegated task';
+  }
+  if (name === 'list_bots') {
+    return 'Checked team bots';
+  }
+  if (name === 'check_task_status') {
+    return 'Checked delegated task status';
+  }
+  if (name === 'read_task_result') {
+    return 'Read delegated task result';
+  }
+  if (name === 'propose_new_bot') {
+    const proposedName = typeof args.name === 'string' ? args.name.trim() : '';
+    return proposedName ? `Proposed new bot: ${proposedName}` : 'Proposed new bot';
+  }
 
   const humanized = invocation.toolName.replace(/_/g, ' ').trim();
   return humanized ? `${humanized[0]!.toUpperCase()}${humanized.slice(1)}` : 'Ran tool';
@@ -191,6 +237,15 @@ function renderPowerIcon(powerId: string, toolName: string) {
   }
   if (p === 'apps_mcp') {
     return <Plug {...props} />;
+  }
+  if (n === 'delegate_task') {
+    return <Send {...props} />;
+  }
+  if (n === 'list_bots' || n === 'check_task_status' || n === 'read_task_result') {
+    return <Users {...props} />;
+  }
+  if (n === 'propose_new_bot') {
+    return <UserPlus {...props} />;
   }
   return <Wrench {...props} />;
 }

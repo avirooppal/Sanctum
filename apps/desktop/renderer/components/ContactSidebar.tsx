@@ -1,4 +1,4 @@
-import { Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun, Trash2 } from 'lucide-react';
+import { Crown, Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun, Trash2 } from 'lucide-react';
 import type { Bot } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
@@ -89,7 +89,13 @@ export function ContactSidebar({
             <div className="empty-state-sub">No bots yet. Create your first bot.</div>
           </div>
         ) : (
-          bots.map((bot) => {
+          [...bots]
+            .sort((a, b) => {
+              const aChief = a.isChiefOfStaff ? 1 : 0;
+              const bChief = b.isChiefOfStaff ? 1 : 0;
+              return bChief - aChief;
+            })
+            .map((bot) => {
             const isSelected = bot.id === selectedBotId;
             const statusClass =
               bot.status === 'needs_you'
@@ -113,7 +119,19 @@ export function ContactSidebar({
                 >
                   <BotAvatar bot={bot} theme={theme} size={32} />
                   <div className="contact-meta">
-                    <div className="contact-name">{bot.name}</div>
+                    <div className="contact-name-row">
+                      <span className="contact-name">{bot.name}</span>
+                      {bot.isChiefOfStaff && (
+                        <span
+                          className="chief-badge"
+                          data-testid="chief-badge"
+                          title="Chief of staff"
+                        >
+                          <Crown size={11} strokeWidth={1.8} aria-hidden="true" />
+                          <span>Chief</span>
+                        </span>
+                      )}
+                    </div>
                     <div className="contact-preview">
                       {getPreviewLine(bot, botPreviews[bot.id])}
                     </div>

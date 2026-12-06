@@ -3883,3 +3883,84 @@ select:focus-visible {
   border-radius: 6px;
   background: var(--bg-sidebar);
 }
+
+/* =====================================================================
+   T-28: Chief of Staff Badge, Delegation Waiting & Small-Model Warning
+   ===================================================================== */
+.contact-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.contact-name-row .contact-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chief-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--status-needs-you-bg);
+  color: var(--status-needs-you);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+}
+
+.typing-bubble {
+  gap: 8px;
+}
+
+.typing-waiting-text {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.approval-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.approval-worker-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.chief-chat-warning-bar {
+  padding: 6px 20px 0;
+  display: flex;
+  justify-content: center;
+}
+
+.chief-small-model-warning {
+  width: 100%;
+  max-width: 680px;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--status-needs-you);
+  background: var(--status-needs-you-bg);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+}
