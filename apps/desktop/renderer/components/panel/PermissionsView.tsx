@@ -7,6 +7,7 @@ import type {
   V14AutonomyLevel,
 } from '@sanctum/contracts';
 import { normalizeAutonomyLevel } from '@sanctum/contracts';
+import { isModelBelowChiefMinimum } from '../../utils/chief-model.js';
 import { PanelSwitch } from './PanelSwitch.js';
 
 export interface PermissionsPatch {
@@ -118,6 +119,33 @@ export function PermissionsView({
     String(bot.sendDailyLimit ?? 10),
   );
   const [usedToday, setUsedToday] = useState<number>(0);
+  const [minChiefParamsB, setMinChiefParamsB] = useState<number>(2);
+
+  useEffect(() => {
+    if (!window.sanctum?.getChiefMetadata) return;
+    let cancelled = false;
+    void window.sanctum
+      .getChiefMetadata()
+      .then((res) => {
+        if (
+          !cancelled &&
+          res.ok &&
+          typeof res.data.minRecommendedParamsB === 'number' &&
+          res.data.minRecommendedParamsB > 0
+        ) {
+          setMinChiefParamsB(res.data.minRecommendedParamsB);
+        }
+      })
+      .catch(() => {
+        // default 2B
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const showSmallModelWarning =
+    Boolean(bot.isChiefOfStaff) && isModelBelowChiefMinimum(bot.modelId, minChiefParamsB);
 
   const normalizedLevel = normalizeAutonomyLevel(bot.autonomyLevel);
   const sendPolicy: SendPolicy = bot.sendPolicy ?? 'ask_each_time';
@@ -576,6 +604,19 @@ export function PermissionsView({
               onChange={(next) => void handleToggleChief(next)}
             />
           </div>
+
+          {showSmallModelWarning && (
+            <div className="panel-row">
+              <div
+                className="chief-small-model-warning"
+                data-testid="chief-small-model-warning"
+                role="status"
+              >
+                This model (&lt; {minChiefParamsB}B) may struggle to delegate reliably. Consider a{' '}
+                {minChiefParamsB}B+ local model.
+              </div>
+            </div>
+          )}
 
           {confirmChiefTransfer && otherChief && (
             <div
