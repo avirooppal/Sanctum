@@ -20,6 +20,7 @@
     "eval:mock": "tsc -b && node tests/evals/run-eval.ts",
     "verify:container": "node scripts/verify-container.mjs",
     "verify:live-tools": "node scripts/verify-live-tools.mjs",
+    "verify:chief-live": "node scripts/verify-chief-live.mjs",
     "package:win": "npm run build && electron-builder --config apps/desktop/electron-builder.yml --win nsis --publish never"
   },
   "devDependencies": {

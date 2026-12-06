@@ -971,6 +971,54 @@ export class StorageRepositories {
       return rows.map(mapBot);
     },
 
+    getChiefOfStaff: (): Bot | null => {
+      const row = this.db
+        .prepare('SELECT * FROM bots WHERE is_chief_of_staff = 1 LIMIT 1')
+        .get() as BotRow | undefined;
+      return row ? mapBot(row) : null;
+    },
+
+    setChiefOfStaff: (
+      botId: string,
+    ): { chiefBot: Bot; previousChiefBotId: string | null } => {
+      const target = this.bots.getById(botId);
+      if (!target) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+      const tx = this.db.transaction(() => {
+        const now = new Date().toISOString();
+        const prevRow = this.db
+          .prepare('SELECT id FROM bots WHERE is_chief_of_staff = 1 LIMIT 1')
+          .get() as { id: string } | undefined;
+        const previousChiefBotId = prevRow && prevRow.id !== botId ? prevRow.id : null;
+        if (prevRow && prevRow.id !== botId) {
+          this.db
+            .prepare('UPDATE bots SET is_chief_of_staff = 0, updated_at = ? WHERE id = ?')
+            .run(now, prevRow.id);
+        }
+        this.db
+          .prepare('UPDATE bots SET is_chief_of_staff = 1, updated_at = ? WHERE id = ?')
+          .run(now, botId);
+        return {
+          chiefBot: this.bots.getById(botId)!,
+          previousChiefBotId,
+        };
+      });
+      return tx();
+    },
+
+    removeChiefOfStaff: (botId: string): Bot => {
+      const target = this.bots.getById(botId);
+      if (!target) {
+        throw new StorageError('not_found', `Bot ${botId} not found.`);
+      }
+      const now = new Date().toISOString();
+      this.db
+        .prepare('UPDATE bots SET is_chief_of_staff = 0, updated_at = ? WHERE id = ?')
+        .run(now, botId);
+      return this.bots.getById(botId)!;
+    },
+
     update: (id: string, patch: UpdateBotInput): Bot | null => {
       const existing = this.bots.getById(id);
       if (!existing) return null;

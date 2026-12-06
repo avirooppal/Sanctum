@@ -63,6 +63,7 @@ import {
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
 import { isToolInfrastructureError } from './tool-errors.js';
+import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
 
 export interface ToolInvocationMeta {
   readonly diffText?: string;
@@ -143,6 +144,7 @@ export interface AgentHarnessOptions {
   readonly maxConcurrentInferences?: number;
   readonly runTimeoutMs?: number;
   readonly toolTimeoutMs?: number;
+  readonly delegationTimeoutMs?: number;
   readonly onOfflineModeChanged?: (enabled: boolean) => void;
 }
 
@@ -176,6 +178,7 @@ export class AgentHarness {
   public readonly repos: StorageRepositories;
   public readonly auditLog: AuditLog;
   public readonly securityGate: SecurityGate;
+  public readonly delegationManager: DelegationManager;
 
   private readonly providers: Map<ProviderId, IModelProvider>;
   private containerRuntime?: IContainerRuntime;
@@ -229,6 +232,11 @@ export class AgentHarness {
     this.maxConcurrentInferences = options.maxConcurrentInferences ?? 1;
     this.runTimeoutMs = options.runTimeoutMs ?? 120_000;
     this.toolTimeoutMs = options.toolTimeoutMs ?? 30_000;
+    this.delegationManager = new DelegationManager(this, {
+      ...(options.delegationTimeoutMs !== undefined
+        ? { delegationTimeoutMs: options.delegationTimeoutMs }
+        : {}),
+    });
     this.connectorRegistry = options.connectorRegistry;
     if (options.dynamicToolProviders) {
       this.dynamicToolProviders.push(...options.dynamicToolProviders);
@@ -1285,6 +1293,27 @@ export class AgentHarness {
     }
   }
 
+  /**
+   * Temporarily releases this run's inference slot while waiting on a nested
+   * delegated worker run, then re-acquires it before resuming. Prevents deadlock
+   * on baseline tier (`maxConcurrentInferences === 1`) while keeping workers
+   * strictly serialized through the same queue.
+   */
+  public async withReleasedInferenceSlot<T>(
+    runId: string,
+    signal: AbortSignal,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    this.releaseInferenceSlot();
+    try {
+      return await fn();
+    } finally {
+      if (!signal.aborted) {
+        await this.acquireInferenceSlot(runId, signal);
+      }
+    }
+  }
+
   private removeFromInferenceQueue(runId: string): void {
     for (let i = this.inferenceQueue.length - 1; i >= 0; i--) {
       if (this.inferenceQueue[i]?.runId === runId) {
@@ -1361,6 +1390,21 @@ export class AgentHarness {
     activeTools: HarnessTool[];
     allKnownTools: Map<string, HarnessTool>;
   }> {
+    // Chief of Staff isolation (REQ-036 / T-25): Chief gets ONLY the 5 delegation tools.
+    // Zero file, command, browser, web, skill, or app tools are ever exposed to the Chief.
+    const bot = this.repos.bots.getById(botId);
+    if (bot?.isChiefOfStaff) {
+      const chiefTools = this.delegationManager.getChiefTools();
+      const allKnownTools = new Map<string, HarnessTool>();
+      for (const tool of chiefTools) {
+        allKnownTools.set(tool.name, tool);
+      }
+      return {
+        activeTools: chiefTools,
+        allKnownTools,
+      };
+    }
+
     const allKnownTools = new Map<string, HarnessTool>();
     for (const tool of this.tools.values()) {
       allKnownTools.set(tool.name, tool);
@@ -1615,7 +1659,13 @@ export class AgentHarness {
         : '';
       const enabledSkills = this.repos.botSkills.listEnabledInstalledForBot(botId);
       const skillsSection = formatSkillSummarySection(enabledSkills);
-      const systemPrompt = `${bot.instructions}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
+      const systemPrompt = bot.isChiefOfStaff
+        ? `${CHIEF_OF_STAFF_INSTRUCTIONS}${
+            bot.instructions && bot.instructions.trim() && bot.instructions.trim() !== CHIEF_OF_STAFF_INSTRUCTIONS
+              ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
+              : ''
+          }${memorySection}${verificationRule}`
+        : `${bot.instructions}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -1897,6 +1947,7 @@ export class AgentHarness {
             sendUsedToday,
             commandAllowlisted,
             firstAppUsePending,
+            askBeforeContactingBots: freshBot.askBeforeContactingBots,
             runTainted,
             riskClass: tool.riskClass,
             toolName: tool.name,
@@ -1946,9 +1997,13 @@ export class AgentHarness {
           let finalArgs = parsed.arguments;
 
           if (decision.decision === 'ask') {
-            const baseSummary = this.scrubText(
+            const delegationCtx = this.delegationManager.getDelegationContextForWorkerRun(runId);
+            const rawBaseSummary = this.scrubText(
               tool.summarize ? tool.summarize(parsed.arguments) : `Run ${tool.name}`,
             );
+            const baseSummary = delegationCtx
+              ? `[${delegationCtx.workerBotName}] ${rawBaseSummary}`
+              : rawBaseSummary;
             const summaryText = matchingPriorSideEffect
               ? `${baseSummary} — This action was already taken earlier in this chat — approve to run again?`
               : baseSummary;
@@ -1975,6 +2030,13 @@ export class AgentHarness {
                 riskCategory: decision.riskCategory,
                 runTainted,
                 reason: decision.reason,
+                ...(delegationCtx
+                  ? {
+                      workerBotId: delegationCtx.workerBotId,
+                      workerBotName: delegationCtx.workerBotName,
+                      delegatedTaskId: delegationCtx.taskId,
+                    }
+                  : {}),
               },
               { botId, runId },
             );
@@ -1986,6 +2048,15 @@ export class AgentHarness {
               runId,
               approval,
             });
+            if (delegationCtx && delegationCtx.chiefThreadId !== threadId) {
+              this.emitThreadEvent(delegationCtx.chiefThreadId, {
+                type: 'approval_requested',
+                threadId: delegationCtx.chiefThreadId,
+                botId,
+                runId,
+                approval,
+              });
+            }
             this.emitThreadEvent(threadId, {
               type: 'run_status_changed',
               threadId,
