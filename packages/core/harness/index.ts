@@ -21,6 +21,7 @@ export {
   type AgentHarnessOptions,
   type BotToolResolver,
   type HarnessTool,
+  type SuperpowerAvailabilityMap,
   type SuperpowerAvailabilityProvider,
   type ToolExecutionContext,
   type ToolInvocationMeta,

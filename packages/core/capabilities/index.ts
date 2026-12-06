@@ -52,3 +52,28 @@ export {
   createLocalSuperpowerTools,
   type LocalSuperpowerToolsOptions,
 } from './local-tools.js';
+
+export {
+  DEFAULT_SEARXNG_URL,
+  SearxngClient,
+  createWebSearchTool,
+  type SearxngClientOptions,
+  type SearxngSearchResult,
+  type WebToolHealthResult,
+} from './web-search.js';
+
+export {
+  DEFAULT_FIRECRAWL_LOCAL_URL,
+  FirecrawlLocalClient,
+  createWebReadTools,
+  type FirecrawlCrawlOptions,
+  type FirecrawlCrawlResult,
+  type FirecrawlLocalClientOptions,
+  type FirecrawlScrapeResult,
+} from './firecrawl-local.js';
+
+export {
+  createSandboxAndBrowserTools,
+  extractReadableDomText,
+  type SandboxAndBrowserToolsOptions,
+} from './sandbox-tools.js';

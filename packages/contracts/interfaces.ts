@@ -112,9 +112,24 @@ export interface ActionResult {
   error?: string;
 }
 
+export interface SandboxExecRequest {
+  command: string;
+  timeoutMs?: number;
+}
+
+export interface SandboxExecResult {
+  ok: boolean;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  error?: string;
+}
+
 export interface IContainerRuntime {
   ensureRunning(botId: string): Promise<ComputerSession>;
   execBrowserAction(botId: string, action: BrowserAction): Promise<ActionResult>;
+  execCommand(botId: string, command: string, timeoutMs?: number): Promise<SandboxExecResult>;
   pauseForHuman(botId: string): Promise<void>;
   resumeFromHuman(botId: string): Promise<void>;
   stop(botId: string): Promise<void>;

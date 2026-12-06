@@ -1,6 +1,7 @@
 export {
   MockContainerRuntime,
   type MockContainerRuntimeOptions,
+  type MockExecHandler,
   type MockPageFixture,
 } from './mock-container-runtime.js';
 
@@ -13,10 +14,12 @@ export {
   DEFAULT_MEMORY_LIMIT,
   DEFAULT_PIDS_LIMIT,
   defaultBridgeRequest,
+  defaultExecBridgeRequest,
   defaultExec,
   sanitizeBotContainerId,
   WslContainerRuntimeBase,
   type BridgeRequestFn,
+  type ExecBridgeRequestFn,
   type ExecFn,
   type ExecResult,
   type PortAllocatorFn,

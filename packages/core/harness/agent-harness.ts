@@ -76,6 +76,7 @@ export interface ToolExecutionContext {
   readonly callId: string;
   readonly signal: AbortSignal;
   readonly setInvocationMeta?: (meta: ToolInvocationMeta) => void;
+  readonly requestTakeover?: (reason: string) => Promise<void>;
 }
 
 export interface HarnessTool {
@@ -101,9 +102,13 @@ export interface BotToolResolver {
   ): Promise<HarnessTool[]>;
 }
 
-export type SuperpowerAvailabilityProvider = () => Partial<
+export type SuperpowerAvailabilityMap = Partial<
   Record<SuperpowerId, { available: boolean; unavailableReason?: string }>
 >;
+
+export type SuperpowerAvailabilityProvider = () =>
+  | SuperpowerAvailabilityMap
+  | Promise<SuperpowerAvailabilityMap>;
 
 export interface RunHandle {
   readonly run: Run;
@@ -135,6 +140,7 @@ export interface AgentHarnessOptions {
   readonly maxConcurrentInferences?: number;
   readonly runTimeoutMs?: number;
   readonly toolTimeoutMs?: number;
+  readonly onOfflineModeChanged?: (enabled: boolean) => void;
 }
 
 interface PendingApprovalWaiter {
@@ -144,6 +150,13 @@ interface PendingApprovalWaiter {
     decision: 'approved' | 'edited_approved' | 'denied' | 'expired' | 'aborted';
     editedArgs?: Record<string, unknown>;
   }) => void;
+}
+
+interface PendingTakeoverWaiter {
+  readonly botId: string;
+  readonly runId: string;
+  readonly threadId: string;
+  readonly resolve: (resumed: boolean) => void;
 }
 
 interface ActiveRunState {
@@ -162,7 +175,7 @@ export class AgentHarness {
   public readonly securityGate: SecurityGate;
 
   private readonly providers: Map<ProviderId, IModelProvider>;
-  private readonly containerRuntime?: IContainerRuntime;
+  private containerRuntime?: IContainerRuntime;
   private readonly secretScrubber?: SecretScrubber;
   private readonly tools = new Map<string, HarnessTool>();
   private connectorRegistry?: BotToolResolver;
@@ -170,6 +183,7 @@ export class AgentHarness {
   private checkpointStore?: CheckpointStore;
   private folderSandbox?: HostFolderSandbox;
   private superpowerAvailabilityProvider?: SuperpowerAvailabilityProvider;
+  private onOfflineModeChanged?: (enabled: boolean) => void;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -187,6 +201,7 @@ export class AgentHarness {
 
   private readonly activeRuns = new Map<string, ActiveRunState>();
   private readonly pendingApprovals = new Map<string, PendingApprovalWaiter>();
+  private readonly pendingTakeovers = new Map<string, PendingTakeoverWaiter>();
   private readonly idempotencyCache = new Map<string, { message: Message; run: Run }>();
 
   // Per-thread replayable event log
@@ -218,10 +233,19 @@ export class AgentHarness {
     this.checkpointStore = options.checkpointStore;
     this.folderSandbox = options.folderSandbox;
     this.superpowerAvailabilityProvider = options.superpowerAvailabilityProvider;
+    this.onOfflineModeChanged = options.onOfflineModeChanged;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
     }
+  }
+
+  public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
+    this.containerRuntime = runtime;
+  }
+
+  public setOfflineModeChangedListener(listener: (enabled: boolean) => void): void {
+    this.onOfflineModeChanged = listener;
   }
 
   public setConnectorRegistry(registry: BotToolResolver): void {
@@ -246,7 +270,10 @@ export class AgentHarness {
 
   // --- v1.3 Superpowers, Folders, Tool Invocations & Checkpoints ---
 
-  public listSuperpowers(botId: string): SuperpowerStatus[] {
+  private buildSuperpowerStatuses(
+    botId: string,
+    overrides: SuperpowerAvailabilityMap,
+  ): SuperpowerStatus[] {
     const bot = this.repos.bots.getById(botId);
     if (!bot) {
       throw new StorageError('not_found', `Bot ${botId} not found.`);
@@ -254,7 +281,6 @@ export class AgentHarness {
     const stored = new Map(
       this.repos.superpowers.listByBot(botId).map((row) => [row.powerId, row]),
     );
-    const overrides = this.superpowerAvailabilityProvider?.() ?? {};
 
     return SUPERPOWER_IDS.map((powerId) => {
       const saved = stored.get(powerId);
@@ -266,18 +292,21 @@ export class AgentHarness {
         available = overrides[powerId]!.available;
         unavailableReason = overrides[powerId]!.unavailableReason;
       } else if (powerId === 'run_commands') {
-        available = false;
-        unavailableReason = 'Container command execution runtime is not configured.';
+        available = Boolean(this.containerRuntime);
+        if (!available) {
+          unavailableReason = 'Install Podman or start Docker Desktop in WSL2 to unlock.';
+        }
       } else if (powerId === 'web_search') {
         available = false;
-        unavailableReason = 'Local SearXNG search adapter is not configured.';
+        unavailableReason = 'Local SearXNG not running on 127.0.0.1:8080.';
       } else if (powerId === 'web_read') {
         available = false;
-        unavailableReason = 'Local Firecrawl reader is not configured.';
+        unavailableReason =
+          'External Firecrawl Local companion not running on 127.0.0.1:3002 (FIRECRAWL_CLOUD=off).';
       } else if (powerId === 'browser_control') {
         available = Boolean(this.containerRuntime);
         if (!available) {
-          unavailableReason = 'Bot computer container runtime is not configured.';
+          unavailableReason = 'Install Podman or start Docker Desktop in WSL2 to unlock.';
         }
       }
 
@@ -290,6 +319,20 @@ export class AgentHarness {
         configJson: saved?.configJson ?? null,
       };
     });
+  }
+
+  public listSuperpowers(botId: string): SuperpowerStatus[] {
+    const raw = this.superpowerAvailabilityProvider?.();
+    const overrides =
+      raw && typeof (raw as Promise<unknown>).then !== 'function'
+        ? (raw as SuperpowerAvailabilityMap)
+        : {};
+    return this.buildSuperpowerStatuses(botId, overrides);
+  }
+
+  public async listSuperpowersAsync(botId: string): Promise<SuperpowerStatus[]> {
+    const overrides = (await this.superpowerAvailabilityProvider?.()) ?? {};
+    return this.buildSuperpowerStatuses(botId, overrides);
   }
 
   public setBotSuperpower(
@@ -739,6 +782,7 @@ export class AgentHarness {
   public setOfflineMode(enabled: boolean): void {
     this.repos.settings.set('offline_mode', enabled);
     this.auditLog.append('offline_mode_changed', { enabled });
+    this.onOfflineModeChanged?.(enabled);
   }
 
   // --- Send Message + Start Run ---
@@ -981,6 +1025,7 @@ export class AgentHarness {
 
     active.controller.abort();
     this.cancelPendingApprovalsForRun(runId);
+    this.cancelPendingTakeoversForRun(runId);
     this.removeFromInferenceQueue(runId);
 
     this.repos.runs.updateStatus(runId, 'stopped');
@@ -1059,6 +1104,7 @@ export class AgentHarness {
       affectedThreads.add(active.threadId);
       active.controller.abort();
       this.cancelPendingApprovalsForRun(runId);
+      this.cancelPendingTakeoversForRun(runId);
       this.removeFromInferenceQueue(runId);
     }
 
@@ -1252,6 +1298,56 @@ export class AgentHarness {
         waiter.resolve({ decision: 'aborted' });
       }
     }
+  }
+
+  private cancelPendingTakeoversForRun(runId: string): void {
+    for (const [botId, waiter] of this.pendingTakeovers.entries()) {
+      if (waiter.runId === runId) {
+        this.pendingTakeovers.delete(botId);
+        waiter.resolve(false);
+      }
+    }
+  }
+
+  public async resumeTakeover(botId: string): Promise<boolean> {
+    if (this.containerRuntime) {
+      await this.containerRuntime.resumeFromHuman(botId);
+    }
+    const waiter = this.pendingTakeovers.get(botId);
+    if (!waiter) {
+      return false;
+    }
+    this.pendingTakeovers.delete(botId);
+    this.repos.runs.updateStatus(waiter.runId, 'running');
+    this.repos.bots.update(botId, { status: 'working' });
+    this.repos.activityEvents.append({
+      botId,
+      runId: waiter.runId,
+      kind: 'takeover',
+      summary: 'Human handed back browser control.',
+    });
+    this.auditLog.append('takeover_resumed', {}, { botId, runId: waiter.runId });
+    this.emitThreadEvent(waiter.threadId, {
+      type: 'takeover_resumed',
+      threadId: waiter.threadId,
+      botId,
+      runId: waiter.runId,
+    });
+    this.emitThreadEvent(waiter.threadId, {
+      type: 'run_status_changed',
+      threadId: waiter.threadId,
+      botId,
+      runId: waiter.runId,
+      status: 'running',
+    });
+    this.emitThreadEvent(waiter.threadId, {
+      type: 'bot_status_changed',
+      threadId: waiter.threadId,
+      botId,
+      status: 'working',
+    });
+    waiter.resolve(true);
+    return true;
   }
 
   private async resolveToolsForBotRun(
@@ -1957,22 +2053,40 @@ export class AgentHarness {
           const onRunAbortForTool = () => toolController.abort();
           runSignal.addEventListener('abort', onRunAbortForTool, { once: true });
           let toolTimer: NodeJS.Timeout | undefined;
+          let toolRemainingMs = timeouts.toolTimeoutMs;
+          let toolTimerStartedAt = 0;
+          let rejectToolTimeout: ((err: Error) => void) | undefined;
           let onRunAbortRace: (() => void) | undefined;
 
-          try {
-            const execPromise = tool.execute(finalArgs, {
-              bot: freshBot,
-              threadId,
-              runId,
-              callId: tc.id,
-              signal: toolController.signal,
-              setInvocationMeta: (meta) => {
-                invocationMeta = meta;
-              },
-            });
-            void execPromise.catch(() => undefined);
+          const startToolTimer = () => {
+            if (timeouts.toolTimeoutMs <= 0 || !Number.isFinite(timeouts.toolTimeoutMs)) return;
+            if (!rejectToolTimeout) return;
+            if (toolRemainingMs <= 0) {
+              toolController.abort();
+              rejectToolTimeout(
+                new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
+              );
+              return;
+            }
+            toolTimerStartedAt = Date.now();
+            toolTimer = setTimeout(() => {
+              toolController.abort();
+              rejectToolTimeout?.(
+                new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
+              );
+            }, toolRemainingMs);
+          };
 
-            const racers: Array<Promise<string>> = [execPromise];
+          const pauseToolTimer = () => {
+            if (toolTimer) {
+              clearTimeout(toolTimer);
+              toolTimer = undefined;
+              toolRemainingMs = Math.max(0, toolRemainingMs - (Date.now() - toolTimerStartedAt));
+            }
+          };
+
+          try {
+            const racers: Array<Promise<string>> = [];
             racers.push(
               new Promise<never>((_, reject) => {
                 if (runSignal.aborted) {
@@ -1988,15 +2102,95 @@ export class AgentHarness {
             if (timeouts.toolTimeoutMs > 0 && Number.isFinite(timeouts.toolTimeoutMs)) {
               racers.push(
                 new Promise<never>((_, reject) => {
-                  toolTimer = setTimeout(() => {
-                    toolController.abort();
-                    reject(
-                      new Error(`Tool "${tool.name}" timed out after ${timeouts.toolTimeoutMs}ms.`),
-                    );
-                  }, timeouts.toolTimeoutMs);
+                  rejectToolTimeout = reject;
                 }),
               );
+              startToolTimer();
             }
+
+            const execPromise = tool.execute(finalArgs, {
+              bot: freshBot,
+              threadId,
+              runId,
+              callId: tc.id,
+              signal: toolController.signal,
+              setInvocationMeta: (meta) => {
+                invocationMeta = meta;
+              },
+              requestTakeover: async (reason: string) => {
+                const safeReason = this.scrubText(
+                  reason || 'Sign-in or verification required in bot browser.',
+                );
+                pauseToolTimer();
+                pauseRunTimer();
+                if (this.containerRuntime) {
+                  await this.containerRuntime.pauseForHuman(botId);
+                }
+                this.repos.runs.updateStatus(runId, 'waiting_takeover');
+                this.repos.bots.update(botId, { status: 'needs_you' });
+                this.repos.activityEvents.append({
+                  botId,
+                  runId,
+                  kind: 'takeover',
+                  summary: safeReason,
+                });
+                this.auditLog.append(
+                  'takeover_requested',
+                  { reason: safeReason },
+                  { botId, runId },
+                );
+                this.emitThreadEvent(threadId, {
+                  type: 'takeover_requested',
+                  threadId,
+                  botId,
+                  runId,
+                  reason: safeReason,
+                });
+                this.emitThreadEvent(threadId, {
+                  type: 'run_status_changed',
+                  threadId,
+                  botId,
+                  runId,
+                  status: 'waiting_takeover',
+                });
+                this.emitThreadEvent(threadId, {
+                  type: 'bot_status_changed',
+                  threadId,
+                  botId,
+                  status: 'needs_you',
+                });
+
+                const resumed = await new Promise<boolean>((resolve) => {
+                  if (runSignal.aborted) {
+                    resolve(false);
+                    return;
+                  }
+                  const onAbort = () => {
+                    this.pendingTakeovers.delete(botId);
+                    resolve(false);
+                  };
+                  runSignal.addEventListener('abort', onAbort, { once: true });
+                  this.pendingTakeovers.set(botId, {
+                    botId,
+                    runId,
+                    threadId,
+                    resolve: (ok) => {
+                      runSignal.removeEventListener('abort', onAbort);
+                      resolve(ok);
+                    },
+                  });
+                });
+
+                if (!resumed || runSignal.aborted) {
+                  throw new Error('Human takeover aborted.');
+                }
+                startRunTimer();
+                startToolTimer();
+              },
+            });
+            void execPromise.catch(() => undefined);
+            racers.unshift(execPromise);
+
             toolOutput = await Promise.race(racers);
           } catch (toolErr) {
             toolOk = false;

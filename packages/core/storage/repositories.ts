@@ -2198,6 +2198,17 @@ export class StorageRepositories {
         return defaultValue;
       }
     },
+
+    getString: (key: string, defaultValue: string): string => {
+      const setting = this.settings.get(key);
+      if (!setting) return defaultValue;
+      try {
+        const parsed: unknown = JSON.parse(setting.valueJson);
+        return typeof parsed === 'string' && parsed.trim() ? parsed.trim() : defaultValue;
+      } catch {
+        return defaultValue;
+      }
+    },
   };
 
   // --- Routines ---
