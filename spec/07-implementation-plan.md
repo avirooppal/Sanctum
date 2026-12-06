@@ -229,68 +229,89 @@ Wave 6:  T-14 (Backend: 5 Workspace Slots Schema, Overflow Migration & Slot Pers
 
 ---
 
-## 6. v1.3 Bot Superpowers & Agent Execution Tickets (`T-16` – `T-19`)
+## 6. v1.3 Bot Superpowers (`T-16` – `T-19`) *(Superseded by v1.4 `T-22` – `T-28`)*
+- `T-16`–`T-19` built the Superpowers UI/table plus the underlying agent loop, folder sandbox, Recycle Bin delete, checkpoints/Undo, SSRF/web tools, citations, and `ToolActionLine`. In v1.4, the Superpowers UI & `bot_superpowers` table are replaced by `T-22`–`T-28`, while all underlying safety, loop, sandbox, diff/Undo, and live-tool protections (`T-16`, `T-17`, `T-19`, `T-20`) are retained.
+
+---
+
+## 7. v1.4 Bot Settings Model, Approval Levels, Skills.sh & Chief of Staff (`T-22` – `T-28`)
 
 ```text
-Wave 7:  T-16 (Backend: Superpowers Policy, Agent Loop Hardening, Host Folder Sandbox & Local Tools)
-           |
-           v
-         T-17 (Backend: Container Exec, Browser Control Tools, SearXNG Search & Firecrawl Local Reader/Crawler)
-           |
-           +-------------------------------+
-           v                               v
-         T-18 (Frontend: Superpowers UI)   [Wait/Seq -> T-19]
-           |
-           v
-         T-19 (Frontend: Tool Call Lines, Diffs + Undo, Approvals, Web Citations & Live Takeover)
+Wave 8 (Backend):  T-22 (Data Model & Migration 005)
+                     |
+         +-----------+-----------+
+         v           v           v
+       T-23        T-24        T-25
+    (Approval,   (skills.sh   (Chief of
+     Allowlist,   Installer)   Staff
+     Send Cap)                 Delegation)
+         \           |           /
+          +----------+----------+
+                     v
+Wave 9 (Frontend): T-26 (Grouped Settings, Working Folder, Tools & Skills UI)
+                     |
+                     v
+                   T-27 (Permissions, Allowlist, Daily Send & Global Bots Defaults UI)
+                     |
+                     v
+                   T-28 (Chief of Staff Pinned Badge, Delegation Lines & Waiting Indicator UI)
 ```
 
-### `T-16` — Superpowers Policy, Agent Loop Hardening, Host Folder Sandbox & Built-in Local Tools *(Backend)*
-- **Blockers:** `T-15`
-- **Read first:** `spec/02-requirements.md` (`REQ-029`–`REQ-031`), `spec/03-architecture.md`, `spec/04-data-model.md`, `spec/05-security-privacy.md`
+### `T-22` — Data Model, Contracts & Non-Destructive Migration `005` *(Backend)*
+- **Blockers:** `T-21`
+- **Spec Files:** `02` (`REQ-032`–`REQ-036`), `04`, `05`
 - **Scope:**
-  - Migration `004_v13_superpowers.ts`: adds `bot_superpowers`, `bot_folder_grants`, and `tool_invocations`; contracts in `packages/contracts/`.
-  - Security & Loop Hardening:
-    - Filter `toolDefs` strictly by each bot's enabled superpowers (`mode !== 'off'`) + app grants (`<= 10` budget) AND block calls to disabled powers in `AgentHarness` / `SecurityGate`.
-    - Enforce `delete_files` max `'ask'` ceiling and always-ask floor for external `send` (overriding `allowSendAsUser` / `full_access`).
-    - Enforce per-run wall-clock timeout + per-tool timeout alongside step caps (`10/16/24`), 2x loop breaker, immediate `AbortController` Stop, and emit persisted `tool_call_finished` (`summary`, `detailJson`, `diffText`, `checkpointId`, `citationsJson`). Refuse to report unverified tool success.
-  - Wire existing & new local tools into `apps/daemon/cli.ts`:
-    - `HostFolderSandbox`: `fs.realpathSync` canonical validation blocking `..`, null bytes, ungranted drives/UNC paths, symlinks, and NTFS junctions outside `bot_folder_grants`.
-    - Powers `1` (`read_files`: `read_file`, `list_dir`, `search_files`), `2` (`write_files`: `create_file`, `edit_file` reusing `CheckpointStore` diffs + `PlanModeManager`), `3` (`delete_files`: Windows Recycle Bin move adapter, always `'ask'`), `8` (`documents`: extend `RagVault` with offline PDF text extraction + folder sync, wiring `rag_search`), `9` (`memory`: `memory_save`, `memory_search`, `memory_delete`), `10` (`routines`: wire `createRoutineTool` + `list_routines`), `11` (`apps_mcp`: wire `ConnectorRegistry` dynamic per-run resolution with `'send'` forced `'ask'`).
-  - Trusted Named-Pipe daemon routes: `GET /v1/bots/:id/superpowers`, `PUT /v1/bots/:id/superpowers/:powerId`, `POST/DELETE /v1/bots/:id/folders`, `POST /v1/bots/:id/checkpoints/:checkpointId/rewind`.
-- **Acceptance Criteria:**
-  1. `npm test -- tests/integration/v13_superpowers_core.test.ts` proves: all 11 powers start `'off'` and expose 0 tools to the model until enabled; `Off` tools are rejected if invoked; `delete_files` and `send` reject `'allow'` / always trigger approvals; `HostFolderSandbox` blocks `..`, UNC, symlink, and junction escapes; `write_files` produces diffs + rewinds via checkpoint; `delete_files` invokes Recycle Bin adapter; `documents` extracts local PDF + wraps untrusted `<untrusted_file_content>` and sets `tainted = 1`; `runTimeoutMs` aborts stalled runs cleanly; HTTP mutations fail `403 trusted_channel_required`.
+  - Migration `005_v14_settings_chief_skills.ts`: adds v1.4 columns on `bots` (`is_chief_of_staff` + partial unique index, `ask_before_contacting_bots`, `working_folder_mode`, `working_folder_path`, `send_policy`, `send_daily_limit`, migrates `autonomy_level` to `read_only | ask_first | auto_edits | full_access`), `threads.approval_level_snapshot`, `bot_command_allowlist`, `bot_send_usage_daily`, `bot_first_app_use`, `installed_skills`, `delegated_tasks`.
+  - Migrates existing `bot_folder_grants` -> `working_folder_path` (`custom`) and `bot_superpowers` -> strictest matching `autonomy_level`, then drops `bot_superpowers` & `bot_folder_grants` preserving 100% of user chats, memories, routines, and files.
+  - Adds `duplicateBot` and `deleteAllConversations` repository/daemon endpoints (Named Pipe) and `new_bot_defaults` setting.
+- **Acceptance Criteria:** `npm test -- tests/integration/v14_migration.test.ts` proves lossless upgrade from v1.3 DBs, strictest approval mapping, folder grant -> working folder conversion, chief uniqueness, and `duplicateBot` / `deleteAllConversations`.
 
-### `T-17` — Sandbox Command Exec, Browser Control Tools, Local SearXNG & Firecrawl Local Adapter *(Backend)*
-- **Blockers:** `T-16`
-- **Read first:** `spec/02-requirements.md` (`REQ-029`–`REQ-031`), `spec/03-architecture.md`, `spec/05-security-privacy.md`
+### `T-23` — Approval Levels, Command Allowlist, Daily Send Policy & Working Folder Enforcement *(Backend)*
+- **Blockers:** `T-22`
+- **Spec Files:** `02` (`REQ-033`–`REQ-034`), `03`, `05`
 - **Scope:**
-  - **Power 4 (`run_commands`):** Add `/exec` handler in `container/bot-image/bridge.mjs` running bounded non-root commands in `/home/bot` with zero host mounts + output caps; add `execCommand` to `IContainerRuntime` (`PodmanWslRuntime`, `DockerWslRuntime`, `MockContainerRuntime`) and `sandbox_run` `HarnessTool`; wire lazy `detectContainerRuntime()` in `apps/daemon/cli.ts`.
-  - **Power 7 (`browser_control`):** Wrap `ContainerRuntime.execBrowserAction` (`browser_open`, `browser_click`, `browser_type`, `browser_snapshot`, `browser_scroll`) honoring `pauseForHuman` / `resumeFromHuman`, login/CAPTCHA gates, `EgressProxy`, and `<untrusted_web_content>` taint.
-  - **Power 5 (`web_search`):** Loopback-only `SearxngClient` (`http://127.0.0.1:8080`, `Offline Mode` enforced) + `web_search` `HarnessTool` returning untrusted snippets + citations.
-  - **Power 6 (`web_read`):** Loopback-only external companion `FirecrawlLocalClient` (`http://127.0.0.1:3002`, `FIRECRAWL_CLOUD=off`) + `web_read` / `web_crawl` (`limit <= 20`, `maxDiscoveryDepth <= 3`, `ignoreRobotsTxt: false`) with host-side `browser-policy.ts` SSRF pre-flight validation (blocking localhost, RFC1918, `169.254.0.0/16`, DNS rebinding) + `<untrusted_web_content>` taint + citations.
-  - Probe health cleanly in `GET /v1/bots/:id/superpowers` so missing runtimes (`Podman/Docker`, `SearXNG`, `Firecrawl Local`) report `available: false` with plain-English `unavailableReason` instead of crashing.
-- **Acceptance Criteria:**
-  1. `npm test -- tests/integration/v13_web_sandbox_tools.test.ts` proves: `sandbox_run` executes strictly in `ContainerRuntime` (zero host fs) and obeys timeout/stop; `browser_*` tools respect `pauseForHuman` takeover & `fill_secret` origin pinning; `SearxngClient` and `FirecrawlLocalClient` reject non-loopback URLs, fail closed on Offline Mode, block `127.0.0.1`/RFC1918/`169.254.169.254`/DNS rebinding targets via `browser-policy.ts`, enforce `robots.txt` + crawl caps, and taint runs on every web/command read; unavailable runtimes report `available: false` without erroring.
+  - Remove `bot_superpowers` filtering from `AgentHarness` / `SecurityGate`; enforce the 4 approval levels (`read_only`, `ask_first`, `auto_edits`, `full_access`) using `threads.approval_level_snapshot`, plus `"Apply to every chat"` Named Pipe endpoint.
+  - Enforce exact-match sandbox-only `bot_command_allowlist` (reject wildcards `*`, `?`, `;`, `|`, `&&`, `` ` ``, `$()`), daily `send_policy` (`never` | `ask_each_time` | `daily_limit` with `bot_send_usage_daily`), Always-Ask floor (delete, missing sign-in, real question, first use of a new app via `bot_first_app_use`), and single-folder `HostFolderSandbox` (`private` vs `custom`).
+- **Acceptance Criteria:** `npm test -- tests/integration/v14_permissions.test.ts` proves all 4 levels, per-chat snapshot vs apply-all, exact allowlist (wildcard rejection), daily send counter & cap, first-app-use Always-Ask, and symlink/traversal containment.
 
-### `T-18` — Superpowers Settings UI in Bot Creation & Right Bot Panel + Folder Picker *(Frontend)*
-- **Blockers:** `T-17`
-- **Read first:** `spec/02-requirements.md` (`REQ-029`–`REQ-030`), `spec/06-ui-design.md` (§4, §8, §11)
+### `T-24` — Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)*
+- **Blockers:** `T-22`
+- **Spec Files:** `02` (`REQ-035`), `03`, `04`, `05`
 - **Scope:**
-  - Add `SuperpowersList.tsx` & `SuperpowersView.tsx` inside Right Bot Panel (`Settings -> Superpowers` + `Overview` quick summary) using exact tokens & card styles from `06-ui-design.md`: 11 grouped flat rows (`16px` monochrome Lucide icon, title, 1-line summary, `Off | Ask | Allow` pill selector; `Delete files` capped at `Ask`; `"Sending always asks"` caption under `Apps & MCP`).
-  - Render calm **"Unavailable"** status pill + setup reason when backend reports missing dependency (without jargon/stack traces).
-  - Add native Host Folder Picker via Electron Main IPC (`dialog.showOpenDialog` -> Named Pipe `addBotFolder` / `removeBotFolder`) when folder-scoped powers are configured.
-  - Display clear notice under `Web search` (SearXNG): *"Runs locally via SearXNG, though search queries still go to outside search engines."*
-  - Add collapsible `"Superpowers"` section to `CreateBotModal.tsx` (all `'off'` by default, synced on bot create).
-- **Acceptance Criteria:**
-  1. `npm run test:e2e -- tests/e2e/v13_superpowers_ui.spec.ts` proves: all 11 powers visible in `CreateBotModal` and `RightPanel -> Settings -> Superpowers` starting `Off`; `Off / Ask / Allow` updates persist across reload over Named Pipe; `Delete files` cannot be set to `Allow`; folder picker grants & removes folders; unavailable services render clean Unavailable state; Light & Dark `06-ui-design.md` screenshot check passes with zero outbound egress.
+  - `SkillInstaller` (`packages/core/capabilities/skill-installer.ts`): searches/browses `skills.sh` or parses `owner/repo` / GitHub URL, fetches directly from GitHub pinned to a commit SHA (never `npx skills`), disabled in Offline Mode, previews `SKILL.md` + scripts + SPDX license (warns if non-OSI) + commit SHA before install, `"Check for updates"` diff without auto-update.
+  - Per-bot cap of **5** enabled added skills; prompt injects only `{ name, description }`; `read_skill` tool loads full `SKILL.md` lazily wrapped in `<untrusted_skill_content>` (taints run; cannot mutate settings; scripts run only in sandbox under normal approvals).
+  - Measure & log prompt token overhead on default model.
+- **Acceptance Criteria:** `npm test -- tests/integration/v14_skills_installer.test.ts` proves Offline Mode block, commit-pinned fetch, non-OSI warning, diff check, 5-skill cap, lazy load + tainting, and measured token cost.
 
-### `T-19` — In-Chat Tool Execution Lines, Diffs + Undo Checkpoints, Web Citations & Live Takeover *(Frontend)*
-- **Blockers:** `T-18`
-- **Read first:** `spec/02-requirements.md` (`REQ-030`–`REQ-031`), `spec/06-ui-design.md` (§8, §11)
+### `T-25` — Chief of Staff Delegation Engine & Built-in Instructions *(Backend)*
+- **Blockers:** `T-22`, `T-23`
+- **Spec Files:** `02` (`REQ-036`), `03`, `04`, `05`
 - **Scope:**
-  - Render compact inline expandable tool-call rows inside chat turns (`ToolActionLine.tsx`): monochrome icon, plain summary, live working/done/denied/stopped status; expands on click to show arguments, scrubbed output, unified code diff (`MarkdownMessage` diff styling) + 1-click **Undo edit** (`rewindCheckpoint`) button, and Recycle Bin receipt.
-  - Render **Source links** chip strip (`SourceLinksStrip.tsx`) under web-assisted replies from persisted `citationsJson`.
-  - Ensure inline Approval cards handle file edits/deletes/sandbox commands/send actions cleanly with taint warnings and call-bound buttons; upgrade `ComputerTab.tsx` viewport to connect to localhost noVNC URL when live container session is running while preserving Take Control / Hand Back flow.
-- **Acceptance Criteria:**
-  1. `npm run test:e2e -- tests/e2e/v13_agent_chat_ux.spec.ts` proves: live multi-step tool execution renders compact expandable tool lines, persists across reload, displays diffs + triggers checkpoint Undo rewind cleanly, surfaces inline approval cards for `Ask`-level & tainted calls, renders web source citations, and passes before/after Light & Dark screenshot audit against `06-ui-design.md` with 0 outbound non-localhost requests.
+  - `DelegationManager` + delegation-only tools (`list_bots`, `delegate_task`, `check_task_status`, `read_task_result`, `propose_new_bot`) for the Chief bot (zero file/command/web tools).
+  - Enforce 1-level depth, max 5 tasks/request, serialized 1-worker-at-a-time execution via inference queue, timeouts, loop detection, `"Ask before contacting other bots"` approval gate, worker isolation (own approval level, folder, memory; approvals tagged with worker bot name), and `<untrusted_bot_message_content>` wrapping of worker replies.
+  - Concise, rigid built-in Chief instructions tested against `MockModelProvider` to prove delegation instead of self-execution.
+- **Acceptance Criteria:** `npm test -- tests/integration/v14_chief_delegation.test.ts` proves chief has 0 non-delegation tools, delegates to matching worker, respects worker approvals/memory isolation, enforces depth=1 & max=5 & loop breaker, and wraps worker replies as untrusted data.
+
+### `T-26` — Grouped Bot Settings, Working Folder, Tools & Skills UI *(Frontend)*
+- **Blockers:** `T-22`, `T-23`, `T-24`
+- **Spec Files:** `02` (`REQ-032`, `REQ-034`, `REQ-035`), `06`
+- **Scope:**
+  - Remove Superpowers screen, `"N enabled"` summary, and `CreateBotModal` Superpowers section.
+  - Rebuild `SettingsTab` into the 3 grouped cards (`This bot`, `Access`, `Actions`) with right-aligned current values + chevrons; add `WorkingFolderView`, `ToolsView` (Apps/MCP toggles + Local Services status), `SkillsView` (`Built in` + `Added` `skills.sh` search/preview/install/diff/5-cap), `Duplicate bot`, and `Delete all conversations`.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_settings_skills_ui.spec.ts` + Light/Dark design audit against `06-ui-design.md`.
+
+### `T-27` — Permissions, Command Allowlist, Daily Send & Global Bots Defaults UI *(Frontend)*
+- **Blockers:** `T-26`
+- **Spec Files:** `02` (`REQ-033`), `06`
+- **Scope:**
+  - Rebuild `PermissionsView` with Chief of staff toggle (with transfer explanation), `"Ask before contacting other bots"`, 4-level approval selector + Full Access plain-words confirmation + `"Apply to every chat"`, exact Command Allowlist editor (add/edit/remove, wildcard rejection), and `"Sending in my name"` (`Never` / `Ask each time` / `Allow a daily amount` with `"N of M used today"`).
+  - Add `Bots` defaults section in global `SettingsModal`.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_permissions_ui.spec.ts` + Light/Dark design audit.
+
+### `T-28` — Chief of Staff Pinned Badge, Delegation Chat Lines & Waiting Indicator UI *(Frontend)*
+- **Blockers:** `T-25`, `T-27`
+- **Spec Files:** `02` (`REQ-036`), `06`
+- **Scope:**
+  - Pin Chief bot at top of `ContactSidebar` with compact flat badge; add `Remove chief of staff` in Actions card.
+  - Render compact expandable delegation lines in chat (`"Asked Poh to ..."`), show who the chief is waiting on in the typing indicator, and label worker approval cards clearly with the worker bot's name.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_chief_ui.spec.ts` + full regression & adversarial verification + Light/Dark before/after screenshot audit.
