@@ -144,6 +144,7 @@ export class MockContainerRuntime implements IContainerRuntime {
       botId,
       containerId: `mock-ctr-${botId}`,
       novncWsUrl: `ws://127.0.0.1:${novncPort}/websockify`,
+      novncUrl: `http://127.0.0.1:${novncPort}/vnc.html?autoconnect=true&resize=scale`,
       playwrightEndpoint: `ws://127.0.0.1:${pwPort}/playwright`,
       status: 'running',
       startedAt: nowIso,

@@ -61,6 +61,7 @@ import {
 } from '../security/index.js';
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
+import { isToolInfrastructureError } from './tool-errors.js';
 
 export interface ToolInvocationMeta {
   readonly diffText?: string;
@@ -1532,7 +1533,20 @@ export class AgentHarness {
           : '';
       const verificationRule =
         '\n\nTool Verification Rule: Never claim you read, created, edited, or deleted a file, searched or read the web, saved a memory, created a routine, or used an app unless a tool call in this run actually executed and returned a valid result.';
-      const systemPrompt = `${bot.instructions}${memorySection}${verificationRule}`;
+      const grantedFolders = this.folderSandbox
+        ? this.folderSandbox.getGrantedRoots(botId)
+        : this.repos.folders.listByBot(botId).map((g) => g.folderPath);
+      const folderContextSection =
+        grantedFolders.length > 0
+          ? `\n\nGranted host folders (for file tools):\n${grantedFolders
+              .map((p) => `- ${p}`)
+              .join('\n')}\nUse either an exact path inside a granted folder or a path relative to it (do not repeat the granted folder's own name).`
+          : '';
+      const hasSandboxRun = activeTools.some((t) => t.name === 'sandbox_run');
+      const sandboxContextSection = hasSandboxRun
+        ? '\n\nSandbox Runtime: sandbox_run executes inside an isolated Linux container (/home/bot) with NO host filesystem mounts. Files in granted host folders are not mounted inside /home/bot; to execute code in sandbox_run, pass it inline (for example `python3 -c "..."`) or write it inside /home/bot.'
+        : '';
+      const systemPrompt = `${bot.instructions}${memorySection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -1548,6 +1562,7 @@ export class AgentHarness {
       let lastCallSignature: string | null = null;
       let consecutiveRepeats = 0;
       let repairRetriesUsed = 0;
+      const errorRepeatCounts = new Map<string, number>();
 
       for (let step = 0; step < tier.maxSteps; step++) {
         if (runSignal.aborted) {
@@ -2048,6 +2063,7 @@ export class AgentHarness {
 
           let toolOutput = '';
           let toolOk = true;
+          let infraFailure = false;
           let invocationMeta: ToolInvocationMeta | undefined;
           const toolController = new AbortController();
           const onRunAbortForTool = () => toolController.abort();
@@ -2194,9 +2210,14 @@ export class AgentHarness {
             toolOutput = await Promise.race(racers);
           } catch (toolErr) {
             toolOk = false;
-            toolOutput = `Tool error: ${
-              toolErr instanceof Error ? toolErr.message : String(toolErr)
-            }`;
+            const rawMsg = toolErr instanceof Error ? toolErr.message : String(toolErr);
+            // Only explicit ToolInfrastructureError instances raised by trusted local
+            // runtime/companion layers may bypass untrusted wrapping and tainting.
+            // Never classify arbitrary error strings from untrusted tools as infra errors.
+            infraFailure = isToolInfrastructureError(toolErr);
+            toolOutput = infraFailure
+              ? `Tool error (system, not retryable): ${rawMsg}`
+              : `Tool error: ${rawMsg}`;
           } finally {
             if (toolTimer) clearTimeout(toolTimer);
             if (onRunAbortRace) runSignal.removeEventListener('abort', onRunAbortRace);
@@ -2218,8 +2239,9 @@ export class AgentHarness {
             });
           }
 
-          // 5. Untrusted content wrapping & persistent run taint
-          if (tool.untrustedOutput) {
+          // 5. Untrusted content wrapping & persistent run taint.
+          // Infrastructure failures are trusted daemon messages and are never wrapped.
+          if (tool.untrustedOutput && !infraFailure) {
             this.repos.runs.markTainted(runId);
             toolOutput = wrapUntrustedContent(tool.untrustedOutput, tool.name, toolOutput);
             this.auditLog.append(
@@ -2276,7 +2298,7 @@ export class AgentHarness {
                 toolName: tool.name,
                 ok: toolOk,
                 repaired: parsed.repaired,
-                tainted: Boolean(tool.untrustedOutput),
+                tainted: Boolean(tool.untrustedOutput && !infraFailure),
               }),
             ),
           });
@@ -2313,6 +2335,20 @@ export class AgentHarness {
             toolCallId: tc.id,
             content: toolOutput,
           });
+
+          // 6. Fail-fast: infrastructure errors and repeated identical errors end the run.
+          if (!toolOk && !runSignal.aborted) {
+            const errKey = `${tool.name}\u0000${toolOutput}`;
+            const repeats = (errorRepeatCounts.get(errKey) ?? 0) + 1;
+            errorRepeatCounts.set(errKey, repeats);
+            if (infraFailure || repeats >= 2) {
+              const reason = toolOutput.replace(/^Tool error(?: \(system, not retryable\))?: /, '');
+              const honest = infraFailure
+                ? `I couldn't run "${tool.name}" because a required local service is unavailable: ${reason}\n\nNothing was executed. Start the service (for example Docker Desktop) and ask me again.`
+                : `"${tool.name}" failed the same way twice, so I stopped instead of retrying: ${reason}`;
+              return this.finishWithBotMessage(runId, botId, threadId, this.scrubText(honest));
+            }
+          }
         }
       }
 
@@ -2384,6 +2420,44 @@ export class AgentHarness {
       externalSignal.removeEventListener('abort', onExternalAbort);
       this.releaseInferenceSlot();
     }
+  }
+
+  private finishWithBotMessage(
+    runId: string,
+    botId: string,
+    threadId: string,
+    contentMd: string,
+  ): Run {
+    const botMsg = this.repos.messages.append({
+      threadId,
+      runId,
+      senderType: 'bot',
+      senderBotId: botId,
+      contentMd,
+    });
+    this.emitThreadEvent(threadId, {
+      type: 'message_created',
+      threadId,
+      botId,
+      runId,
+      message: botMsg,
+    });
+    const completed = this.repos.runs.updateStatus(runId, 'completed')!;
+    this.repos.bots.update(botId, { status: 'idle' });
+    this.emitThreadEvent(threadId, {
+      type: 'run_status_changed',
+      threadId,
+      botId,
+      runId,
+      status: 'completed',
+    });
+    this.emitThreadEvent(threadId, {
+      type: 'bot_status_changed',
+      threadId,
+      botId,
+      status: 'idle',
+    });
+    return completed;
   }
 
   private finishTimedOut(

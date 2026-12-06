@@ -34,7 +34,7 @@ export type ExecBridgeRequestFn = (
 export type PortAllocatorFn = () => Promise<number>;
 
 export interface WslRuntimeOptions {
-  /** Container image name. Defaults to 'sanctum/bot-computer:latest'. */
+  /** Container image name. Defaults to 'sanctum-bot:latest'. */
   image?: string;
   /** Host EgressProxy URL (e.g. 'http://127.0.0.1:18080'). */
   proxyUrl?: string;
@@ -64,9 +64,13 @@ export interface WslRuntimeOptions {
   now?: () => number;
   /** Milliseconds to wait for bridge /health on start. Set 0 to skip (e.g. unit tests). */
   readinessTimeoutMs?: number;
+  /** Optional hook called before starting a container to ensure the engine (e.g. Docker Desktop) is running. */
+  ensureEngineReady?: () => Promise<void>;
+  /** Optional hook called before starting a container to ensure the bot sandbox image is built. */
+  ensureImageReady?: (image: string) => Promise<void>;
 }
 
-export const DEFAULT_BOT_IMAGE = 'sanctum/bot-computer:latest';
+export const DEFAULT_BOT_IMAGE = 'sanctum-bot:latest';
 export const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 export const DEFAULT_MEMORY_LIMIT = '2g';
 export const DEFAULT_CPU_LIMIT = '2';
@@ -264,6 +268,8 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
   protected readonly allocatePortFn: PortAllocatorFn;
   protected readonly now: () => number;
   protected readonly readinessTimeoutMs: number;
+  protected readonly ensureEngineReady?: () => Promise<void>;
+  protected readonly ensureImageReady?: (image: string) => Promise<void>;
 
   private readonly containers = new Map<string, ActiveContainerRecord>();
 
@@ -287,6 +293,8 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
     this.now = options.now ?? (() => Date.now());
     this.readinessTimeoutMs =
       options.readinessTimeoutMs ?? (options.bridgeRequest ? 0 : 15_000);
+    this.ensureEngineReady = options.ensureEngineReady;
+    this.ensureImageReady = options.ensureImageReady;
   }
 
   protected abstract buildEngineCommand(engineArgs: string[]): {
@@ -402,6 +410,13 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
     const containerName = `sanctum-bot-${safeId}`;
     const volumeName = `sanctum-bot-${safeId}`;
 
+    if (this.ensureEngineReady) {
+      await this.ensureEngineReady();
+    }
+    if (this.ensureImageReady) {
+      await this.ensureImageReady(this.image);
+    }
+
     // Best-effort cleanup of any stale container with the same name
     await this.runEngine(['rm', '-f', containerName], 10_000).catch(() => undefined);
 
@@ -427,6 +442,7 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
       botId,
       containerId,
       novncWsUrl: `ws://127.0.0.1:${novncPort}/websockify`,
+      novncUrl: `http://127.0.0.1:${novncPort}/vnc.html?autoconnect=true&resize=scale`,
       playwrightEndpoint: bridgeEndpoint,
       status: 'running',
       startedAt: nowIso,

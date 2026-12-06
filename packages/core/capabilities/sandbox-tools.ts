@@ -1,7 +1,13 @@
 import net from 'node:net';
 import { z } from 'zod';
 import type { ActionResult, IContainerRuntime, SourceCitation } from '@sanctum/contracts';
-import type { HarnessTool, ToolExecutionContext } from '../harness/index.js';
+import {
+  isToolInfrastructureError,
+  looksLikeInfrastructureError,
+  ToolInfrastructureError,
+  type HarnessTool,
+  type ToolExecutionContext,
+} from '../harness/index.js';
 import {
   isPrivateOrReservedIp,
   validateEgressUrl,
@@ -166,7 +172,8 @@ export function createSandboxAndBrowserTools(
   const resolveRuntime = (): IContainerRuntime => {
     const rt = options.getContainerRuntime?.() ?? options.containerRuntime;
     if (!rt) {
-      throw new Error(
+      throw new ToolInfrastructureError(
+        'docker',
         'Sandbox container runtime is unavailable. Install Podman or start Docker Desktop in WSL2.',
       );
     }
@@ -178,7 +185,19 @@ export function createSandboxAndBrowserTools(
       throw new Error('Bot computer is disabled for this bot.');
     }
     const rt = resolveRuntime();
-    const session = await rt.ensureRunning(ctx.bot.id);
+    let session;
+    try {
+      session = await rt.ensureRunning(ctx.bot.id);
+    } catch (err) {
+      if (isToolInfrastructureError(err)) {
+        throw err;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (looksLikeInfrastructureError(msg)) {
+        throw new ToolInfrastructureError('docker', msg);
+      }
+      throw err;
+    }
     if (session.status === 'paused_for_human') {
       throw new Error(
         `Container for bot "${ctx.bot.id}" is paused for human takeover. Hand back control first.`,

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { BotFolderGrant } from '@sanctum/contracts';
 import { StorageError } from '../storage/index.js';
@@ -67,6 +68,57 @@ function lstatOrNull(p: string): fs.Stats | null {
   }
 }
 
+function sameName(a: string, b: string): boolean {
+  return a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0;
+}
+
+/**
+ * Maps a model-supplied path onto the granted roots (T-20 path-doubling fix).
+ * - Absolute paths are used as-is (containment is enforced later by the caller).
+ * - `~`, `%USERPROFILE%`, `$HOME` prefixes expand to the user's home directory.
+ * - Relative paths whose first segment equals a grant root's basename (case-insensitive)
+ *   have that segment stripped, unless a real child with that name exists in the root.
+ * - Remaining relative paths resolve against the single root, or against the home dir
+ *   when that lands inside exactly one grant.
+ * The returned path is a candidate only; every escape check still runs on it.
+ */
+export function resolveModelPathAgainstGrants(
+  roots: readonly string[],
+  trimmed: string,
+  homeDir: string = os.homedir(),
+): string {
+  const safe = assertSafeInputString(trimmed);
+  const homeMatch = /^(~|%USERPROFILE%|\$HOME|\$env:USERPROFILE)(?=[\\/]|$)/i.exec(safe);
+  if (homeMatch) {
+    return path.resolve(homeDir, '.' + safe.slice(homeMatch[0].length));
+  }
+  if (path.isAbsolute(safe)) {
+    return path.resolve(safe);
+  }
+  const segments = safe.split(/[\\/]+/).filter((s) => s && s !== '.');
+  const first = segments[0];
+  if (first) {
+    const named = roots.filter((r) => sameName(path.basename(r), first));
+    const literalChild =
+      roots.length === 1 ? lstatOrNull(path.join(roots[0]!, first)) : null;
+    if (named.length === 1 && !literalChild) {
+      return path.resolve(named[0]!, ...segments.slice(1));
+    }
+  }
+  if (roots.length === 1) {
+    return path.resolve(roots[0]!, safe);
+  }
+  const homeCandidate = path.resolve(homeDir, safe);
+  const containing = roots.filter((r) => isCanonicalPathInside(r, homeCandidate));
+  if (containing.length === 1) {
+    return homeCandidate;
+  }
+  throw new StorageError(
+    'forbidden',
+    `Relative path cannot be resolved unambiguously when multiple folders are granted; pass an absolute path inside one of: ${roots.join(', ')}.`,
+  );
+}
+
 /**
  * Enforces strict host-folder containment for file/document superpowers (REQ-030):
  * - Confines every read, list, search, write, edit, rewind, and delete to `bot_folder_grants`.
@@ -97,16 +149,7 @@ export class HostFolderSandbox {
   }
 
   private resolveCandidateToAbsolute(roots: readonly string[], trimmed: string): string {
-    if (path.isAbsolute(trimmed)) {
-      return path.resolve(trimmed);
-    }
-    if (roots.length === 1) {
-      return path.resolve(roots[0]!, trimmed);
-    }
-    throw new StorageError(
-      'forbidden',
-      'Relative path cannot be resolved unambiguously when multiple folders are granted; pass an absolute path inside a granted folder.',
-    );
+    return resolveModelPathAgainstGrants(roots, trimmed);
   }
 
   private findContainingGrant(roots: readonly string[], canonicalPath: string): string | null {
