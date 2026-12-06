@@ -61,17 +61,17 @@ function parseToolDetail(detailJson?: string | null): ParsedToolDetail {
 }
 
 function formatToolOutputText(raw: string, isError: boolean): string {
-  // Strip internal untrusted-content XML delimiter tags so users see clean plain text
+  // Strip internal untrusted-content XML delimiter tags (both raw and entity-escaped) so users see clean plain text
   let cleaned = raw
-    .replace(/<\/?untrusted_[a-z0-9_-]*content(?:\s[^>]*)?>/gi, '')
+    .replace(/(?:<|&lt;)\/?untrusted_[a-z0-9_-]*content(?:\s[^>&]*)?(?:>|&gt;)/gi, '')
     .replace(/\r\n/g, '\n');
 
   if (isError) {
     // Replace raw Windows named pipe paths with plain-English service labels
     cleaned = cleaned
-      .replace(/npipe:\/\/\/\/\.\/pipe\/docker[^\s"'`),]*/gi, 'Docker Desktop')
-      .replace(/\/\/\.\/pipe\/docker[^\s"'`),]*/gi, 'Docker Desktop')
-      .replace(/npipe:\/\/\/\/\.\/pipe\/[^\s"'`),]*/gi, 'local service');
+      .replace(/npipe:\/\/\/\/\.\/pipe\/docker[^\s"'`),:]*/gi, 'Docker Desktop')
+      .replace(/\/\/\.\/pipe\/docker[^\s"'`),:]*/gi, 'Docker Desktop')
+      .replace(/npipe:\/\/\/\/\.\/pipe\/[^\s"'`),:]*/gi, 'local service');
   }
 
   return cleaned.replace(/\n{3,}/g, '\n\n').trim();

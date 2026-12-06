@@ -198,25 +198,27 @@ export function SuperpowersView({
             return (
               <div
                 key={service.name}
-                className="panel-row companion-row"
+                className="panel-row panel-row-col companion-row"
                 data-testid={`companion-row-${service.name}`}
                 data-companion-status={isStarting ? 'starting' : state}
               >
-                <div className="panel-row-main">
+                <div className="companion-row-top">
                   <div className="row-title">{service.label}</div>
-                  <div className="row-sub">{entry?.detail || service.fallbackDetail}</div>
-                </div>
-                <div className="companion-row-actions">
                   <span
                     className={`status-pill ${pill.tone}`}
                     data-testid={`companion-status-${service.name}`}
                   >
                     {pill.label}
                   </span>
+                </div>
+                <div className="companion-row-bottom">
+                  <div className="row-sub companion-row-detail">
+                    {entry?.detail || service.fallbackDetail}
+                  </div>
                   {canStart && (
                     <button
                       type="button"
-                      className="btn btn-neutral btn-xs"
+                      className="btn btn-neutral btn-xs companion-start-btn"
                       data-testid={`companion-start-${service.name}`}
                       disabled={startingCompanion !== null}
                       onClick={() => void handleStartCompanion(service.name)}

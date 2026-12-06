@@ -3443,14 +3443,25 @@ select:focus-visible {
 }
 
 .companion-row {
-  align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
-.companion-row-actions {
+.companion-row-top,
+.companion-row-bottom {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.companion-row-detail {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.companion-start-btn {
   flex-shrink: 0;
 }
 

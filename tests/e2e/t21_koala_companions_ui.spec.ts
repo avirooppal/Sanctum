@@ -374,8 +374,7 @@ test.describe('T-21 Koala Avatar, Companion Status/Start UI & Clean Tool Error P
     await expect(outputEl).toBeVisible();
 
     const outputText = await outputEl.innerText();
-    expect(outputText).not.toContain('<untrusted_web_content');
-    expect(outputText).not.toContain('</untrusted_web_content>');
+    expect(outputText).not.toContain('untrusted_web_content');
     expect(outputText).not.toContain('npipe://');
     expect(outputText).toContain('Docker Desktop');
     expect(outputText).toContain('Service is offline.');
