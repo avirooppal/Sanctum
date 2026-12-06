@@ -301,10 +301,10 @@ Wave 10 (Verify):  T-29 (Independent Final Verification — Fresh Adversarial, L
   - `DelegationManager` exposing **exactly 5 delegation-only tools** for the Chief bot (zero file, command, or web tools): (1) `list_bots`, (2) `delegate_task`, (3) `check_task_status`, (4) `read_task_result`, and (5) `propose_new_bot` (always requires explicit user approval before creating a bot).
   - Backend single-chief enforcement (Named Pipe `PUT /v1/bots/:id/chief` & `DELETE /v1/bots/:id/chief`): atomically enforces at most 1 chief per workspace, handles badge transfer when promoting a new chief (demoting the previous chief in one transaction), and cleanly removes chief status.
   - Enforce 1-level depth, max 5 tasks/request, serialized 1-worker-at-a-time execution via inference queue, timeouts, loop detection, `"Ask before contacting other bots"` approval gate, worker isolation (own approval level, folder, memory; approvals tagged with worker bot name), and `<untrusted_bot_message_content>` wrapping of worker replies.
-  - Concise, rigid built-in Chief instructions + minimum recommended model size (`>= 4B` parameters, e.g. `qwen3:4b`) metadata exposed for UI warning.
+  - Concise, rigid built-in Chief instructions + provisional minimum recommended model size (`>= 4B` provisional; actual threshold set empirically by `T-25`'s real-model delegation accuracy benchmark across the user's installed Ollama models and recorded in `state.md`).
 - **Acceptance Criteria:**
   1. `npm test -- tests/integration/v14_chief_delegation.test.ts` proves chief has only the 5 named tools, `propose_new_bot` always asks approval, single-chief atomic transfer & removal work over Named Pipe (`403` over HTTP), depth=1 & max=5 & loop breaker hold, and worker replies are wrapped as untrusted data.
-  2. Live real-model proof: run `npm run verify:chief-live` against the user's real local Ollama default model (`qwen3:4b` or configured default) + live daemon proving the Chief delegates a real task to a specialist worker instead of attempting to do the work itself.
+  2. Live real-model proof: run `npm run verify:chief-live` against the user's installed local Ollama models + live daemon, measure delegation accuracy per model, set the minimum model size from those measured results, and record the measured numbers in `state.md`.
 
 ### `T-26` — Grouped Bot Settings, Working Folder, Tools, Sessions, Backup Model & Skills UI *(Frontend)*
 - **Blockers:** `T-22`, `T-23`, `T-24`
@@ -327,8 +327,8 @@ Wave 10 (Verify):  T-29 (Independent Final Verification — Fresh Adversarial, L
 - **Spec Files:** `02` (`REQ-036`), `06`
 - **Scope:**
   - Pin Chief bot at top of `ContactSidebar` with compact flat badge; wire `Remove chief of staff` in Actions card.
-  - Render compact expandable delegation lines in chat (`"Asked Poh to ..."`), show who the chief is waiting on in the typing indicator, label worker approval cards clearly with the worker bot's name, and display a calm inline warning when the Chief bot's selected model is below the minimum recommended size (`< 4B` parameters).
-- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_chief_ui.spec.ts` passes covering pinned badge, transfer/removal, delegation lines, waiting indicator, worker-named approvals, and `< 4B` model warning.
+  - Render compact expandable delegation lines in chat (`"Asked Poh to ..."`), show who the chief is waiting on in the typing indicator, label worker approval cards clearly with the worker bot's name, and display a calm inline warning when the Chief bot's selected model is below the empirical minimum model size measured in `T-25`.
+- **Acceptance Criteria:** `npm run test:e2e -- tests/e2e/v14_chief_ui.spec.ts` passes covering pinned badge, transfer/removal, delegation lines, waiting indicator, worker-named approvals, and below-minimum model warning.
 
 ### `T-29` — Independent Final Verification *(Fresh Subagents Only — No Feature Code)*
 - **Blockers:** `T-28`

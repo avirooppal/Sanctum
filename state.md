@@ -38,7 +38,7 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-19` | In-Chat Tool Call Lines, Diffs + Undo Checkpoints, Web Citations & Live Takeover *(Retained)* *(Frontend)* | `done` | `T-18` | `02`, `06`, `07` | `feat/t19-agent-chat-ux` |
 | `T-20` | Live Tool Reliability: Path Resolution, Fail-Fast Runtime Errors, Auto-Managed Docker Companions *(Retained)* *(Backend)* | `done` | `T-19` | `02`, `03`, `05`, `07` | `feat/t20-live-tools-backend` |
 | `T-21` | Koala Avatar, Companion Status/Start UI, Clean Tool Error Presentation *(Retained)* *(Frontend)* | `done` | `T-20` | `02`, `06`, `07` | `feat/t21-live-tools-ui` |
-| `T-22` | v1.4 Data Model, Contracts & Non-Destructive Migration `005` *(Backend)* | `todo` | `T-21` | `02`, `04`, `05`, `07` | `feat/t22-v14-migration` |
+| `T-22` | v1.4 Data Model, Contracts & Non-Destructive Migration `005` *(Backend)* | `in progress` | `T-21` | `02`, `04`, `05`, `07` | `feat/t22-v14-migration` |
 | `T-23` | Approval Levels, Command Allowlist, Daily Send Policy, Working Folder, Backup Model & `Settings > Bots` Defaults Storage *(Backend)* | `blocked` | `T-22` | `02`, `03`, `05`, `07` | `feat/t23-v14-permissions` |
 | `T-24` | Direct GitHub `skills.sh` Installer, Lazy Loading & Token Cost Measurement *(Backend)* | `blocked` | `T-22` | `02`, `03`, `04`, `05`, `07` | `feat/t24-v14-skills` |
 | `T-25` | Chief of Staff Delegation Engine, Single-Chief Backend Enforcement & Built-in Instructions *(Backend)* | `blocked` | `T-22`, `T-23` | `02`, `03`, `04`, `05`, `07` | `feat/t25-v14-chief` |
@@ -48,7 +48,7 @@ Statuses: `todo` | `in progress` | `in review` | `done` | `blocked`
 | `T-29` | Independent Final Verification — Fresh Adversarial, Light/Dark Screenshots & Live Baseline *(Verify Only)* | `blocked` | `T-28` | `02`, `05`, `06`, `07` | `main` |
 
 ## Next Unblocked Tickets
-- **`T-22`** (Backend: v1.4 Data Model, Contracts & Non-Destructive Migration `005`) — awaiting user approval of v1.4 plan & questions before coding.
+- **`T-22`** (Backend: v1.4 Data Model, Contracts & Non-Destructive Migration `005` — `feat/t22-v14-migration`), currently `in progress`.
 
 ## Locked Decisions
 - **Stack:** Electron + Vite + React + TS + Node/TS user-session daemon + SQLite (WAL, `better-sqlite3` `^12.2.0` verified on Windows Node `v24.14.0`) + Podman/Docker on WSL2 + Windows DPAPI (`03-architecture.md`).
