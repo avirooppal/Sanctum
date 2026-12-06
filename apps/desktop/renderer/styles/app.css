@@ -3437,8 +3437,8 @@ select:focus-visible {
   margin-left: 26px;
   padding: 2px;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface-subtle);
-  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-control);
   gap: 2px;
 }
 
@@ -3521,6 +3521,13 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.collapsible-section-meta .status-pill {
+  white-space: nowrap;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-control);
 }
 
 .create-bot-superpowers-body {
