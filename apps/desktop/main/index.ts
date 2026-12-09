@@ -6,7 +6,7 @@ import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
 import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
 import { ElectronEgressLock } from './egress-lock.js';
-import { recordDesktopOwnership } from './install-ledger.js';
+import { recordDesktopOwnership, writeDesktopInstallManifest } from './install-ledger.js';
 import { SanctumTray } from './tray.js';
 import { createMainWindow, createOverlayWindow } from './windows.js';
 
@@ -1133,6 +1133,18 @@ function recordDesktopInstallPaths(): void {
   }
 }
 
+// T-31: keep install-manifest.json exact (authoritative install id + version)
+// on every launch. The NSIS installer writes a bootstrap manifest; this
+// upgrades it to the real install id once the app has run.
+function refreshInstallManifest(): void {
+  if (isTestMode || !app.isPackaged) return;
+  writeDesktopInstallManifest({
+    appDataDir: app.getPath('appData'),
+    installDir: path.dirname(process.execPath),
+    version: app.getVersion(),
+  });
+}
+
 function configureWindowsLoginItem(): void {  if (isTestMode || process.platform !== 'win32' || !app.isPackaged) {
     return;
   }
@@ -1171,6 +1183,7 @@ if (!hasLock) {
     // 0. Remove default Electron application menu bar ("File Edit View Window")
     Menu.setApplicationMenu(null);
     recordDesktopInstallPaths();
+    refreshInstallManifest();
 
     // 1. Install deny-by-default egress lock BEFORE creating any windows
     egressLock.install(session.defaultSession);

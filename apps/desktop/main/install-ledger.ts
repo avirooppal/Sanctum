@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  InstallManifestSchema,
   OwnershipEventSchema,
   SANCTUM_INSTALL_ID_ENV,
   type OwnershipEventDraft,
@@ -38,6 +39,75 @@ export function resolveDesktopInstallId(appDataDir: string): string {
   fs.writeFileSync(tempPath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tempPath, idPath);
   return generated;
+}
+
+const INSTALL_MANIFEST_FILENAME = 'install-manifest.json';
+
+/**
+ * T-31: rewrite `install-manifest.json` in the install directory on every
+ * launch with the authoritative install id and version.
+ *
+ * The NSIS installer writes a bootstrap manifest (`installId:
+ * "pending-first-run"`); this keeps the scanner's view of the install exact
+ * after first run and across upgrades. `installedAt` preserves the original
+ * install time. Best effort: never throws into the app lifecycle.
+ */
+export function writeDesktopInstallManifest(options: {
+  readonly appDataDir: string;
+  readonly installDir: string;
+  readonly version: string;
+}): void {
+  try {
+    const { appDataDir, installDir, version } = options;
+    const installId = resolveDesktopInstallId(appDataDir);
+    const exePath = process.execPath;
+
+    // Preserve the original install time when a previous manifest exists.
+    let installedAt = new Date().toISOString();
+    try {
+      const previous = JSON.parse(
+        fs.readFileSync(path.join(installDir, INSTALL_MANIFEST_FILENAME), 'utf8'),
+      ) as { installedAt?: unknown };
+      if (typeof previous.installedAt === 'string' && previous.installedAt.trim()) {
+        installedAt = previous.installedAt;
+      }
+    } catch {
+      // First authoritative write (or unreadable previous manifest).
+    }
+
+    // The NSIS uninstaller is named "Uninstall <Product>.exe"; find it so the
+    // manifest stays accurate even if the product name changes.
+    let uninstallerPath: string | undefined;
+    try {
+      const match = fs
+        .readdirSync(installDir)
+        .find((entry) => /^Uninstall .+\.exe$/i.test(entry));
+      if (match) uninstallerPath = path.join(installDir, match);
+    } catch {
+      // Optional field.
+    }
+
+    const manifest = InstallManifestSchema.safeParse({
+      v: 1,
+      installId,
+      // Matches the electron-builder `appId`; the packaged app cannot read it
+      // back at runtime, so it is pinned here.
+      appId: 'local.sanctum.desktop',
+      version,
+      installedAt,
+      installDir,
+      exePath,
+      ...(uninstallerPath ? { uninstallerPath } : {}),
+    });
+    if (!manifest.success) return;
+
+    const target = path.join(installDir, INSTALL_MANIFEST_FILENAME);
+    const tempPath = `${target}.tmp-${process.pid}`;
+    fs.writeFileSync(tempPath, `${JSON.stringify(manifest.data, null, 2)}\n`, 'utf8');
+    fs.renameSync(tempPath, target);
+  } catch {
+    // Best effort: a missing manifest degrades to scan-only inventory.
+  }
 }
 
 export function recordDesktopOwnership(

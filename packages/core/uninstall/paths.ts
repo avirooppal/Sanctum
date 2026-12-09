@@ -113,6 +113,12 @@ export function checkPathSafety(
   if (raw.includes('\0')) {
     return { safe: false, reason: 'path contains a null byte' };
   }
+  // Explicit `..` segments are never allowed, even under an allowed root:
+  // containment is string-prefix based, so `<root>\..\..\evil` would match a
+  // root prefix while resolving outside of it at delete time.
+  if (raw.split(/[\\/]+/).some((segment) => segment === '..')) {
+    return { safe: false, reason: 'path contains a traversal segment' };
+  }
   if (isUncOrDevicePath(raw)) {
     return { safe: false, reason: 'UNC or device path' };
   }

@@ -21,6 +21,8 @@ import {
   SendPolicySchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
+  UninstallGroupIdSchema,
+  UninstallModeSchema,
   WorkingFolderModeSchema,
   normalizeAutonomyLevel,
   type ChatBackground,
@@ -30,6 +32,7 @@ import {
   type IContainerRuntime,
   type OwnershipEventDraft,
   type ProtocolEvent,
+  type UninstallGroupId,
 } from '@sanctum/contracts';
 import type { CompanionManager } from '@sanctum/core/computer';
 import {
@@ -68,7 +71,10 @@ import {
 } from '@sanctum/core/storage';
 import {
   InventoryScanner,
+  applyPlan,
+  buildPlan,
   buildUninstallPreview,
+  createDefaultEngineEnvironment,
   createDefaultInventoryEnvironment,
   type InstallLedger,
 } from '@sanctum/core/uninstall';
@@ -456,6 +462,120 @@ export class DaemonServer {
             ? requestedMode
             : 'delete_all';
         sendJson(res, 200, { preview: buildUninstallPreview(inventory, mode) });
+        return;
+      }
+
+      // --- Uninstall Apply (Trusted Channel ONLY) ---
+      // Settings > Advanced "data_only" removal: the app stays installed, so
+      // the engine runs WITHOUT the shutdown sequence (shutdown: false) and
+      // only removes data/containers/caches. An optional encrypted backup is
+      // exported first through the same path as /v1/backup/export.
+      if (method === 'POST' && pathname === '/v1/uninstall/apply') {
+        if (!requireTrustedChannel(channel, res, 'uninstall.apply')) return;
+        const body = await readJsonBody(req);
+
+        const modeParsed = UninstallModeSchema.safeParse(body.mode ?? 'data_only');
+        if (!modeParsed.success) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "mode" must be one of: delete_all, keep_data, data_only.',
+          );
+          return;
+        }
+        const mode = modeParsed.data;
+
+        let selectedGroups: UninstallGroupId[] | undefined;
+        if (body.groups !== undefined) {
+          if (!Array.isArray(body.groups)) {
+            sendError(res, 400, 'validation_error', 'Field "groups" must be an array of group ids.');
+            return;
+          }
+          const parsedGroups: UninstallGroupId[] = [];
+          for (const raw of body.groups) {
+            const group = UninstallGroupIdSchema.safeParse(raw);
+            if (!group.success) {
+              sendError(
+                res,
+                400,
+                'validation_error',
+                `Unknown uninstall group: ${String(raw)}.`,
+              );
+              return;
+            }
+            parsedGroups.push(group.data);
+          }
+          selectedGroups = parsedGroups;
+        }
+
+        const dataDir =
+          typeof body.dataDir === 'string' && body.dataDir.trim()
+            ? body.dataDir.trim()
+            : this.dataDir;
+
+        // Optional pre-removal backup (reuses the existing backup export path).
+        let backup: { outputPath: string; bytesWritten: number } | undefined;
+        if (body.backup !== undefined && body.backup !== null) {
+          if (typeof body.backup !== 'object' || Array.isArray(body.backup)) {
+            sendError(res, 400, 'validation_error', 'Field "backup" must be an object.');
+            return;
+          }
+          const backupInput = body.backup as Record<string, unknown>;
+          const outputPath =
+            typeof backupInput.outputPath === 'string' ? backupInput.outputPath.trim() : '';
+          const password = typeof backupInput.password === 'string' ? backupInput.password : '';
+          if (!dataDir || !outputPath || !password) {
+            sendError(
+              res,
+              400,
+              'validation_error',
+              'backup requires dataDir, outputPath, and password (>= 12 chars).',
+            );
+            return;
+          }
+          const exported = await exportBackup({
+            dataDir,
+            outputPath,
+            password,
+            includeSecrets: backupInput.includeSecrets === true,
+            db: this.harness.repos.db,
+          });
+          backup = { outputPath: exported.outputPath, bytesWritten: exported.bytesWritten };
+          this.recordLedger({
+            action: 'create',
+            kind: 'backup_export',
+            owner: 'user',
+            path: exported.outputPath,
+            bytes: exported.bytesWritten,
+            verified: true,
+            details: {
+              includeSecrets: backupInput.includeSecrets === true,
+              source: 'uninstall.apply',
+            },
+          });
+        }
+
+        const scanner = this.getInventoryScanner();
+        const inventory = await scanner.scan();
+        const engineEnv = createDefaultEngineEnvironment({ dataDir });
+        const plan = buildPlan(inventory, {
+          mode,
+          ...(selectedGroups ? { selectedGroups } : {}),
+          ledger: this.installLedger ?? null,
+          env: engineEnv,
+        });
+        const result = await applyPlan(plan, {
+          env: engineEnv,
+          // The app stays installed in data_only mode: no process shutdown,
+          // no container teardown of the daemon itself.
+          shutdown: false,
+          ...(typeof body.resultPath === 'string' && body.resultPath.trim()
+            ? { resultPath: body.resultPath.trim() }
+            : {}),
+        });
+
+        sendJson(res, 200, { result, ...(backup ? { backup } : {}) });
         return;
       }
 

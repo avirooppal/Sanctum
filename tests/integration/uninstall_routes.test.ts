@@ -52,7 +52,7 @@ const FAKE_INVENTORY: UninstallInventory = {
   warnings: [],
 };
 
-async function createTestEnv(): Promise<TestEnv> {
+async function createTestEnv(scanner?: InventoryScanner): Promise<TestEnv> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanctum-uninstall-routes-'));
   const db = openDatabase({ filename: path.join(tmpDir, 'sanctum.db') });
   const auditLog = new AuditLog({
@@ -65,10 +65,10 @@ async function createTestEnv(): Promise<TestEnv> {
     providers: new Map([['mock', new MockModelProvider()]]),
     auditLog,
   });
-  const scanner = {
-    scan: async () => FAKE_INVENTORY,
-  } as unknown as InventoryScanner;
-  const daemon = new DaemonServer({ harness, inventoryScanner: scanner });
+  const activeScanner =
+    scanner ??
+    ({ scan: async () => FAKE_INVENTORY } as unknown as InventoryScanner);
+  const daemon = new DaemonServer({ harness, inventoryScanner: activeScanner });
   const addr = await daemon.start();
   return {
     tmpDir,
@@ -86,10 +86,25 @@ function requestOverPipe(
   pipePath: string,
   method: string,
   urlPath: string,
+  body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
+  const payload =
+    body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { socketPath: pipePath, path: urlPath, method },
+      {
+        socketPath: pipePath,
+        path: urlPath,
+        method,
+        ...(payload
+          ? {
+              headers: {
+                'content-type': 'application/json',
+                'content-length': String(Buffer.byteLength(payload)),
+              },
+            }
+          : {}),
+      },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
@@ -103,6 +118,7 @@ function requestOverPipe(
       },
     );
     req.on('error', reject);
+    if (payload !== undefined) req.write(payload);
     req.end();
   });
 }
@@ -168,4 +184,173 @@ describe('T-30 uninstall inventory routes', () => {
     expect(deleteAll.mode).toBe('delete_all');
     expect(deleteAll.groups.every((group) => group.checkedByDefault)).toBe(true);
   });
+});
+
+describe('T-31 uninstall apply route', () => {
+  let env: TestEnv | null = null;
+
+  afterEach(async () => {
+    if (env) {
+      await env.cleanup();
+      env = null;
+    }
+  });
+
+  it('rejects loopback HTTP with trusted_channel_required', async () => {
+    env = await createTestEnv();
+    const res = await fetch(`${env.addr.httpUrl}/v1/uninstall/apply`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.addr.bearerToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ mode: 'data_only' }),
+    });
+    expect(res.status).toBe(403);
+    const json = (await res.json()) as { code: string };
+    expect(json.code).toBe('trusted_channel_required');
+  });
+
+  it('validates mode and groups over the trusted pipe', async () => {
+    env = await createTestEnv();
+    const resultPath = path.join(env.tmpDir, 'result.json');
+
+    const badMode = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+      mode: 'delete_everything',
+      resultPath,
+    });
+    expect(badMode.status).toBe(400);
+    expect((badMode.json.code as string) ?? '').toBe('validation_error');
+
+    const badGroups = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+      mode: 'data_only',
+      groups: ['not-a-group'],
+      resultPath,
+    });
+    expect(badGroups.status).toBe(400);
+    expect(badGroups.json.message).toMatch(/Unknown uninstall group/i);
+  });
+
+  it('keeps inventory items outside the approved roots (nothing real is deleted)', async () => {
+    env = await createTestEnv();
+    // FAKE_INVENTORY points at C:\Users\me\... which is outside every real
+    // Sanctum root on this machine, so buildPlan must refuse it into `kept`
+    // and the apply must be a no-op even with mode delete_all.
+    const resultPath = path.join(env.tmpDir, 'result.json');
+    const res = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+      mode: 'delete_all',
+      resultPath,
+    });
+    expect(res.status).toBe(200);
+    const result = res.json.result as {
+      status: string;
+      kept: Array<{ artifactId: string; reason: string }>;
+      removed: Array<{ artifactId: string }>;
+      couldNotRemove: unknown[];
+    };
+    expect(result.status).toBe('success');
+    expect(result.removed).toEqual([]);
+    expect(result.couldNotRemove).toEqual([]);
+    expect(result.kept.find((entry) => entry.artifactId === 'A1')?.reason).toMatch(
+      /outside the approved Sanctum roots/i,
+    );
+    // The result JSON was written where asked (never the real %APPDATA%).
+    const written = JSON.parse(fs.readFileSync(resultPath, 'utf8')) as { status: string };
+    expect(written.status).toBe('success');
+  });
+
+  it('removes real data under an overridden dataDir and writes the result there', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanctum-apply-data-'));
+    try {
+      const botsDir = path.join(dataDir, 'bots');
+      const vaultDir = path.join(dataDir, 'vault');
+      fs.mkdirSync(botsDir, { recursive: true });
+      fs.mkdirSync(vaultDir, { recursive: true });
+      fs.writeFileSync(path.join(botsDir, 'bot-1.txt'), 'bot data');
+      fs.writeFileSync(path.join(vaultDir, 'cred.bin'), 'cred');
+
+      const inventory: UninstallInventory = {
+        ...FAKE_INVENTORY,
+        items: [
+          {
+            ...FAKE_INVENTORY.items[0]!,
+            artifactId: 'B1',
+            kind: 'directory',
+            label: 'Bots',
+            path: botsDir,
+          },
+          {
+            ...FAKE_INVENTORY.items[0]!,
+            artifactId: 'B4',
+            kind: 'credential',
+            label: 'Vault',
+            path: vaultDir,
+            keepWithKeepData: false,
+          },
+        ],
+      };
+      const scanner = { scan: async () => inventory } as unknown as InventoryScanner;
+      env = await createTestEnv(scanner);
+
+      const resultPath = path.join(env.tmpDir, 'apply-result.json');
+      const res = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+        mode: 'data_only',
+        dataDir,
+        resultPath,
+      });
+      expect(res.status).toBe(200);
+      const result = res.json.result as {
+        status: string;
+        removed: Array<{ artifactId: string; path: string | null }>;
+        couldNotRemove: unknown[];
+      };
+      expect(result.status).toBe('success');
+      expect(result.couldNotRemove).toEqual([]);
+      const removedIds = new Set(result.removed.map((entry) => entry.artifactId));
+      expect(removedIds.has('B1')).toBe(true);
+      expect(removedIds.has('B4')).toBe(true);
+
+      // Real deletion under the temp dataDir.
+      expect(fs.existsSync(botsDir)).toBe(false);
+      expect(fs.existsSync(vaultDir)).toBe(false);
+
+      // Result JSON written to the requested path.
+      const written = JSON.parse(fs.readFileSync(resultPath, 'utf8')) as { status: string };
+      expect(written.status).toBe('success');
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exports an encrypted backup before removal when requested', async () => {
+    env = await createTestEnv();
+    const resultPath = path.join(env.tmpDir, 'backup-result.json');
+    const outputPath = path.join(env.tmpDir, 'pre-uninstall-backup.zip');
+
+    // Weak password is rejected with the backup error code.
+    const weak = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+      mode: 'data_only',
+      dataDir: env.tmpDir,
+      resultPath,
+      backup: { outputPath, password: 'short', includeSecrets: false },
+    });
+    expect(weak.status).toBe(400);
+    expect(
+      (weak.json as { details?: { backupCode?: string } }).details?.backupCode,
+    ).toBe('weak_password');
+
+    // Strong password: backup exported first, then the (empty) apply runs.
+    const res = await requestOverPipe(env.addr.pipePath, 'POST', '/v1/uninstall/apply', {
+      mode: 'data_only',
+      dataDir: env.tmpDir,
+      resultPath,
+      backup: { outputPath, password: 'correct-horse-battery', includeSecrets: false },
+    });
+    expect(res.status).toBe(200);
+    const backup = res.json.backup as { outputPath: string; bytesWritten: number };
+    expect(backup.outputPath).toBe(outputPath);
+    expect(backup.bytesWritten).toBeGreaterThan(0);
+    expect(fs.existsSync(outputPath)).toBe(true);
+    expect((res.json.result as { status: string }).status).toBe('success');
+  }, 60_000);
 });

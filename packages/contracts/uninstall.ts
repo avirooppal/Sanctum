@@ -241,6 +241,102 @@ export const UninstallPreviewSchema = z
   .strict();
 export type UninstallPreview = z.infer<typeof UninstallPreviewSchema>;
 
+// ---------------------------------------------------------------------------
+// T-31: Uninstall engine plan & result contracts
+// ---------------------------------------------------------------------------
+
+/** Actions the engine knows how to execute against an inventory item. */
+export const UninstallStepActionSchema = z.enum([
+  'kill_process',
+  'remove_path',
+  'remove_registry',
+  'remove_container',
+  'remove_image',
+  'remove_volume',
+  'remove_model',
+  'remove_firewall_rule',
+]);
+export type UninstallStepAction = z.infer<typeof UninstallStepActionSchema>;
+
+/**
+ * One executable unit of the uninstall plan. Steps are ordered: shutdown steps
+ * (processes/containers) run before file removal so locked files are released.
+ */
+export const UninstallPlanStepSchema = z
+  .object({
+    stepId: z.string().min(1),
+    action: UninstallStepActionSchema,
+    artifactId: z.string().min(1),
+    kind: ArtifactKindSchema,
+    label: z.string().min(1),
+    path: z.string().nullable(),
+    registry: RegistryDescriptorSchema.nullable(),
+    container: ContainerDescriptorSchema.nullable(),
+    pid: z.number().int().positive().nullable().optional(),
+    requiresElevation: z.boolean(),
+    evidence: z.string().nullable(),
+  })
+  .strict();
+export type UninstallPlanStep = z.infer<typeof UninstallPlanStepSchema>;
+
+/**
+ * The resolved execution plan: `buildPlan(selection, mode)` merges the preview
+ * selection with path-safety and ownership guards. Items refused at plan time
+ * land in `kept` with a reason (an intentional refusal, not a failure).
+ */
+export const UninstallPlanSchema = z
+  .object({
+    v: z.literal(1),
+    generatedAt: IsoTimestampSchema,
+    mode: UninstallModeSchema,
+    steps: z.array(UninstallPlanStepSchema),
+    kept: z.array(UninstallKeptItemSchema),
+    warnings: z.array(z.string()),
+  })
+  .strict();
+export type UninstallPlan = z.infer<typeof UninstallPlanSchema>;
+
+export const UninstallOutcomeSchema = z.enum(['removed', 'kept', 'failed']);
+export type UninstallOutcome = z.infer<typeof UninstallOutcomeSchema>;
+
+/** Per-item outcome written into `uninstall-result-<ts>.json`. */
+export const UninstallResultEntrySchema = z
+  .object({
+    stepId: z.string().nullable(),
+    artifactId: z.string().min(1),
+    label: z.string().min(1),
+    path: z.string().nullable(),
+    outcome: UninstallOutcomeSchema,
+    reason: z.string().min(1),
+    /** True when a locked file was deferred to the RunOnce resume job. */
+    deferred: z.boolean().optional(),
+  })
+  .strict();
+export type UninstallResultEntry = z.infer<typeof UninstallResultEntrySchema>;
+
+export const UninstallResultSchema = z
+  .object({
+    v: z.literal(1),
+    completedAt: IsoTimestampSchema,
+    mode: UninstallModeSchema,
+    status: z.enum(['success', 'partial', 'failed']),
+    removed: z.array(UninstallResultEntrySchema),
+    kept: z.array(UninstallResultEntrySchema),
+    couldNotRemove: z.array(UninstallResultEntrySchema),
+    /** A locked-file resume job (RunOnce + pending-cleanup file) was scheduled. */
+    pendingCleanup: z.boolean(),
+    pendingCleanupJobId: z.string().nullable().optional(),
+    warnings: z.array(z.string()),
+  })
+  .strict();
+export type UninstallResult = z.infer<typeof UninstallResultSchema>;
+
+/** CLI exit codes (spec/08 §8.4). */
+export const UNINSTALL_EXIT_SUCCESS = 0;
+export const UNINSTALL_EXIT_PARTIAL = 2;
+export const UNINSTALL_EXIT_CANCELLED = 3;
+export const UNINSTALL_EXIT_FATAL = 4;
+
 export const SECURE_WIPE_NOTICE =
   'Deleting files removes them from this PC in the normal way. It is not a secure wipe; copies may remain in Windows restore points, backups, or elsewhere.';
 

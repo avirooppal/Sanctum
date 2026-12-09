@@ -7,7 +7,8 @@
     "packages/contracts",
     "packages/core",
     "apps/daemon",
-    "apps/desktop"
+    "apps/desktop",
+    "apps/uninstaller"
   ],
   "scripts": {
     "build": "tsc -b && npm --workspace=apps/desktop run build:preload && npm --workspace=apps/desktop run build:renderer",
@@ -15,13 +16,14 @@
     "lint": "eslint . && node scripts/check-boundaries.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "build:uninstaller": "node scripts/build-uninstaller-sea.mjs",
     "test:live-ollama": "node scripts/test-live-ollama.mjs",
     "test:e2e": "playwright test",
     "eval:mock": "tsc -b && node tests/evals/run-eval.ts",
     "verify:container": "node scripts/verify-container.mjs",
     "verify:live-tools": "node scripts/verify-live-tools.mjs",
     "verify:chief-live": "node scripts/verify-chief-live.mjs",
-    "package:win": "npm run build && electron-builder --config apps/desktop/electron-builder.yml --win nsis --publish never"
+    "package:win": "npm run build && npm run build:uninstaller && electron-builder --config apps/desktop/electron-builder.yml --win nsis --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
@@ -29,8 +31,10 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.13.10",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.22.0",
     "globals": "^16.0.0",
+    "postject": "^1.0.0-alpha.6",
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.26.1",
     "vitest": "^3.0.8"

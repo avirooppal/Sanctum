@@ -54,3 +54,27 @@ export {
   type ReconcileOwnershipOptions,
   type ReconcileOwnershipResult,
 } from './reconcile.js';
+
+export {
+  EngineFatalError,
+  buildPlan,
+  applyPlan,
+  resumePendingCleanupJob,
+  schedulePendingCleanupJob,
+  defaultSelectedGroups,
+  sanctumAllowedRoots,
+  exitCodeForResult,
+  defaultResultPath,
+  pendingCleanupDir,
+  pendingCleanupJobPath,
+  runOnceValueName,
+  createDefaultEngineEnvironment,
+  type EngineEnvironment,
+  type CreateEngineEnvironmentOptions,
+  type RemovePathOutcome,
+  type BuildPlanOptions,
+  type ApplyPlanOptions,
+  type ResumeCleanupOptions,
+  type PendingCleanupJobFile,
+  type ScheduledCleanup,
+} from './engine.js';
