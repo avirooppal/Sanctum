@@ -39,3 +39,6 @@ reference/
 coverage/
 playwright-report/
 test-results/
+
+# Unrelated local media projects (not part of this repo's source)
+brag-output/
