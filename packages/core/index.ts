@@ -7,3 +7,4 @@ export * from './security/index.js';
 export * from './connectors/index.js';
 export * from './importers/index.js';
 export * from './capabilities/index.js';
+export * from './uninstall/index.js';

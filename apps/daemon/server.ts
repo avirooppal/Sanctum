@@ -28,6 +28,7 @@ import {
   type ComputerSession,
   type ErrorCode,
   type IContainerRuntime,
+  type OwnershipEventDraft,
   type ProtocolEvent,
 } from '@sanctum/contracts';
 import type { CompanionManager } from '@sanctum/core/computer';
@@ -65,6 +66,12 @@ import {
   restoreBackup,
   saveBackgroundImage,
 } from '@sanctum/core/storage';
+import {
+  InventoryScanner,
+  buildUninstallPreview,
+  createDefaultInventoryEnvironment,
+  type InstallLedger,
+} from '@sanctum/core/uninstall';
 
 export type RequestChannel = 'trusted_pipe' | 'http_stream';
 
@@ -81,6 +88,8 @@ export interface DaemonServerOptions {
   readonly httpPort?: number;
   readonly pipePath?: string;
   readonly bearerToken?: string;
+  readonly installLedger?: InstallLedger;
+  readonly inventoryScanner?: InventoryScanner;
 }
 
 export interface DaemonServerAddress {
@@ -247,6 +256,8 @@ export class DaemonServer {
   private readonly mcpManager?: McpClientManager;
   private readonly skillInstaller: SkillInstaller;
   private readonly dataDir?: string;
+  private readonly installLedger?: InstallLedger;
+  private readonly inventoryScanner?: InventoryScanner;
   private readonly requestedHttpPort: number;
   private readonly pipePath: string;
   private readonly bearerToken: string;
@@ -272,6 +283,8 @@ export class DaemonServer {
         isOfflineMode: () => options.harness.isOfflineMode(),
       });
     this.dataDir = options.dataDir;
+    this.installLedger = options.installLedger;
+    this.inventoryScanner = options.inventoryScanner;
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
     this.bearerToken = options.bearerToken ?? crypto.randomBytes(32).toString('hex');
@@ -364,6 +377,28 @@ export class DaemonServer {
     }
   }
 
+  private recordLedger(draft: Omit<OwnershipEventDraft, 'installId'>): void {
+    if (!this.installLedger) return;
+    try {
+      this.installLedger.recordOwnership({
+        ...draft,
+        installId: this.installLedger.installId,
+      });
+    } catch {
+      // Ownership bookkeeping must never block the user action.
+    }
+  }
+
+  private getInventoryScanner(): InventoryScanner {
+    if (this.inventoryScanner) return this.inventoryScanner;
+    return new InventoryScanner({
+      ledger: this.installLedger ?? null,
+      env: createDefaultInventoryEnvironment({
+        dataDir: this.dataDir,
+      }),
+    });
+  }
+
   private async handleRequest(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -400,6 +435,27 @@ export class DaemonServer {
           channel,
           offlineMode: this.harness.isOfflineMode(),
         });
+        return;
+      }
+
+      // --- Uninstall Inventory (Trusted Channel ONLY; read-only) ---
+      if (
+        method === 'GET' &&
+        (pathname === '/v1/uninstall/inventory' || pathname === '/v1/uninstall/preview')
+      ) {
+        if (!requireTrustedChannel(channel, res, 'uninstall.inventory')) return;
+        const scanner = this.getInventoryScanner();
+        const inventory = await scanner.scan();
+        if (pathname === '/v1/uninstall/inventory') {
+          sendJson(res, 200, { inventory });
+          return;
+        }
+        const requestedMode = url.searchParams.get('mode');
+        const mode =
+          requestedMode === 'keep_data' || requestedMode === 'data_only'
+            ? requestedMode
+            : 'delete_all';
+        sendJson(res, 200, { preview: buildUninstallPreview(inventory, mode) });
         return;
       }
 
@@ -1158,6 +1214,14 @@ export class DaemonServer {
             return;
           }
           const folder = this.harness.addBotFolder(botId, folderPath);
+          this.recordLedger({
+            action: 'adopt',
+            kind: 'working_folder',
+            owner: 'user',
+            path: folder.folderPath,
+            verified: true,
+            details: { botId, role: 'working_folder_grant' },
+          });
           const folders = this.harness.listBotFolders(botId);
           sendJson(res, 201, { folder, folders });
           return;
@@ -1267,6 +1331,15 @@ export class DaemonServer {
           password,
           includeSecrets: body.includeSecrets === true,
           db: this.harness.repos.db,
+        });
+        this.recordLedger({
+          action: 'create',
+          kind: 'backup_export',
+          owner: 'user',
+          path: result.outputPath,
+          bytes: result.bytesWritten,
+          verified: true,
+          details: { includeSecrets: body.includeSecrets === true },
         });
         sendJson(res, 200, result);
         return;

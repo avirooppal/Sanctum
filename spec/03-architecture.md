@@ -76,6 +76,15 @@ Five deep modules inside the background daemon keep coupling low and testability
 - **Interface:** `listToolsForBot(botId)`, `evaluateCall(ctx, tool, args): PermissionDecision`, `executeTool(ctx, tool, args, approvalToken?)`.
 - **Internal logic:** Single enforcement point ([05-security-privacy.md](./05-security-privacy.md#1-trust-boundaries--single-enforcement-point)), per-bot approval levels (`read_only` | `ask_first` | `auto_edits` | `full_access`, snapshotted per thread until `"Apply to every chat"`), exact-match sandbox command allowlist, per-bot daily send policy (`never` | `ask_each_time` | `daily_limit`), `HostFolderSandbox` (single `Private` or user-chosen working folder with `realpath` junction/symlink containment) + Windows Recycle Bin delete adapter, DPAPI secret vault + redactor, stdio+URL MCP client manager, curated GitHub/Linear/Gmail connectors, local RAG/PDF/OCR/STT sidecar bridges, GitHub-pinned `SkillInstaller` (no `npx skills`), loopback-only SearXNG (`web_search`) & `HybridWebReader` (Firecrawl Local + `BuiltinLocalReader` fallback) with pre-flight & post-redirect SSRF checks, and HMAC-chained `AuditLog`.
 
+### 2.6 `InstallLedger`, `InventoryScanner` & `UninstallEngine` (`packages/core/uninstall/`)
+- **Interface:**
+  - `record(event: OwnershipEvent): Promise<void>` / `readAll(): OwnershipEvent[]` / `compact(): Promise<void>`
+  - `scanInventory(mode): Promise<InventoryReport>` (files, shortcuts, registry, startup, tasks, firewall, WER, temp, processes, listeners, containers, images, volumes, WSL distros, models, components; sizes + resolved ownership)
+  - `buildPlan(selection, mode: 'delete_all' | 'keep_data' | 'data_only'): UninstallPlan`
+  - `applyPlan(plan, onProgress): Promise<UninstallResult>` / `resume(jobFile): Promise<UninstallResult>`
+- **Hosts (same code path):** daemon for `Settings > Advanced`; Electron main for `--uninstall-page`; the NSIS custom uninstall hook; the standalone cleanup tool. The engine is a dependency-light module (Node `fs`/`path`/`child_process`, registry through `reg.exe`/PowerShell, container CLIs) with no Electron, SQLite, or native modules, so it can run while the app is closing and after the app is gone.
+- **Internal logic:** append-only `install-ledger.jsonl` + installer `install-manifest.json` merge; ownership proof (installId, `.sanctum-owned` marker, container labels, exact known names); path allowlist + reparse/UNC/root guards; exact-name/label container removal (never `prune`); locked-file retry + per-user `RunOnce` resume job; result JSON with Removed / Kept / Could not remove. Full inventory and rules in [08-uninstall-inventory.md](./08-uninstall-inventory.md).
+
 ---
 
 ## 3. Key Data Flows
@@ -91,6 +100,17 @@ Five deep modules inside the background daemon keep coupling low and testability
 1. User presses `Ctrl+Alt+S` from any Windows app -> Electron `globalShortcut` fires.
 2. Electron sends `POST /v1/control/stop-all` over Named Pipe.
 3. Daemon triggers `AbortController` on all active LLM streams, calls `ContainerRuntime.freezeAll()`, cancels pending tool calls, marks runs `stopped`, logs `user_global_stop`, and broadcasts state update to UI/overlay.
+
+### 3.3 Uninstall Flow
+1. Entry point is `Settings > Advanced`, the NSIS uninstaller (`--uninstall-page`), or silent `Uninstall.exe /S`. The engine reads `install-manifest.json` + `install-ledger.jsonl` and runs `scanInventory()` against the live machine (read-only).
+2. `buildPlan()` merges manifest/ledger/scan, resolves ownership (`sanctum` | `preexisting` | `user` | `windows`), computes sizes, and marks conflicts. The UI shows the checklist (all removable rows checked by default; pre-existing/user rows disabled with reasons) and offers **Export a backup first**.
+3. `applyPlan()` gracefully closes Sanctum, stops the daemon/child processes, stops/removes only verified Sanctum containers/images/volumes, then deletes verified files/shortcuts/registry/startup/registrations. Locked items are retried; unresolved ones get a per-user `RunOnce` resume job.
+4. The engine writes `uninstall-result.json` (Removed / Kept / Could not remove + reasons) and exits `0` or partial `2`. NSIS then removes the remaining install shell/uninstaller last. The final screen is shown by the app/cleanup UI; silent mode relies on the result file.
+
+### 3.4 Installer Update Flow (No Cleanup)
+1. electron-builder launches the previous `Uninstall.exe` in silent mode with `--updated` before installing the new version.
+2. Sanctum's custom uninstall hook detects `${isUpdated}`/`--updated` first and returns before reading the ledger or stopping/deleting anything.
+3. The new installer writes a new `install-manifest.json` (same `installId`, new version/paths) and the app appends `install`/`adopt` ledger events. No `delete` events are written, `deleteAppDataOnUninstall` stays `false`, and data/containers/images are untouched.
 
 ---
 
@@ -111,8 +131,10 @@ SanctumBot/
       storage/                  # SQLite (WAL) migrations, repositories, Backup/Restore, SanctumMigrator
       importers/                # ChatGPT/Claude paste parser (+ v1.1 OpenClaw/Hermes/Grok)
       capabilities/             # Carried-over RAG, OCR/STT sidecar bridges, Checkpoints
+      uninstall/                # InstallLedger, InventoryScanner, UninstallEngine, path/ownership guards
   apps/
     daemon/                     # Local background service entrypoint (Named Pipe + 127.0.0.1 HTTP/SSE)
+    uninstaller/                # Headless engine CLI bundled for NSIS + standalone cleanup tool
     desktop/
       main/                     # Electron main, tray, overlay window, globalShortcut, safeStorage
       preload/                  # Minimal contextBridge IPC (no Node exposure to renderer)
@@ -124,7 +146,20 @@ SanctumBot/
     integration/                # Daemon Protocol v1 tests with MockModelProvider + MockContainerRuntime
     e2e/                        # Playwright Electron E2E tests (100% offline)
     evals/                      # Carried-over 40-task local-model tool eval suite
+  scripts/
+    uninstall-snapshot.ps1      # Before/after FS/registry/process/container snapshot + diff
 ```
+
+### 4.1 Packaging & Uninstall Hooks
+
+- `electron-builder.yml` keeps `perMachine: false`, `allowElevation: false`, and **`deleteAppDataOnUninstall: false`**. Sanctum's own engine, not electron-builder's `RMDir /r`, decides what data to delete.
+- The NSIS installer writes `install-manifest.json` and bundles the self-contained uninstall engine under the install dir/resources. `customUnInit`/`customUnInstall` macros:
+  - return immediately when `${isUpdated}` / `--updated` is present;
+  - map `/S` + `--keep-data` (alias `/KEEP_DATA`) to the engine mode;
+  - launch the app uninstall page when interactive, with a native fallback page if the app cannot start;
+  - run the headless engine with `--apply` and capture its exit code/result JSON;
+  - remove the install shell/uninstaller last.
+- The standalone cleanup tool is the same engine CLI packaged as a portable executable/zip (no installer), so orphan cleanup and installed uninstall share one implementation.
 
 ---
 
@@ -135,3 +170,6 @@ SanctumBot/
 | SQLite Node binding (`better-sqlite3` vs Node built-in `node:sqlite`) | Assumed `better-sqlite3` (mature synchronous WAL performance, widely tested in Electron/Node) unless Node 22+ `node:sqlite` stabilizes without experimental flags. |
 | Windows Named Pipe + `SetThreadExecutionState` access from Node | Assumed Node `net.createServer('\\\\.\\pipe\\...')` with a small PowerShell/N-API helper for user-only pipe ACLs and `SetThreadExecutionState`. |
 | Daemon process ownership | Assumed Electron Main launches the daemon detached on startup if not already running, and Windows Startup shortcut launches daemon at user sign-in so routines run even before the UI opens. |
+| Uninstall engine runtime | Assumed one TypeScript engine bundled as a self-contained Windows executable (Node SEA or equivalent) and reused by the daemon, NSIS hook, and standalone cleanup tool. PowerShell-only fallback evaluated in `T-31` if packaging size/signing is unacceptable. |
+| Uninstall primary UI host | Assumed in-app full-screen flow (`--uninstall-page` / Settings), with a native NSIS fallback page when the app cannot launch. |
+| Locked-file reboot scheduling | Assumed per-user `HKCU\...\RunOnce` resume job; `PendingFileRenameOperations` only when already elevated. |

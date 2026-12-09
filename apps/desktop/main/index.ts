@@ -6,6 +6,7 @@ import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
 import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
 import { ElectronEgressLock } from './egress-lock.js';
+import { recordDesktopOwnership } from './install-ledger.js';
 import { SanctumTray } from './tray.js';
 import { createMainWindow, createOverlayWindow } from './windows.js';
 
@@ -1108,8 +1109,31 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
-function configureWindowsLoginItem(): void {
-  if (isTestMode || process.platform !== 'win32' || !app.isPackaged) {
+function recordDesktopInstallPaths(): void {
+  if (isTestMode || !app.isPackaged) return;
+  const appDataDir = app.getPath('appData');
+  const entries: Array<{ kind: 'directory' | 'log' | 'crash_dump'; path: string; label: string }> = [
+    { kind: 'directory', path: app.getPath('userData'), label: 'Electron profile' },
+    { kind: 'log', path: app.getPath('logs'), label: 'Electron logs' },
+    { kind: 'crash_dump', path: app.getPath('crashDumps'), label: 'Crashpad dumps' },
+  ];
+  for (const entry of entries) {
+    try {
+      recordDesktopOwnership(appDataDir, {
+        action: 'create',
+        kind: entry.kind,
+        owner: 'sanctum',
+        path: entry.path,
+        verified: true,
+        details: { label: entry.label },
+      });
+    } catch {
+      // Bookkeeping must never block startup.
+    }
+  }
+}
+
+function configureWindowsLoginItem(): void {  if (isTestMode || process.platform !== 'win32' || !app.isPackaged) {
     return;
   }
   try {
@@ -1117,6 +1141,18 @@ function configureWindowsLoginItem(): void {
       openAtLogin: true,
       path: process.execPath,
       args: ['--sanctum-startup'],
+    });
+    recordDesktopOwnership(app.getPath('appData'), {
+      action: 'create',
+      kind: 'startup',
+      owner: 'sanctum',
+      registry: {
+        hive: 'HKCU',
+        key: 'Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+        name: `electron.app.${app.getName()}`,
+      },
+      verified: true,
+      details: { source: 'electron.setLoginItemSettings' },
     });
   } catch {
     // Non-fatal if OS policy restricts login item registration
@@ -1134,6 +1170,7 @@ if (!hasLock) {
   app.whenReady().then(async () => {
     // 0. Remove default Electron application menu bar ("File Edit View Window")
     Menu.setApplicationMenu(null);
+    recordDesktopInstallPaths();
 
     // 1. Install deny-by-default egress lock BEFORE creating any windows
     egressLock.install(session.defaultSession);

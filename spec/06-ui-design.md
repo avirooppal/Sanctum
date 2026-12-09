@@ -223,9 +223,57 @@ All foreground/background pairs verified >= 4.5:1 (normal text).
 
 ---
 
-## 12. Unresolved Items & Assumptions Used
+## 12. Uninstall, Cleanup & Data Deletion Screens (`[Inferred]`)
+
+Same calm messenger language as the rest of the app. No developer jargon, no red-washed "danger" screens, no fake progress, no nested cards.
+
+### 12.1 Entry & layout
+
+- **Settings > Advanced** ends with a quiet **Danger-free but clear** card: *"Uninstall Sanctum"* and *"Delete all Sanctum data"*. Both open a full-screen sheet (`--bg-canvas`) with a sticky header (`Uninstall Sanctum` or `Delete all Sanctum data`), one plain sentence of explanation, and a footer with `Cancel` + primary action.
+- The same sheet is used when Windows launches the uninstaller (`--uninstall-page`), so the user sees one design, not an NSIS dialog.
+- Keyboard first: `Tab` through rows, `Space` toggles, `Esc` cancels before apply, visible `2px` focus rings. `820×580` minimum; scrollable checklist; footer actions never covered.
+- Motion follows Section 10; progress rows use opacity/state changes, not spinning loaders; reduced motion collapses all transitions.
+
+### 12.2 Checklist
+
+| Element | Rule |
+|---|---|
+| Row | `56px` min height, `1px solid --border-hairline` divider (no card-in-card), `16px` horizontal padding, checkbox `>= 24×24px`, title `14px/600`, description `13px --text-secondary`, size right-aligned `13px --font-mono tabular-nums` (`--text-muted`). |
+| Checked state | Checkbox fill `--bot-accent` with white check; row background stays canvas (no heavy tint). |
+| Disabled / kept row | Reduced opacity only for the checkbox; title stays readable; inline reason `13px --text-secondary` (e.g., *"Installed on this PC before Sanctum — kept"*). |
+| Group | Section label `12px/500 --text-muted` uppercase (`APP AND SYSTEM ENTRIES`, `YOUR DATA`, `KEPT (YOURS)`), `12px` top spacing. |
+| Sizes | Human-readable (`12.4 MB`, `1.8 GB`); `—` if unknown, with a `Refresh` action. Never invent sizes. |
+| Warning | One calm inline note (`--bg-surface-subtle`, `12px` radius, no red banner): *"Deleting files is not a secure wipe. Copies may remain in Windows restore points or backups."* |
+
+Rows (exact groups in [08-uninstall-inventory.md](./08-uninstall-inventory.md#5-delete-all-vs-keep-data-selection)): **Sanctum app**, **Your bots, chats, memory & vault**, **Bot sandbox containers & images**, **Models Sanctum downloaded** (shows `0 B — none` today), **Components Sanctum installed**, **Caches, logs & crash reports**, **System entries**, and a non-checkbox **Kept (yours)** list.
+
+**"Export a backup first"** is a secondary outline button above the rows, with a one-line hint (*"Recommended if you may come back"*). It is never the primary action and never blocks uninstall.
+
+### 12.3 Apply & final report
+
+- Primary action label is **"Remove selected"** (or **"Delete all Sanctum data"** for Settings). A plain-words confirmation sheet follows: *"This removes the selected items from this PC. Your working folders and backups stay."* / for data-only: *"Your bots, chats, memories, and vault will be gone. This cannot be undone."*
+- Progress: each row moves through `Waiting` -> `Removing` -> `Removed` / `Kept` / `Could not remove`. A single quiet status line above the list (`Removing Sanctum app...`), no fake percentage.
+- Final screen: three stacked groups with monochrome Lucide status icons (`Check`, `FolderOpen`, `AlertCircle`), exact paths in `13px --font-mono` with a `Copy` action, and plain reasons (`"In use — will be removed after you restart"`, `"Needs administrator"`, `"Your working folder"`).
+- Footer: **"Close"** and **"Copy details"**; if anything is partial, **"Try again"** and **"Restart to finish"** (only when a resume job exists). Never a green "All clean" banner when `couldNotRemove` is non-empty.
+- Secure-wipe disclaimer stays on the final screen, not hidden in Advanced.
+- Kept items always show their exact path and a one-line reason, with a folder icon that opens Explorer. User backups/working folders are never listed under Removed.
+
+### 12.4 Standalone cleanup tool
+
+- Calm single-window scan report, not a wizard: header *"What I found"*, grouped rows with owner chips (`Sanctum`, `Already here`, `Yours`, `Windows`), sizes, and short reasons.
+- Nothing is deleted until **"Delete selected"**; every row has a checkbox; pre-existing/user/Windows rows are disabled with the reason. Ambiguous items start unchecked.
+- A visible **"Save a copy of my Sanctum data first"** action appears before any data row can be selected.
+- Result uses the same three-group report and disclaimer as §12.3.
+
+---
+
+## 13. Unresolved Items & Assumptions Used
 
 | Item | Assumption Used |
 |---|---|
 | `Connect apps` footer icons | Assumed monochrome/minimal local SVG icons for built-in connectors (GitHub, Linear, Gmail, MCP) bundled inside renderer assets — zero external brand CDNs. |
 | Global Stop button placement in main window | Assumed accessible via `Ctrl+Alt+S`, in the top-center glanceable overlay, and as an inline stop square replacing the send button while a bot is actively streaming. |
+| Uninstall sheet host | Assumed one full-screen in-app sheet reused by Settings, the NSIS `--uninstall-page` relaunch, and the cleanup tool; a native NSIS fallback page is allowed only when the app cannot launch. |
+| Size estimates | Assumed scanner sizes are refreshed before apply and shown as estimates; unknown sizes render `—`, never a fabricated number. |
+| Backup offer during uninstall | Assumed the existing `.sanctumbak` export runs before deletion; if the daemon is unhealthy, the button explains why instead of silently failing. |
+| Cleanup tool selection defaults | Assumed proven Sanctum items may start checked, but ambiguous items start unchecked; pre-existing/user/Windows rows are always disabled. |

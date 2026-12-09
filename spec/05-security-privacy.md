@@ -79,9 +79,32 @@ Ported from Sanctum's `UntrustedContent.Wrap` (`StateServices.cs`) and `_tainted
 
 ---
 
-## 7. Unresolved Items & Assumptions Used
+## 7. Uninstall, Deletion & Ownership
+
+Uninstall is a **privileged deletion path** and follows the same single-enforcement-point rule as every other high-risk mutation.
+
+- **Deletion gate:** Only `UninstallEngine` (`packages/core/uninstall/`) may delete artifacts outside the app's own folders. The renderer can select items and show progress, but cannot supply arbitrary paths to delete. Selection is an enum/mask validated by the engine against the fixed inventory ([08-uninstall-inventory.md](./08-uninstall-inventory.md)).
+- **Trusted channel:** `GET /v1/uninstall/inventory`, `POST /v1/uninstall/plan`, and `POST /v1/uninstall/apply` (including Settings > Advanced "Delete all Sanctum data") are high-risk and return `403 trusted_channel_required` over loopback HTTP; they succeed only over the User-ACL Named Pipe. Uninstall itself makes **zero outbound network requests**.
+- **Ledger is untrusted input:** The engine treats `install-ledger.jsonl` as data, not authority. Every entry is re-validated against the inventory allowlist, `installId`, marker/label, and a path-safety check. It refuses delete requests for:
+  - Windows/System32/Program Files/Program Files (x86), drive roots, `C:\Users`, the user-profile root, UNC paths, and reparse-point targets;
+  - anything outside the resolved Sanctum install/data roots unless it is an exact known artifact (working folder, backup, model, container, image, volume, registry value) and ownership is proven;
+  - ancestors of kept items (for example deleting `%APPDATA%` because a descendant was Sanctum's).
+- **Never delete (hard-coded):** other apps/containers/images/volumes/networks, Docker Desktop/Podman/WSL distros, Ollama/LM Studio models not pulled by Sanctum, `%APPDATA%\Sanctum\` (migration source), user working folders, exported `.sanctumbak` backups, DPAPI master keys, Credential Manager entries not created by Sanctum, and shared Windows bookkeeping binaries. The cleanup tool has the same floor even when the user selects "all".
+- **Secrets & privacy:** The ledger stores paths/metadata only — never secret values, bearer tokens, chat contents, or file bodies. Secret ciphertext is deleted with `sanctum.db` under the data selection. Crash dumps/caches/logs may contain sensitive fragments and are removed with the "Caches, logs & crash reports" row; with keep-data, the UI warns that logs/crash dumps can contain sensitive text. The result file may contain user paths; it stays local and is never uploaded.
+- **No surprise elevation:** Normal per-user uninstall runs without UAC. Items that genuinely need Administrator (some `%PROGRAMDATA%` WER archives, machine-wide firewall rules) are reported under **Could not remove** with "needs administrator"; the standalone tool may offer an explicit elevation action. UAC is never raised silently mid-uninstall.
+- **Update safety:** The custom NSIS hook returns before any deletion when `--updated` is present; `deleteAppDataOnUninstall` remains `false`. An upgrade never writes `delete` ledger events and never stops/removes containers or images.
+- **Honest failure:** A locked file is retried, then scheduled through a per-user `RunOnce` resume job; the result is partial (`exit 2`) and lists the exact path. The engine never reports an item as removed unless it verified absence (or verified a scheduled reboot removal, clearly labelled as such).
+- **Not a secure wipe:** Deleting files/registry/containers does not guarantee forensic erasure. The final screen states this; Sanctum does not claim to overwrite SSDs, restore points, backups, or crash dumps held by Windows.
+
+---
+
+## 8. Unresolved Items & Assumptions Used
 
 | Item | Assumption Used |
 |---|---|
 | KDF choice for `.sanctumbak` (Argon2id vs PBKDF2-HMAC-SHA256) | Assumed Node `crypto.scrypt` or PBKDF2-HMAC-SHA256 (600k iter) using built-in Node `crypto` (zero native C++ crypto build deps) + AES-256-GCM; upgradeable via versioned header `SANCTUM_BAK_V1`. |
 | Windows Authenticode code-signing certificate for public releases | Assumed build pipeline supports Authenticode signing via CI secret; local dev builds run unsigned. |
+| Uninstall engine trust boundary | Assumed the engine runs in the user's session (or elevated only when explicitly requested) and validates every ledger entry; a same-user attacker who can rewrite the ledger can already delete user files, so the guard is about preventing accidental/out-of-scope deletion, not stopping same-user malware. |
+| Crash-dump sensitivity | Assumed crash dumps/caches/logs are deleted by default and warned about under keep-data; Windows WER archives may need Administrator and are reported. |
+| Uninstall result retention | Assumed `uninstall-result-<ts>.json` + bounded history stay under `%LOCALAPPDATA%\SanctumDesktop\uninstall\` and are removed by the cleanup tool or a later uninstall. |
+| Reboot scheduling | Assumed `HKCU\...\RunOnce` works without Administrator; `PendingFileRenameOperations` only when already elevated. |

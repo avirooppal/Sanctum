@@ -14,12 +14,23 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
   audit.jsonl                   # Append-only HMAC-SHA256 hash-chained audit log
   audit_head.json               # Latest audit chain HMAC head
   egress_ledger.jsonl           # Append-only redacted outbound domain log
+  install-ledger.jsonl          # Append-only ownership ledger (paths/kinds/owner; no secrets)
   blobs/<sha256>                # Offloaded large tool outputs (> 16 KiB, max 4 MiB)
   backgrounds/<sha256>.<ext>    # Locally stored custom chat background images (global or per-bot)
   bots/<botId>/
+    .sanctum-owned              # Marker: { installId, kind } for ownership proof
     files/                      # Persistent /home/bot workspace volume + user attachments
     checkpoints/                # Pre-edit file snapshots for diff/rewind
   vault/                        # Carried-over local RAG chunks/index per bot
+
+%LOCALAPPDATA%\SanctumDesktop\
+  uninstall\
+    pending-cleanup-<jobId>.json # Locked-file resume job for next sign-in (RunOnce)
+    uninstall-result-<ts>.json   # Latest Removed / Kept / Could not remove result
+  uninstall-history.jsonl        # Bounded history of results (for support/copy details)
+
+%LOCALAPPDATA%\Programs\Sanctum Desktop\
+  install-manifest.json          # Installer-written: installId, version, paths, keys, shortcuts
 ```
 
 ---
@@ -167,6 +178,8 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
 | Active tools per turn | **<= 10 tools** | Filtered by bot's enabled skills/integrations + model tier. |
 | Tool output inline size | **16 KiB** (offloaded to `blobs/`, max **4 MiB**) | Truncated + blob link returned to model. |
 | Activity log UI retention | Last **10,000 events/bot** (older pruned from SQLite; `audit.jsonl` remains append-only) | Daily vacuum/prune job. |
+| Install ledger | **10,000 lines** before compaction; one live entry per artifact identity; never drop an existing item | `T-30` compaction (atomic temp+rename). |
+| Uninstall result/history | Result **<= 1 MiB**; history **<= 100** entries; pending job TTL **30 days** | `T-31` writes/rotates; expired jobs reported. |
 
 ---
 
@@ -180,9 +193,86 @@ Non-destructive one-time copy into a default bot named **"Sanctum"** (`autonomy_
 
 ---
 
-## 5. Unresolved Items & Assumptions Used
+## 5. Install Ledger & Install Manifest
+
+Authoritative ownership record for uninstall. JSONL (not SQLite) so the uninstaller can read it before the daemon, native modules, or database are available. Full inventory and rules: [08-uninstall-inventory.md](./08-uninstall-inventory.md).
+
+### 5.1 `install-manifest.json` (installer-written, install dir)
+
+```json
+{
+  "v": 1,
+  "installId": "9f4c2f5e-...",
+  "appId": "local.sanctum.desktop",
+  "version": "0.1.0",
+  "installedAt": "2026-12-09T10:00:00.000Z",
+  "installDir": "C:\\Users\\<user>\\AppData\\Local\\Programs\\Sanctum Desktop",
+  "exePath": "C:\\Users\\<user>\\AppData\\Local\\Programs\\Sanctum Desktop\\Sanctum Desktop.exe",
+  "uninstallerPath": "C:\\Users\\<user>\\AppData\\Local\\Programs\\Sanctum Desktop\\Uninstall.exe",
+  "shortcuts": ["C:\\Users\\<user>\\Desktop\\Sanctum Desktop.lnk", "C:\\Users\\<user>\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sanctum Desktop.lnk"],
+  "registry": [
+    { "hive": "HKCU", "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0", "kind": "key" },
+    { "hive": "HKCU", "key": "Software\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0", "kind": "key" }
+  ],
+  "startup": { "hive": "HKCU", "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Run", "name": "electron.app.Sanctum Desktop" },
+  "dataDir": "C:\\Users\\<user>\\AppData\\Roaming\\SanctumDesktop"
+}
+```
+
+### 5.2 `install-ledger.jsonl` (runtime, append-only)
+
+One JSON object per line. Values are metadata only (never secret/token/content).
+
+| Field | Type | Notes |
+|---|---|---|
+| `v` | `1` | Schema version |
+| `id` | `TEXT` | `evt_<ulid>` |
+| `at` | ISO-8601 | UTC |
+| `installId` | `TEXT` | Matches manifest; survives updates |
+| `action` | `create` \| `adopt` \| `delete` \| `keep` \| `conflict` | `adopt` = Sanctum now uses a pre-existing item, stores true owner |
+| `kind` | enum | See [08-uninstall-inventory.md](./08-uninstall-inventory.md#artifact-kinds) |
+| `owner` | `sanctum` \| `preexisting` \| `user` \| `windows` | Deletion gate |
+| `path` | `TEXT?` | Normalized absolute path for file/dir/shortcut/temp/cache/log/crash/model/component/working-folder/backup |
+| `registry` | object? | `{ hive, key, name?, view? }` |
+| `container` | object? | `{ engine, id?, name?, image?, labels? }` |
+| `bytes` | `INTEGER?` | Size at scan/write time (estimate; never trusted for safety) |
+| `sha256` | `TEXT?` | Optional content hash for exported backups/components |
+| `details` | object? | Small, non-secret context (`pulled`, `built`, `reason`, `tool`) |
+| `verified` | `BOOLEAN` | Writer confirmed the artifact exists and matches |
+
+Rules:
+- Append with `fsync`; tolerate one torn/corrupt trailing line on read.
+- Compaction rewrites a temp file with the latest entry per unique key (`kind` + `path` / registry identity / container identity) and atomically renames. Retain `owner`, `installId`, and the earliest `adopt` context.
+- `delete` is appended only after the artifact is gone (or scheduled + verified absent). A failed delete stays `create`/`conflict`.
+- Cap: compact when > 10,000 lines; never drop an entry for an item that still exists.
+- Ledger is written by `T-30` for every external artifact; new features must call it (enforced by review + test fixture).
+
+### 5.3 Uninstall result
+
+```json
+{
+  "v": 1,
+  "jobId": "un_...",
+  "mode": "delete_all",
+  "startedAt": "...",
+  "finishedAt": "...",
+  "removed": [{ "id": "A1", "label": "Sanctum app", "bytes": 0 }],
+  "kept": [{ "id": "B10", "path": "D:\\Projects", "reason": "Your working folder" }],
+  "couldNotRemove": [{ "id": "B4", "path": "...\\Crashpad\\...", "reason": "file in use", "scheduledFor": "next_sign_in" }],
+  "exitCode": 2
+}
+```
+
+Caps: result file <= 1 MiB; history <= 100 entries; pending job TTL 30 days (expired jobs are reported, not silently deleted).
+
+---
+
+## 6. Unresolved Items & Assumptions Used
 
 | Item | Assumption Used |
 |---|---|
 | Full-text search across chats/memories | Assumed SQLite FTS5 virtual table (`messages_fts`) over `messages.content_md` and `bot_memories.content` for instant local search. |
 | Backup format internal packaging | Assumed SQLite `VACUUM INTO` clean snapshot + tar/zip of `bots/*/files/` + manifest JSON inside the encrypted `.sanctumbak` envelope. |
+| Ledger durability vs. crashes | Assumed append-only JSONL with `fsync` and torn-last-line tolerance is sufficient; a crash can lose the last unsynced event, so the engine also reconciles against the live inventory/manifest. |
+| Ownership of `searxng/searxng:latest` | Recorded as `preexisting` when already present; removed only when the ledger proves Sanctum pulled it and no other container uses it. |
+| Bot workspace volumes in keep-data | Assumed named volumes `sanctum-bot-<id>` are user data and survive keep-data; containers/images are still removed. |
