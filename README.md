@@ -11,27 +11,9 @@
 
 ---
 
-## Screenshots
 
-### Core Chat & Inline Approvals (Light & Dark)
+<img width="1507" height="976" alt="image" src="https://github.com/user-attachments/assets/a036ac72-5e83-4bbf-99c4-ae492852a6ed" />
 
-| Light Mode | Dark Mode |
-|---|---|
-| ![Sanctum Desktop — Light Mode Chat](docs/screenshots/chat-light.png) | ![Sanctum Desktop — Dark Mode Chat](docs/screenshots/chat-dark.png) |
-
-### Collapsible Right Bot Panel & Bot Computer Takeover
-
-| Right Bot Panel (Dark) | Bot Computer — Take Control / Hand Back (Light) |
-|---|---|
-| ![Right Bot Panel Overview](docs/screenshots/panel-overview-dark.png) | ![Bot Computer Live View & Takeover](docs/screenshots/panel-computer-light.png) |
-
-### First-Run Onboarding & Connect Apps / MCP Settings
-
-| First-Run Onboarding | Settings — Connect Apps & MCP (Dark) |
-|---|---|
-| ![First-Run Onboarding Wizard](docs/screenshots/onboarding-light.png) | ![Connect Apps & MCP Settings](docs/screenshots/settings-apps-dark.png) |
-
----
 
 ## Key Features (MVP v1.0)
 
