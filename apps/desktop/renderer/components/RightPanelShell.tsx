@@ -244,7 +244,8 @@ export function RightPanelShell({
       void Promise.all([
         window.sanctum.listIntegrations(botId),
         window.sanctum.listCompanions(),
-      ]).then(([intRes, compRes]) => {
+        window.sanctum.listSkills(botId),
+      ]).then(([intRes, compRes, skillsRes]) => {
         if (cancelled || activeBotIdRef.current !== botId) return;
         if (intRes.ok) {
           if (Array.isArray(intRes.data.integrations)) setIntegrations(intRes.data.integrations);
@@ -254,6 +255,9 @@ export function RightPanelShell({
         }
         if (compRes.ok && Array.isArray(compRes.data.companions)) {
           setCompanions(compRes.data.companions);
+        }
+        if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) {
+          setSkills(skillsRes.data.skills);
         }
       });
     } else if (drill === 'skills') {
@@ -702,6 +706,8 @@ export function RightPanelShell({
             integrations={integrations}
             botIntegrations={botIntegrations}
             companions={companions}
+            skills={skills}
+            onToggleSkill={handleToggleSkill}
             onToggleIntegration={handleToggleIntegration}
             onStartCompanion={handleStartCompanion}
           />

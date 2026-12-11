@@ -247,7 +247,8 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     const secretPlaintext = 'ghp_SUPER_SECRET_TOKEN_987654321';
     await page.getByTestId('add-secret-toggle-btn').click();
     await page.getByTestId('secret-label-input').fill('GitHub PAT');
-    await page.getByTestId('secret-kind-select').selectOption('api_key');
+    await page.getByTestId('secret-kind-select').click();
+    await page.getByTestId('secret-kind-select-option-api_key').click();
     await page.getByTestId('secret-origin-input').fill('https://github.com');
     await page.getByTestId('secret-value-input').fill(secretPlaintext);
     await page.getByTestId('secret-submit-btn').click();
@@ -278,7 +279,8 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
 
     // Add stdio MCP server
     await page.getByTestId('mcp-name-input').fill('Local Notes MCP');
-    await page.getByTestId('mcp-kind-select').selectOption('mcp_stdio');
+    await page.getByTestId('mcp-kind-select').click();
+    await page.getByTestId('mcp-kind-select-option-mcp_stdio').click();
     await page.getByTestId('mcp-command-input').fill('node');
     await page.getByTestId('mcp-args-input').fill('./notes-mcp.js');
     await page.getByTestId('mcp-submit-btn').click();

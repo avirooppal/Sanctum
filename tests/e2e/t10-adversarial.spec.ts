@@ -211,7 +211,8 @@ test.describe('T-10 Adversarial QA: Secrets, Move-In XSS/Injection, Backup Fail-
 
     // 1c. Submit valid canary secret
     await page.getByTestId('secret-label-input').fill('Canary Vault Secret');
-    await page.getByTestId('secret-kind-select').selectOption('api_key');
+    await page.getByTestId('secret-kind-select').click();
+    await page.getByTestId('secret-kind-select-option-api_key').click();
     await page.getByTestId('secret-origin-input').fill('https://vault.example.com');
     await page.getByTestId('secret-value-input').fill(CANARY);
     await page.getByTestId('secret-submit-btn').click();

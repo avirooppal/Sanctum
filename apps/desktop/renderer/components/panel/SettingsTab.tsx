@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronRight, Copy, ShieldOff, Trash2 } from 'lucide-react';
 import type { Bot, BotMemory, BotSkill, Thread } from '@sanctum/contracts';
 import { parseBotBackground } from '../../utils/chat-background.js';
+import { TOOL_SKILL_IDS } from './builtinTools.js';
 import { formatAutonomyLabel, type PanelDrillView } from './OverviewTab.js';
 
 interface SettingsTabProps {
@@ -40,7 +41,11 @@ export function SettingsTab({
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const enabledSkillsCount = skills.filter((s) => s.enabled && s.skillId !== 'memory').length;
+  // Skills row counts added skills.sh skills only — built-in tools and
+  // local-service toggles live under Tools and must not inflate this.
+  const enabledSkillsCount = skills.filter(
+    (s) => s.enabled && s.skillId !== 'memory' && !TOOL_SKILL_IDS.has(s.skillId),
+  ).length;
   const activeSessionsCount = threads.filter(
     (t) => t.workspaceSlot !== null && t.workspaceSlot >= 1 && t.workspaceSlot <= 5,
   ).length;

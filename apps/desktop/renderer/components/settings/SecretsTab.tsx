@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, KeyRound, Plus, Shield, Trash2 } from 'lucide-react';
 import type { Bot, SecretKind, SecretMetadata } from '@sanctum/contracts';
+import { UiSelect } from '../UiSelect.js';
 
 interface SecretsTabProps {
   readonly bots: readonly Bot[];
@@ -206,18 +207,20 @@ export function SecretsTab({ bots }: SecretsTabProps) {
                 <label htmlFor="secret-kind" className="form-label">
                   Type
                 </label>
-                <select
+                <UiSelect
                   id="secret-kind"
-                  data-testid="secret-kind-select"
+                  testId="secret-kind-select"
+                  ariaLabel="Type"
                   className="settings-select"
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as SecretKind)}
-                >
-                  <option value="login">Website login</option>
-                  <option value="api_key">API key / token</option>
-                  <option value="app_password">App password</option>
-                  <option value="onepassword_ref">1Password reference</option>
-                </select>
+                  onChange={(next) => setKind(next as SecretKind)}
+                  options={[
+                    { value: 'login', label: 'Website login' },
+                    { value: 'api_key', label: 'API key / token' },
+                    { value: 'app_password', label: 'App password' },
+                    { value: 'onepassword_ref', label: '1Password reference' },
+                  ]}
+                />
               </div>
             </div>
 

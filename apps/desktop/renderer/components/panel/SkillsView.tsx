@@ -17,33 +17,8 @@ interface SkillsViewProps {
   readonly onInstalledSkillsChanged: () => Promise<void>;
 }
 
-const BUILTIN_SKILLS: ReadonlyArray<{
-  readonly id: string;
-  readonly title: string;
-  readonly desc: string;
-}> = [
-  {
-    id: 'rag_vault',
-    title: 'RAG Document Vault',
-    desc: 'Search and cite your local documents privately.',
-  },
-  {
-    id: 'ocr',
-    title: 'Offline OCR',
-    desc: 'Read text from images and scanned PDFs locally.',
-  },
-  {
-    id: 'stt',
-    title: 'Speech-to-Text',
-    desc: 'Transcribe voice notes and audio recordings offline.',
-  },
-  {
-    id: 'plan_mode',
-    title: 'Plan Mode',
-    desc: 'Draft a clear step-by-step plan before complex tasks.',
-  },
-];
-
+// Built-in first-party tools live in Bot Settings > Tools (see
+// builtinTools.ts). This view is only for user-added skills.sh skills.
 const MAX_ADDED_SKILLS_PER_BOT = 5;
 
 export function SkillsView({
@@ -217,32 +192,7 @@ export function SkillsView({
 
   return (
     <div className="panel-stack" data-testid="panel-skills">
-      {/* Group 1: Built in */}
-      <div>
-        <div className="panel-section-label">Built in</div>
-        <div className="panel-card" data-testid="skills-builtin-card">
-          {BUILTIN_SKILLS.map((skill) => {
-            const enabled = isEnabled(skill.id);
-            return (
-              <div key={skill.id} className="panel-row">
-                <div className="panel-row-main">
-                  <div className="row-title">{skill.title}</div>
-                  <div className="row-sub">{skill.desc}</div>
-                </div>
-                <PanelSwitch
-                  checked={enabled}
-                  ariaLabel={`Toggle ${skill.title}`}
-                  testId={`skill-toggle-${skill.id}`}
-                  disabled={busyId === skill.id}
-                  onChange={(next) => void handleToggle(skill.id, next)}
-                />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Group 2: Added (skills.sh) */}
+      {/* Added (skills.sh) */}
       <div>
         <div
           className="panel-section-label"
