@@ -185,16 +185,32 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     await expect(page.getByTestId('onboarding-step-3')).toBeVisible();
     await page.getByTestId('onboarding-skip-migration-btn').click();
 
-    // Step 4: Create first bot (default is Nova, never Sanctum; includes animated avatar picker)
+    // Step 4: Pick a bot type — templates prefill the create form.
     await expect(page.getByTestId('onboarding-step-4')).toBeVisible();
-    await expect(page.getByTestId('onboarding-bot-name')).toHaveValue('Nova');
+    await expect(page.getByTestId('onboarding-bot-type-conversation')).toBeVisible();
+    await expect(page.getByTestId('onboarding-bot-type-email')).toBeVisible();
+    await expect(page.getByTestId('onboarding-bot-type-github')).toBeVisible();
+    await expect(page.getByTestId('onboarding-bot-type-reminders')).toBeVisible();
+    await page.screenshot({
+      path: path.join(repoRoot, 'test-results', 'v16-bot-type-picker.png'),
+    });
+    await page.getByTestId('onboarding-bot-type-email').click();
+    await page.getByTestId('onboarding-next-btn').click();
+
+    // Step 5: Create first bot (email template prefilled Kakababu; never Sanctum)
+    await expect(page.getByTestId('onboarding-step-5')).toBeVisible();
+    await expect(page.getByTestId('onboarding-bot-name')).toHaveValue('Kakababu');
+    await expect(page.getByTestId('onboarding-bot-job')).toHaveValue(/Email assistant/);
     await expect(page.getByTestId('onboarding-avatar-picker')).toBeVisible();
     await page.getByTestId('onboarding-avatar-golden-retriever').click();
-    await page.getByTestId('onboarding-bot-job').fill('Local desktop assistant');
     await page.getByTestId('onboarding-finish-btn').click();
 
     await expect(page.getByTestId('onboarding-wizard')).toBeHidden();
-    await expect(page.locator('[data-bot-name="Nova"]')).toBeVisible();
+    await expect(page.locator('[data-bot-name="Kakababu"]')).toBeVisible();
+    const kakababu = fixture.harness.listBots().find((b) => b.name === 'Kakababu');
+    expect(kakababu).toBeTruthy();
+    expect(kakababu!.instructions).toContain('Never send mail without explicit approval');
+    expect(kakababu!.instructions).toContain('Settings > Connect apps');
   });
 
   test('2. Settings -> Move In imports ChatGPT export with ask_first and memories', async () => {
@@ -247,7 +263,8 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     const secretPlaintext = 'ghp_SUPER_SECRET_TOKEN_987654321';
     await page.getByTestId('add-secret-toggle-btn').click();
     await page.getByTestId('secret-label-input').fill('GitHub PAT');
-    await page.getByTestId('secret-kind-select').selectOption('api_key');
+    await page.getByTestId('secret-kind-select').click();
+    await page.getByTestId('secret-kind-select-option-api_key').click();
     await page.getByTestId('secret-origin-input').fill('https://github.com');
     await page.getByTestId('secret-value-input').fill(secretPlaintext);
     await page.getByTestId('secret-submit-btn').click();
@@ -278,19 +295,20 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
 
     // Add stdio MCP server
     await page.getByTestId('mcp-name-input').fill('Local Notes MCP');
-    await page.getByTestId('mcp-kind-select').selectOption('mcp_stdio');
+    await page.getByTestId('mcp-kind-select').click();
+    await page.getByTestId('mcp-kind-select-option-mcp_stdio').click();
     await page.getByTestId('mcp-command-input').fill('node');
     await page.getByTestId('mcp-args-input').fill('./notes-mcp.js');
     await page.getByTestId('mcp-submit-btn').click();
 
     await expect(page.getByTestId('integrations-list')).toContainText('Local Notes MCP');
 
-    // Enable both for Nova bot
-    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Nova');
+    // Enable both for Kakababu bot (created in test 1 via the email template)
+    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Kakababu');
     await ghToggle.click();
     await expect(ghToggle).toHaveAttribute('aria-pressed', 'true');
 
-    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Nova');
+    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Kakababu');
     await mcpToggle.click();
     await expect(mcpToggle).toHaveAttribute('aria-pressed', 'true');
   });

@@ -275,7 +275,8 @@ test.describe('T-12 Unified Frameless Header, Animated Avatars, Bot Edit/Transfe
     const echoBot = fixture.harness.listBots().find((b) => b.name === 'Echo');
     expect(echoBot).toBeDefined();
 
-    await page.getByTestId('transfer-target-select').selectOption(echoBot!.id);
+    await page.getByTestId('transfer-target-select').click();
+    await page.getByTestId(`transfer-target-select-option-${echoBot!.id}`).click();
     await page.getByTestId('transfer-confirm-btn').click();
 
     await expect(page.getByTestId('sanctum-transfer-modal')).toHaveCount(0);

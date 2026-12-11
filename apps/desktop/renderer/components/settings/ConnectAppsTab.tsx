@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, GitBranch, Layers, Mail, Plus, Server, Trash2 } from 'lucide-react';
 import type { Bot, Integration, IntegrationProvider, SecretMetadata } from '@sanctum/contracts';
+import { UiSelect } from '../UiSelect.js';
 
 interface ConnectAppsTabProps {
   readonly bots: readonly Bot[];
@@ -336,19 +337,17 @@ export function ConnectAppsTab({ bots }: ConnectAppsTabProps) {
                 <label htmlFor="app-conn-secret" className="form-label">
                   Saved secret (optional)
                 </label>
-                <select
+                <UiSelect
                   id="app-conn-secret"
+                  ariaLabel="Saved secret (optional)"
                   className="settings-select"
                   value={appSecretId}
-                  onChange={(e) => setAppSecretId(e.target.value)}
-                >
-                  <option value="">Attach later from Secrets Vault</option>
-                  {secrets.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label} ({s.originDomain})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setAppSecretId(next)}
+                  options={[
+                    { value: '', label: 'Attach later from Secrets Vault' },
+                    ...secrets.map((s) => ({ value: s.id, label: `${s.label} (${s.originDomain})` })),
+                  ]}
+                />
               </div>
             </div>
             <div className="form-field">
@@ -413,16 +412,18 @@ export function ConnectAppsTab({ bots }: ConnectAppsTabProps) {
               <label htmlFor="mcp-kind" className="form-label">
                 Transport
               </label>
-              <select
+              <UiSelect
                 id="mcp-kind"
-                data-testid="mcp-kind-select"
+                testId="mcp-kind-select"
+                ariaLabel="Transport"
                 className="settings-select"
                 value={mcpKind}
-                onChange={(e) => setMcpKind(e.target.value as 'mcp_stdio' | 'mcp_url')}
-              >
-                <option value="mcp_stdio">Local command (stdio)</option>
-                <option value="mcp_url">Streamable HTTP / SSE URL</option>
-              </select>
+                onChange={(next) => setMcpKind(next as 'mcp_stdio' | 'mcp_url')}
+                options={[
+                  { value: 'mcp_stdio', label: 'Local command (stdio)' },
+                  { value: 'mcp_url', label: 'Streamable HTTP / SSE URL' },
+                ]}
+              />
             </div>
           </div>
 

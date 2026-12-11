@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { Routine, RoutineTriggerType } from '@sanctum/contracts';
 import type { CreateRoutineInput, UpdateRoutineInput } from '../../types.js';
+import { UiSelect } from '../UiSelect.js';
 import { formatRoutineSchedule } from './OverviewTab.js';
 import { PanelSwitch } from './PanelSwitch.js';
 
@@ -245,24 +246,19 @@ export function RoutinesView({
           <label className="form-label" htmlFor="routine-trigger">
             When to run
           </label>
-          <select
+          <UiSelect
             id="routine-trigger"
-            data-testid="routine-trigger-select"
-            className="form-input"
+            testId="routine-trigger-select"
+            ariaLabel="When to run"
             value={editing.triggerType}
-            onChange={(e) =>
+            onChange={(next) =>
               setEditing({
                 ...editing,
-                triggerType: e.target.value as RoutineTriggerType,
+                triggerType: next as RoutineTriggerType,
               })
             }
-          >
-            {TRIGGER_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            options={TRIGGER_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+          />
         </div>
 
         <div className="form-field">

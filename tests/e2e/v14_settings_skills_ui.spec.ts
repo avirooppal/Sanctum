@@ -382,19 +382,40 @@ test.describe('T-26 v1.4 Grouped Settings, Working Folder, Tools, Sessions, Back
     await page.getByTestId('panel-back-btn').click();
     await expect(page.getByTestId('settings-backup-model-row')).toContainText('mock-qwen2.5:14b');
 
-    // ToolsView (Connected apps/MCP + Local Services)
+    // ToolsView (Built-in tools + Connected apps/MCP + Local Services)
     await page.getByTestId('settings-tools-row').click();
     await expect(page.getByTestId('panel-tools')).toBeVisible();
-    await expect(page.getByTestId('tools-integrations-card')).toContainText('Local Notes MCP');
+    await expect(page.getByTestId('tools-builtin-card')).toBeVisible();
+    // Built-in tools and local services are ON by default (no stored row yet).
+    for (const id of ['rag_vault', 'ocr', 'stt', 'plan_mode']) {
+      await expect(page.getByTestId(`tool-toggle-${id}`)).toHaveAttribute('aria-checked', 'true');
+    }
+    for (const id of ['web_search', 'web_reading', 'sandbox']) {
+      await expect(page.getByTestId(`local-service-toggle-${id}`)).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+    }
+    // Turning a local service off is per-bot and hides its Start affordance.
+    await page.getByTestId('local-service-toggle-sandbox').click();
+    await expect(page.getByTestId('local-service-status-sandbox')).toHaveText('Off');
+    await expect(page.getByTestId('local-service-start-sandbox')).toHaveCount(0);
+    await page.getByTestId('local-service-toggle-sandbox').click();
     await expect(page.getByTestId('local-service-status-sandbox')).toHaveText('Ready');
+    await expect(page.getByTestId('tools-integrations-card')).toContainText('Local Notes MCP');
     await expect(page.getByTestId('local-service-status-web_search')).toHaveText('Unavailable');
+    await page.screenshot({
+      path: path.join(repoRoot, 'test-results', 'v15-tools-panel.png'),
+    });
     await page.getByTestId('panel-back-btn').click();
   });
 
-  test('3. SkillsView: Built in + Added (skills.sh) preview, OSI warning, install, 5-cap & Offline block', async () => {
+  test('3. SkillsView: Added (skills.sh) preview, OSI warning, install, 5-cap & Offline block', async () => {
     await page.getByTestId('settings-skills-row').click();
     await expect(page.getByTestId('panel-skills')).toBeVisible();
-    await expect(page.getByTestId('skills-builtin-card')).toBeVisible();
+    // Built-in tools moved to Tools — Skills shows only skills.sh content.
+    await expect(page.getByTestId('skills-builtin-card')).toHaveCount(0);
+    await expect(page.getByTestId('panel-skills')).not.toContainText('RAG Document Vault');
     await expect(page.getByTestId('skills-uses-internet-badge')).toContainText('Uses internet');
     await expect(page.getByTestId('skills-added-cap-label')).toHaveText('5 / 5 enabled');
 
@@ -445,5 +466,51 @@ test.describe('T-26 v1.4 Grouped Settings, Working Folder, Tools, Sessions, Back
     // Duplicate bot
     await page.getByTestId('settings-duplicate-bot-row').click();
     await expect(page.locator('[data-bot-name="Nova (Copy)"]')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('5. Custom dropdowns replace native selects and stay in sync with the UI', async () => {
+    await page.getByTestId('settings-memory-row').click();
+    await expect(page.getByTestId('panel-memory')).toBeVisible();
+    // No native <select> anywhere in the app anymore.
+    await expect(page.locator('select')).toHaveCount(0);
+
+    await page.getByTestId('add-memory-btn').click();
+    await page.getByTestId('memory-category-select').click();
+    await expect(page.getByTestId('memory-category-select-menu')).toBeVisible();
+    await expect(page.getByTestId('memory-category-select-option-fact')).toBeVisible();
+    await page.screenshot({
+      path: path.join(repoRoot, 'test-results', 'v15-dropdown-open.png'),
+    });
+    // Outside click closes without changing the value. (Escape is reserved
+    // by the app shell to close the panel, so it is not used here.)
+    await page.getByTestId('panel-drill-title').click();
+    await expect(page.getByTestId('memory-category-select-menu')).toHaveCount(0);
+    await expect(page.getByTestId('memory-category-select')).toContainText('Preference');
+
+    // Keyboard: ArrowDown from Preference -> Person, Enter selects.
+    await page.getByTestId('memory-category-select').click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('memory-category-select')).toContainText('Person');
+
+    // Pick Fact via the menu, then save the note.
+    await page.getByTestId('memory-category-select').click();
+    await page.getByTestId('memory-category-select-option-fact').click();
+    await expect(page.getByTestId('memory-category-select')).toContainText('Fact');
+    await page.getByTestId('memory-content-input').fill('Prefers morning standups at 9 AM');
+    await page.getByTestId('memory-save-btn').click();
+    await expect(page.getByTestId('panel-memory')).toContainText(
+      'Prefers morning standups at 9 AM',
+    );
+
+    // Light-theme parity: same dropdown, token-synced surfaces.
+    await page.getByRole('button', { name: /Switch to light mode/i }).click();
+    await page.getByTestId('add-memory-btn').click();
+    await page.getByTestId('memory-category-select').click();
+    await expect(page.getByTestId('memory-category-select-menu')).toBeVisible();
+    await page.screenshot({
+      path: path.join(repoRoot, 'test-results', 'v15-dropdown-light.png'),
+    });
+    await page.getByTestId('panel-back-btn').click();
   });
 });
