@@ -35,6 +35,10 @@ extraResources:
     to: daemon/node_modules/file-uri-to-path
   - from: node_modules/zod
     to: daemon/node_modules/zod
+  # T-31: headless uninstall engine invoked by the NSIS hooks before the
+  # install shell is removed (built by `npm run build:uninstaller`).
+  - from: apps/uninstaller/dist/sanctum-uninstaller.exe
+    to: uninstaller/sanctum-uninstaller.exe
 
 extraMetadata:
   main: dist/main/index.js
@@ -55,3 +59,9 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Sanctum Desktop
   uninstallDisplayName: Sanctum Desktop
+  # T-31: app data is owned by the uninstall engine (keep-data / data_only
+  # semantics); the installer shell must never blanket-delete %APPDATA%.
+  deleteAppDataOnUninstall: false
+  # T-31: custom install/uninstall hooks (resolved relative to buildResources,
+  # i.e. apps/desktop/build/sanctum-hooks.nsh).
+  include: sanctum-hooks.nsh

@@ -21,6 +21,8 @@ import {
   SendPolicySchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
+  UninstallGroupIdSchema,
+  UninstallModeSchema,
   WorkingFolderModeSchema,
   normalizeAutonomyLevel,
   type ChatBackground,
@@ -28,7 +30,9 @@ import {
   type ComputerSession,
   type ErrorCode,
   type IContainerRuntime,
+  type OwnershipEventDraft,
   type ProtocolEvent,
+  type UninstallGroupId,
 } from '@sanctum/contracts';
 import type { CompanionManager } from '@sanctum/core/computer';
 import {
@@ -65,6 +69,15 @@ import {
   restoreBackup,
   saveBackgroundImage,
 } from '@sanctum/core/storage';
+import {
+  InventoryScanner,
+  applyPlan,
+  buildPlan,
+  buildUninstallPreview,
+  createDefaultEngineEnvironment,
+  createDefaultInventoryEnvironment,
+  type InstallLedger,
+} from '@sanctum/core/uninstall';
 
 export type RequestChannel = 'trusted_pipe' | 'http_stream';
 
@@ -81,6 +94,8 @@ export interface DaemonServerOptions {
   readonly httpPort?: number;
   readonly pipePath?: string;
   readonly bearerToken?: string;
+  readonly installLedger?: InstallLedger;
+  readonly inventoryScanner?: InventoryScanner;
 }
 
 export interface DaemonServerAddress {
@@ -247,6 +262,8 @@ export class DaemonServer {
   private readonly mcpManager?: McpClientManager;
   private readonly skillInstaller: SkillInstaller;
   private readonly dataDir?: string;
+  private readonly installLedger?: InstallLedger;
+  private readonly inventoryScanner?: InventoryScanner;
   private readonly requestedHttpPort: number;
   private readonly pipePath: string;
   private readonly bearerToken: string;
@@ -272,6 +289,8 @@ export class DaemonServer {
         isOfflineMode: () => options.harness.isOfflineMode(),
       });
     this.dataDir = options.dataDir;
+    this.installLedger = options.installLedger;
+    this.inventoryScanner = options.inventoryScanner;
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
     this.bearerToken = options.bearerToken ?? crypto.randomBytes(32).toString('hex');
@@ -364,6 +383,28 @@ export class DaemonServer {
     }
   }
 
+  private recordLedger(draft: Omit<OwnershipEventDraft, 'installId'>): void {
+    if (!this.installLedger) return;
+    try {
+      this.installLedger.recordOwnership({
+        ...draft,
+        installId: this.installLedger.installId,
+      });
+    } catch {
+      // Ownership bookkeeping must never block the user action.
+    }
+  }
+
+  private getInventoryScanner(): InventoryScanner {
+    if (this.inventoryScanner) return this.inventoryScanner;
+    return new InventoryScanner({
+      ledger: this.installLedger ?? null,
+      env: createDefaultInventoryEnvironment({
+        dataDir: this.dataDir,
+      }),
+    });
+  }
+
   private async handleRequest(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -400,6 +441,141 @@ export class DaemonServer {
           channel,
           offlineMode: this.harness.isOfflineMode(),
         });
+        return;
+      }
+
+      // --- Uninstall Inventory (Trusted Channel ONLY; read-only) ---
+      if (
+        method === 'GET' &&
+        (pathname === '/v1/uninstall/inventory' || pathname === '/v1/uninstall/preview')
+      ) {
+        if (!requireTrustedChannel(channel, res, 'uninstall.inventory')) return;
+        const scanner = this.getInventoryScanner();
+        const inventory = await scanner.scan();
+        if (pathname === '/v1/uninstall/inventory') {
+          sendJson(res, 200, { inventory });
+          return;
+        }
+        const requestedMode = url.searchParams.get('mode');
+        const mode =
+          requestedMode === 'keep_data' || requestedMode === 'data_only'
+            ? requestedMode
+            : 'delete_all';
+        sendJson(res, 200, { preview: buildUninstallPreview(inventory, mode) });
+        return;
+      }
+
+      // --- Uninstall Apply (Trusted Channel ONLY) ---
+      // Settings > Advanced "data_only" removal: the app stays installed, so
+      // the engine runs WITHOUT the shutdown sequence (shutdown: false) and
+      // only removes data/containers/caches. An optional encrypted backup is
+      // exported first through the same path as /v1/backup/export.
+      if (method === 'POST' && pathname === '/v1/uninstall/apply') {
+        if (!requireTrustedChannel(channel, res, 'uninstall.apply')) return;
+        const body = await readJsonBody(req);
+
+        const modeParsed = UninstallModeSchema.safeParse(body.mode ?? 'data_only');
+        if (!modeParsed.success) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Field "mode" must be one of: delete_all, keep_data, data_only.',
+          );
+          return;
+        }
+        const mode = modeParsed.data;
+
+        let selectedGroups: UninstallGroupId[] | undefined;
+        if (body.groups !== undefined) {
+          if (!Array.isArray(body.groups)) {
+            sendError(res, 400, 'validation_error', 'Field "groups" must be an array of group ids.');
+            return;
+          }
+          const parsedGroups: UninstallGroupId[] = [];
+          for (const raw of body.groups) {
+            const group = UninstallGroupIdSchema.safeParse(raw);
+            if (!group.success) {
+              sendError(
+                res,
+                400,
+                'validation_error',
+                `Unknown uninstall group: ${String(raw)}.`,
+              );
+              return;
+            }
+            parsedGroups.push(group.data);
+          }
+          selectedGroups = parsedGroups;
+        }
+
+        const dataDir =
+          typeof body.dataDir === 'string' && body.dataDir.trim()
+            ? body.dataDir.trim()
+            : this.dataDir;
+
+        // Optional pre-removal backup (reuses the existing backup export path).
+        let backup: { outputPath: string; bytesWritten: number } | undefined;
+        if (body.backup !== undefined && body.backup !== null) {
+          if (typeof body.backup !== 'object' || Array.isArray(body.backup)) {
+            sendError(res, 400, 'validation_error', 'Field "backup" must be an object.');
+            return;
+          }
+          const backupInput = body.backup as Record<string, unknown>;
+          const outputPath =
+            typeof backupInput.outputPath === 'string' ? backupInput.outputPath.trim() : '';
+          const password = typeof backupInput.password === 'string' ? backupInput.password : '';
+          if (!dataDir || !outputPath || !password) {
+            sendError(
+              res,
+              400,
+              'validation_error',
+              'backup requires dataDir, outputPath, and password (>= 12 chars).',
+            );
+            return;
+          }
+          const exported = await exportBackup({
+            dataDir,
+            outputPath,
+            password,
+            includeSecrets: backupInput.includeSecrets === true,
+            db: this.harness.repos.db,
+          });
+          backup = { outputPath: exported.outputPath, bytesWritten: exported.bytesWritten };
+          this.recordLedger({
+            action: 'create',
+            kind: 'backup_export',
+            owner: 'user',
+            path: exported.outputPath,
+            bytes: exported.bytesWritten,
+            verified: true,
+            details: {
+              includeSecrets: backupInput.includeSecrets === true,
+              source: 'uninstall.apply',
+            },
+          });
+        }
+
+        const scanner = this.getInventoryScanner();
+        const inventory = await scanner.scan();
+        const engineEnv = createDefaultEngineEnvironment({ dataDir });
+        const plan = buildPlan(inventory, {
+          mode,
+          ...(selectedGroups ? { selectedGroups } : {}),
+          ledger: this.installLedger ?? null,
+          env: engineEnv,
+        });
+        const result = await applyPlan(plan, {
+          env: engineEnv,
+          // The app stays installed in data_only mode: no process shutdown,
+          // no container teardown of the daemon itself.
+          shutdown: false,
+          ...(typeof body.resultPath === 'string' && body.resultPath.trim()
+            ? { resultPath: body.resultPath.trim() }
+            : {}),
+        });
+
+        sendJson(res, 200, { result, ...(backup ? { backup } : {}) });
         return;
       }
 
@@ -1158,6 +1334,14 @@ export class DaemonServer {
             return;
           }
           const folder = this.harness.addBotFolder(botId, folderPath);
+          this.recordLedger({
+            action: 'adopt',
+            kind: 'working_folder',
+            owner: 'user',
+            path: folder.folderPath,
+            verified: true,
+            details: { botId, role: 'working_folder_grant' },
+          });
           const folders = this.harness.listBotFolders(botId);
           sendJson(res, 201, { folder, folders });
           return;
@@ -1267,6 +1451,15 @@ export class DaemonServer {
           password,
           includeSecrets: body.includeSecrets === true,
           db: this.harness.repos.db,
+        });
+        this.recordLedger({
+          action: 'create',
+          kind: 'backup_export',
+          owner: 'user',
+          path: result.outputPath,
+          bytes: result.bytesWritten,
+          verified: true,
+          details: { includeSecrets: body.includeSecrets === true },
         });
         sendJson(res, 200, result);
         return;
