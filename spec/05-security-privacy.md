@@ -106,5 +106,5 @@ Uninstall is a **privileged deletion path** and follows the same single-enforcem
 | Windows Authenticode code-signing certificate for public releases | Assumed build pipeline supports Authenticode signing via CI secret; local dev builds run unsigned. |
 | Uninstall engine trust boundary | Assumed the engine runs in the user's session (or elevated only when explicitly requested) and validates every ledger entry; a same-user attacker who can rewrite the ledger can already delete user files, so the guard is about preventing accidental/out-of-scope deletion, not stopping same-user malware. |
 | Crash-dump sensitivity | Assumed crash dumps/caches/logs are deleted by default and warned about under keep-data; Windows WER archives may need Administrator and are reported. |
-| Uninstall result retention | Assumed `uninstall-result-<ts>.json` + bounded history stay under `%LOCALAPPDATA%\SanctumDesktop\uninstall\` and are removed by the cleanup tool or a later uninstall. |
+| Uninstall result retention | Assumed `uninstall-result-<ts>.json` stay under `%APPDATA%\.sanctum\uninstall\` (the one proof file surviving delete-all inside the data root) and are removed by the cleanup tool or a later uninstall. |
 | Reboot scheduling | Assumed `HKCU\...\RunOnce` works without Administrator; `PendingFileRenameOperations` only when already elevated. |

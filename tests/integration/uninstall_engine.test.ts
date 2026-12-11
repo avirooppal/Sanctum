@@ -388,6 +388,52 @@ describe('T-31 uninstall engine', () => {
     expect(fs.existsSync(box.dataDir)).toBe(false);
   });
 
+  it('never kills its own process (shell-managed uninstaller lives in install dir)', async () => {
+    const box = sandbox();
+    fs.writeFileSync(path.join(box.dataDir, 'chats.db'), 'db');
+    const selfItem = makeItem({
+      artifactId: 'D1',
+      kind: 'process',
+      label: 'Sanctum process',
+      owner: 'sanctum',
+      path: path.join(box.installDir, 'resources', 'uninstaller', 'sanctum-uninstaller.exe'),
+      evidence: `PID ${process.pid}`,
+    });
+    const dataItem = makeItem({
+      artifactId: 'B1',
+      kind: 'directory',
+      label: 'Data',
+      owner: 'sanctum',
+      path: box.dataDir,
+      keepWithKeepData: true,
+    });
+    const { env, execCalls } = createFakeEnv(box);
+    const plan = buildPlan(makeInventory([selfItem, dataItem]), { mode: 'delete_all', env });
+    expect(plan.steps.some((step) => step.action === 'kill_process')).toBe(false);
+    expect(plan.kept.find((entry) => entry.artifactId === 'D1')?.reason).toMatch(/running uninstaller/i);
+    // The NSIS launcher (our parent in shell-managed mode) is also refused.
+    const parentItem = makeItem({
+      artifactId: 'D1',
+      kind: 'process',
+      label: 'Sanctum process',
+      owner: 'sanctum',
+      path: path.join(box.installDir, 'Uninstall Sanctum Desktop.exe'),
+      evidence: `PID ${process.ppid}`,
+    });
+    const parentPlan = buildPlan(makeInventory([parentItem]), { mode: 'delete_all', env });
+    expect(parentPlan.steps.some((step) => step.action === 'kill_process')).toBe(false);
+    expect(parentPlan.kept.find((entry) => entry.artifactId === 'D1')?.reason).toMatch(
+      /running uninstaller/i,
+    );
+    const result = await applyPlan(plan, {
+      env,
+      resultPath: path.join(box.root, 'result.json'),
+    });
+    expect(result.status).toBe('success');
+    expect(execCalls.some((call) => call.command === 'taskkill.exe')).toBe(false);
+    expect(fs.existsSync(box.dataDir)).toBe(false);
+  });
+
   it('refuses traversal, UNC, drive roots, profile roots, and reparse points at plan time', () => {
     const box = sandbox();
     // Real junction (reparse point) inside dataDir pointing at a real target.

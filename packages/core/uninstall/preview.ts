@@ -54,6 +54,14 @@ const GROUP_COPY: Record<UninstallGroupId, { label: string; description: string 
 /** Artifact IDs that belong to the caches row rather than the data row. */
 const CACHE_ARTIFACTS = new Set(['A6', 'A7', 'B5', 'B6', 'B7', 'B8']);
 
+/** Display order of checklist groups (also used by the cleanup tool report). */
+export const UNINSTALL_GROUP_ORDER: readonly UninstallGroupId[] = GROUP_ORDER;
+
+/** Human-readable group label, e.g. "Your bots, chats, memory & vault". */
+export function groupLabel(id: UninstallGroupId): string {
+  return GROUP_COPY[id].label;
+}
+
 export function groupForItem(item: UninstallItem): UninstallGroupId | null {
   if (item.owner !== 'sanctum' || !item.removable) return null;
   const artifact = item.artifactId;

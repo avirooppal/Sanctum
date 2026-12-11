@@ -1,8 +1,14 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, dialog, globalShortcut, ipcMain, Menu, session, shell, type BrowserWindow } from 'electron';
-import { PROTOCOL_VERSION, type ProtocolEvent } from '@sanctum/contracts';
+import {
+  PROTOCOL_VERSION,
+  SANCTUM_DATA_DIR_NAME,
+  SANCTUM_ELECTRON_PROFILE_DIR_NAME,
+  type ProtocolEvent,
+} from '@sanctum/contracts';
 import { DaemonClient } from './daemon-client.js';
 import { ensureLocalDaemon, type LaunchedDaemonInfo } from './daemon-launcher.js';
 import { ElectronEgressLock } from './egress-lock.js';
@@ -15,6 +21,20 @@ export const DESKTOP_MAIN_PROTOCOL = PROTOCOL_VERSION;
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(mainDir, '../..');
 const isTestMode = process.env.SANCTUM_TEST_MODE === '1';
+
+// Single-folder data root: pin the Electron profile inside
+// `%APPDATA%\.sanctum\profile\` so the DB, profile, logs and uninstall
+// results all live under one deletable folder. Must run before `whenReady`
+// and before anything reads `userData`. Skipped in test mode (Playwright
+// supplies its own isolated user-data dir).
+if (!isTestMode) {
+  app.setPath(
+    'userData',
+    path.join(app.getPath('appData'), SANCTUM_DATA_DIR_NAME, SANCTUM_ELECTRON_PROFILE_DIR_NAME),
+  );
+}
+
+const uninstallPageRequested = process.argv.includes('--uninstall-page');
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
@@ -1109,6 +1129,63 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
+/**
+ * NSIS handoff (sanctum-hooks.nsh `customUnInit`): the uninstaller launches
+ * the app with `--uninstall-page`, aborts its own flow, and expects the app
+ * to ask keep-vs-delete, then relaunch `Uninstall Sanctum Desktop.exe`
+ * silently (`/S [--keep-data]`), which makes the NSIS hook run the headless
+ * engine and remove the shell. Returns true when the handoff was consumed
+ * (the app quits either way); false lets normal startup continue.
+ * Minimal main-process slice of T-32 — the full checklist UI lives in the
+ * renderer ticket. Note: if Sanctum is already running, the single-instance
+ * lock shows the existing window instead and this path never runs; quitting
+ * the app and retrying Uninstall completes it.
+ */
+async function runUninstallPageHandoff(): Promise<boolean> {
+  const installDir = path.dirname(process.execPath);
+  let uninstallerPath: string | null = null;
+  try {
+    const match = fs.readdirSync(installDir).find((entry) => /^Uninstall .+\.exe$/i.test(entry));
+    if (match) uninstallerPath = path.join(installDir, match);
+  } catch {
+    // Fall through to the not-found dialog below.
+  }
+  if (!uninstallerPath) {
+    await dialog.showMessageBox({
+      type: 'error',
+      title: 'Uninstall Sanctum',
+      message: 'Sanctum could not find its uninstaller.',
+      detail: 'Close Sanctum and run Uninstall Sanctum Desktop from Apps & features instead.',
+    });
+    app.quit();
+    return true;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'Uninstall Sanctum',
+    message: 'Uninstall Sanctum Desktop?',
+    detail:
+      'Keep my data keeps your bots, chats, memory and vault for a future install. ' +
+      'Delete everything permanently removes them, including bot containers and caches. This cannot be undone.',
+    buttons: ['Keep my data', 'Delete everything', 'Cancel'],
+    defaultId: 2,
+    cancelId: 2,
+  });
+  if (response === 2) {
+    app.quit();
+    return true;
+  }
+  const keepData = response === 0;
+  const child = spawn(uninstallerPath, keepData ? ['/S', '--keep-data'] : ['/S'], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+  app.quit();
+  return true;
+}
+
 function recordDesktopInstallPaths(): void {
   if (isTestMode || !app.isPackaged) return;
   const appDataDir = app.getPath('appData');
@@ -1180,6 +1257,11 @@ if (!hasLock) {
   });
 
   app.whenReady().then(async () => {
+    // 0a. Uninstall handoff from the NSIS uninstaller: ask keep-vs-delete
+    // here, then quit — never start windows/daemon on this path.
+    if (uninstallPageRequested && (await runUninstallPageHandoff())) {
+      return;
+    }
     // 0. Remove default Electron application menu bar ("File Edit View Window")
     Menu.setApplicationMenu(null);
     recordDesktopInstallPaths();

@@ -4,7 +4,9 @@ import path from 'node:path';
 import {
   InstallManifestSchema,
   OwnershipEventSchema,
+  SANCTUM_DATA_DIR_NAME,
   SANCTUM_INSTALL_ID_ENV,
+  SANCTUM_LEGACY_DATA_DIR_NAME,
   type OwnershipEventDraft,
 } from '@sanctum/contracts';
 
@@ -21,10 +23,62 @@ const INSTALL_ID_FILENAME = 'install-id';
 const LEDGER_FILENAME = 'install-ledger.jsonl';
 
 function dataDir(appDataDir: string): string {
-  return path.join(appDataDir, 'SanctumDesktop');
+  return path.join(appDataDir, SANCTUM_DATA_DIR_NAME);
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One-time consolidation `%APPDATA%\SanctumDesktop` -> `%APPDATA%\.sanctum`.
+ * Minimal duplicate of `migrateLegacyDataDir` in `@sanctum/core/uninstall`
+ * (main deliberately does not import core; keep the two in sync). Refuses
+ * while the legacy daemon is alive; the next launch retries. Never throws.
+ */
+export function migrateLegacyDesktopDataDir(appDataDir: string): boolean {
+  const from = path.join(appDataDir, SANCTUM_LEGACY_DATA_DIR_NAME);
+  const to = dataDir(appDataDir);
+  try {
+    if (!fs.existsSync(path.join(from, 'sanctum.db'))) return false;
+    if (fs.existsSync(path.join(to, 'sanctum.db'))) return false;
+    try {
+      const runtime = JSON.parse(fs.readFileSync(path.join(from, 'runtime.json'), 'utf8')) as {
+        pid?: unknown;
+      };
+      if (typeof runtime.pid === 'number' && isProcessAlive(runtime.pid)) return false;
+    } catch {
+      // No readable runtime.json: no live daemon to protect.
+    }
+    if (!fs.existsSync(to)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+      return true;
+    }
+    for (const entry of fs.readdirSync(from)) {
+      const src = path.join(from, entry);
+      const dst = path.join(to, entry);
+      if (!fs.existsSync(dst)) fs.renameSync(src, dst);
+    }
+    try {
+      fs.rmdirSync(from);
+    } catch {
+      // Legacy folder still holds clashed entries; the scanner reports it (B13).
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function resolveDesktopInstallId(appDataDir: string): string {
+  migrateLegacyDesktopDataDir(appDataDir);
   const dir = dataDir(appDataDir);
   const idPath = path.join(dir, INSTALL_ID_FILENAME);
   try {

@@ -1,5 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  SANCTUM_DATA_DIR_NAME,
+  SANCTUM_LEGACY_DATA_DIR_NAME,
+} from '@sanctum/contracts';
 
 /**
  * Path-safety guards for the uninstall engine.
@@ -219,6 +223,90 @@ export function directorySizeBytes(targetPath: string): number {
     }
   }
   return total;
+}
+
+/** `%APPDATA%\.sanctum` — the single Sanctum data root. */
+export function sanctumDataRoot(appDataDir: string): string {
+  return path.join(appDataDir, SANCTUM_DATA_DIR_NAME);
+}
+
+/** `%APPDATA%\SanctumDesktop` — pre-consolidation data root (migration source). */
+export function sanctumLegacyDataRoot(appDataDir: string): string {
+  return path.join(appDataDir, SANCTUM_LEGACY_DATA_DIR_NAME);
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface LegacyMigrationResult {
+  readonly migrated: boolean;
+  readonly from: string;
+  readonly to: string;
+  /** Why migration did not run (absent reader output for tests/logs). */
+  readonly reason?: string;
+}
+
+/**
+ * One-time consolidation: move `%APPDATA%\SanctumDesktop` to
+ * `%APPDATA%\.sanctum` when the legacy folder holds a database and the new
+ * root does not yet. Refuses while the legacy daemon is alive (its SQLite
+ * WAL must never be moved under a running process); the next launch after
+ * the old daemon exits retries. Idempotent and best-effort: never throws.
+ * The Electron main process carries a minimal duplicate of this logic (it
+ * deliberately does not import core), so keep the two in sync.
+ */
+export function migrateLegacyDataDir(appDataDir: string): LegacyMigrationResult {
+  const from = sanctumLegacyDataRoot(appDataDir);
+  const to = sanctumDataRoot(appDataDir);
+  try {
+    if (!fs.existsSync(path.join(from, 'sanctum.db'))) {
+      return { migrated: false, from, to, reason: 'no legacy database' };
+    }
+    if (fs.existsSync(path.join(to, 'sanctum.db'))) {
+      return { migrated: false, from, to, reason: 'new data root already has a database' };
+    }
+    try {
+      const runtime = JSON.parse(fs.readFileSync(path.join(from, 'runtime.json'), 'utf8')) as {
+        pid?: unknown;
+      };
+      if (typeof runtime.pid === 'number' && isProcessAlive(runtime.pid)) {
+        return { migrated: false, from, to, reason: 'legacy daemon is still running' };
+      }
+    } catch {
+      // No readable runtime.json: no live daemon to protect.
+    }
+    if (!fs.existsSync(to)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+      return { migrated: true, from, to };
+    }
+    // New root exists (e.g. install-id only): move entries that do not clash.
+    for (const entry of fs.readdirSync(from)) {
+      const src = path.join(from, entry);
+      const dst = path.join(to, entry);
+      if (!fs.existsSync(dst)) fs.renameSync(src, dst);
+    }
+    try {
+      fs.rmdirSync(from);
+    } catch {
+      // Legacy folder still holds clashed entries; the scanner reports it (B13).
+    }
+    return { migrated: true, from, to };
+  } catch (err) {
+    return {
+      migrated: false,
+      from,
+      to,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export function pathSizeBytes(targetPath: string | null | undefined): number | null {

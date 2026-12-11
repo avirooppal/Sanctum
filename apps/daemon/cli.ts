@@ -49,7 +49,9 @@ import {
   ensureOwnershipMarker,
   initInstallLedger,
   InventoryScanner,
+  migrateLegacyDataDir,
   reconcileOwnership,
+  sanctumDataRoot,
 } from '@sanctum/core/uninstall';
 import type { IContainerRuntime, IModelProvider, ProviderId } from '@sanctum/contracts';
 
@@ -58,7 +60,10 @@ function resolveDataDir(): string {
     return path.resolve(process.env.SANCTUM_DATA_DIR);
   }
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  return path.join(appData, 'SanctumDesktop');
+  // One-time consolidation `%APPDATA%\SanctumDesktop` -> `%APPDATA%\.sanctum`.
+  // Best effort: a live legacy daemon blocks the move and the next start retries.
+  migrateLegacyDataDir(appData);
+  return sanctumDataRoot(appData);
 }
 
 function getOrCreateAuditKey(dataDir: string): Buffer {

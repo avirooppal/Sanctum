@@ -9,6 +9,10 @@ export {
   isReparsePointSync,
   directorySizeBytes,
   pathSizeBytes,
+  sanctumDataRoot,
+  sanctumLegacyDataRoot,
+  migrateLegacyDataDir,
+  type LegacyMigrationResult,
   type PathSafetyOptions,
   type PathSafetyResult,
 } from './paths.js';
@@ -36,7 +40,9 @@ export {
 export {
   InventoryScanner,
   createDefaultInventoryEnvironment,
+  isKnownSanctumRegistryKey,
   itemIdentity,
+  regQueryArgs,
   type InventoryEnvironment,
   type InventoryExecResult,
   type InventoryFileStat,
@@ -47,6 +53,8 @@ export {
 export {
   buildUninstallPreview,
   groupForItem,
+  groupLabel,
+  UNINSTALL_GROUP_ORDER,
 } from './preview.js';
 
 export {

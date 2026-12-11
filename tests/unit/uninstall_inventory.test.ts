@@ -9,6 +9,8 @@ import {
   InventoryScanner,
   buildUninstallPreview,
   checkPathSafety,
+  migrateLegacyDataDir,
+  regQueryArgs,
   type InventoryEnvironment,
   type InventoryExecResult,
 } from '@sanctum/core/uninstall';
@@ -24,7 +26,8 @@ const LOCALAPPDATA = `${HOME}\\AppData\\Local`;
 const PROGRAMDATA = 'C:\\ProgramData';
 const TEMP = `${LOCALAPPDATA}\\Temp`;
 const INSTALL_DIR = `${LOCALAPPDATA}\\Programs\\Sanctum Desktop`;
-const DATA_DIR = `${APPDATA}\\SanctumDesktop`;
+const DATA_DIR = `${APPDATA}\\.sanctum`;
+const LEGACY_DATA_DIR = `${APPDATA}\\SanctumDesktop`;
 
 function normalize(target: string): string {
   return target
@@ -139,6 +142,8 @@ function buildFakeEnvironment(): FakeEnvironment {
   env.addFile(`${INSTALL_DIR}\\resources\\daemon.js`, 300);
 
   env.addDir(DATA_DIR, 0);
+  env.addDir(LEGACY_DATA_DIR, 0);
+  env.addFile(`${LEGACY_DATA_DIR}\\sanctum.db`, 700);
   env.addFile(`${DATA_DIR}\\sanctum.db`, 500);
   env.addFile(`${DATA_DIR}\\install-id`, 36);
   env.addDir(`${DATA_DIR}\\bots`, 0);
@@ -159,7 +164,8 @@ function buildFakeEnvironment(): FakeEnvironment {
   env.addFile(`${TEMP}\\unrelated.tmp`, 999);
 
   env.addDir(`${LOCALAPPDATA}\\@sanctumdesktop-updater`, 0);
-  env.addFile(`${LOCALAPPDATA}\\@sanctumdesktop-updater\\SanctumDesktop-Setup-0.1.0.exe`, 400);
+  // electron-updater downloads as generic installer.exe on real PCs.
+  env.addFile(`${LOCALAPPDATA}\\@sanctumdesktop-updater\\installer.exe`, 400);
 
   env.addDir(`${LOCALAPPDATA}\\Microsoft\\Windows\\WER\\ReportQueue\\AppCrash_SanctumDesktop`, 20);
   env.addDir(`${PROGRAMDATA}\\Microsoft\\Windows\\WER\\ReportArchive\\AppCrash_Sanctum-Desktop_123`, 30);
@@ -180,7 +186,7 @@ function buildFakeEnvironment(): FakeEnvironment {
   env.addDir('D:\\Projects', 0);
   env.addFile('D:\\Backups\\my.sanctumbak', 2_048);
 
-  env.setExec('reg.exe', ['query', 'HKCU', 'Software\\Microsoft\\Windows\\CurrentVersion\\Run'], {
+  env.setExec('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'], {
     stdout: [
       'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
       `    electron.app.Sanctum Desktop    REG_SZ    "${INSTALL_DIR}\\Sanctum Desktop.exe" --sanctum-startup`,
@@ -190,7 +196,7 @@ function buildFakeEnvironment(): FakeEnvironment {
   });
   env.setExec(
     'reg.exe',
-    ['query', 'HKCU', `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0`],
+    ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0`],
     {
       stdout: [
         'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0',
@@ -201,17 +207,17 @@ function buildFakeEnvironment(): FakeEnvironment {
   );
   env.setExec(
     'reg.exe',
-    ['query', 'HKCU', 'Software\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0'],
+    ['query', 'HKCU\\Software\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0'],
     { stdout: 'HKEY_CURRENT_USER\\Software\\1b2f62e7-56bf-5b8a-b72d-29612fce33b0\r\n' },
   );
-  env.setExec('reg.exe', ['query', 'HKCU', 'Software\\Classes\\sanctum-desktop'], {
+  env.setExec('reg.exe', ['query', 'HKCU\\Software\\Classes\\sanctum-desktop'], {
     stdout: 'HKEY_CURRENT_USER\\Software\\Classes\\sanctum-desktop\r\n',
   });
-  env.setExec('reg.exe', ['query', 'HKCU', 'Software\\Classes\\sanctum'], {
+  env.setExec('reg.exe', ['query', 'HKCU\\Software\\Classes\\sanctum'], {
     stdout: '',
     exitCode: 1,
   });
-  env.setExec('reg.exe', ['query', 'HKCU', 'Software\\Classes\\AppUserModelId', '/s'], {
+  env.setExec('reg.exe', ['query', 'HKCU\\Software\\Classes\\AppUserModelId', '/s'], {
     stdout: [
       'HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId',
       'HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\local.sanctum.desktop',
@@ -254,7 +260,7 @@ function buildFakeEnvironment(): FakeEnvironment {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      'Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress',
+      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress',
     ],
     {
       stdout: JSON.stringify([
@@ -422,6 +428,15 @@ describe('T-30 InventoryScanner: artifact classes, sizes, ownership', () => {
 
     expect(byArtifact(inventory, 'B1')[0]?.present).toBe(true);
     expect((byArtifact(inventory, 'B1')[0]?.bytes ?? 0)).toBeGreaterThan(0);
+    // B13: legacy SanctumDesktop folder is Sanctum data (delete-all removes it).
+    const legacy = byArtifact(inventory, 'B13')[0];
+    expect(legacy?.present).toBe(true);
+    expect(legacy?.owner).toBe('sanctum');
+    expect(legacy?.removable).toBe(true);
+    expect(legacy?.keepWithKeepData).toBe(true);
+    // reg.exe must be called with hive+key as ONE argument (real-Windows form).
+    expect(regQueryArgs('HKCU', 'Software\\X')).toEqual(['query', 'HKCU\\Software\\X']);
+    expect(regQueryArgs('HKCU', 'Software\\X', true)).toEqual(['query', 'HKCU\\Software\\X', '/s']);
     expect(byArtifact(inventory, 'B2').length).toBeGreaterThan(0);
     expect(byArtifact(inventory, 'B4').length).toBeGreaterThan(0);
     expect(byArtifact(inventory, 'B6').length).toBeGreaterThan(0);
@@ -610,5 +625,47 @@ describe('T-30 path safety', () => {
         allowedRoots: [dataDir],
       }).safe,
     ).toBe(false);
+  });
+});
+
+describe('legacy data-root migration (SanctumDesktop -> .sanctum)', () => {
+  function tempAppData(): string {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'sanctum-migration-test-'));
+  }
+
+  it('moves the legacy folder when its daemon is gone', () => {
+    const appData = tempAppData();
+    try {
+      const legacy = path.join(appData, 'SanctumDesktop');
+      fs.mkdirSync(path.join(legacy, 'bots'), { recursive: true });
+      fs.writeFileSync(path.join(legacy, 'sanctum.db'), 'db');
+      fs.writeFileSync(path.join(legacy, 'sanctum.db-wal'), 'wal');
+      fs.writeFileSync(path.join(legacy, 'runtime.json'), JSON.stringify({ pid: 999999999 }));
+      const result = migrateLegacyDataDir(appData);
+      expect(result.migrated).toBe(true);
+      expect(fs.existsSync(path.join(appData, '.sanctum', 'sanctum.db'))).toBe(true);
+      expect(fs.existsSync(path.join(appData, '.sanctum', 'sanctum.db-wal'))).toBe(true);
+      expect(fs.existsSync(legacy)).toBe(false);
+      // Idempotent: a second run finds nothing to do.
+      expect(migrateLegacyDataDir(appData).migrated).toBe(false);
+    } finally {
+      fs.rmSync(appData, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to move files under a live legacy daemon', () => {
+    const appData = tempAppData();
+    try {
+      const legacy = path.join(appData, 'SanctumDesktop');
+      fs.mkdirSync(legacy, { recursive: true });
+      fs.writeFileSync(path.join(legacy, 'sanctum.db'), 'db');
+      fs.writeFileSync(path.join(legacy, 'runtime.json'), JSON.stringify({ pid: process.pid }));
+      const result = migrateLegacyDataDir(appData);
+      expect(result.migrated).toBe(false);
+      expect(fs.existsSync(path.join(legacy, 'sanctum.db'))).toBe(true);
+      expect(fs.existsSync(path.join(appData, '.sanctum', 'sanctum.db'))).toBe(false);
+    } finally {
+      fs.rmSync(appData, { recursive: true, force: true });
+    }
   });
 });

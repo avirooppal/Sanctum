@@ -114,6 +114,8 @@ $folderRoots = @(
   (Join-Path $localAppData 'Programs/Sanctum'),
   (Join-Path $localAppData 'Sanctum Desktop'),
   (Join-Path $localAppData '@sanctumdesktop-updater'),
+  (Join-Path $appData '.sanctum'),
+  (Join-Path $appData '@sanctum/desktop'),
   (Join-Path $appData 'SanctumDesktop'),
   (Join-Path $appData 'Sanctum'),
   (Join-Path $appData 'Sanctum Desktop'),

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  SANCTUM_DATA_DIR_NAME,
+  SANCTUM_LEGACY_DATA_DIR_NAME,
   UNINSTALL_EXIT_PARTIAL,
   UNINSTALL_EXIT_SUCCESS,
   type OwnershipEvent,
@@ -18,6 +20,8 @@ import {
 } from '@sanctum/contracts';
 import {
   createDefaultInventoryEnvironment,
+  isKnownSanctumRegistryKey,
+  itemIdentity,
   type InventoryEnvironment,
 } from './inventory.js';
 import { groupForItem } from './preview.js';
@@ -292,11 +296,48 @@ export function sanctumAllowedRoots(env: InventoryEnvironment): string[] {
   };
   push(env.installDir);
   push(env.dataDir);
-  push(path.join(env.appData, 'SanctumDesktop'));
-  push(path.join(env.localAppData, 'SanctumDesktop'));
+  // Single data root and its pre-consolidation names (B1/B13 + spec/05 local).
+  push(path.join(env.appData, SANCTUM_DATA_DIR_NAME));
+  push(path.join(env.appData, SANCTUM_LEGACY_DATA_DIR_NAME));
+  push(path.join(env.localAppData, SANCTUM_DATA_DIR_NAME));
+  push(path.join(env.localAppData, SANCTUM_LEGACY_DATA_DIR_NAME));
   push(path.join(env.appData, 'Sanctum'));
+  // Electron profiles Sanctum has actually used (B2/B3/B4/B5). The generic
+  // dev profile name is deliberately absent here; a ledger-proven userData
+  // path is added per-plan in buildPlan instead.
+  push(path.join(env.appData, 'Sanctum Desktop'));
+  push(path.join(env.localAppData, 'Sanctum Desktop'));
+  push(path.join(env.appData, '@sanctum', 'desktop'));
+  push(path.join(env.localAppData, '@sanctum', 'desktop'));
   push(path.join(env.appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
   push(path.join(env.homeDir, 'Desktop'));
+  // B6 working folders / A7 NSIS scratch files live in temp; only files whose
+  // name matches a Sanctum pattern can become steps (plan-time name guard).
+  push(env.tempDir);
+  // A6 installer download cache (legacy electron-updater builds).
+  push(path.join(env.localAppData, '@sanctumdesktop-updater'));
+  return roots;
+}
+
+/**
+ * Extra delete roots proven by the install ledger (e.g. the exact Electron
+ * userData/logs/crashDumps paths recorded at runtime, whatever the app was
+ * named in that run). Only ledger-sourced path items qualify.
+ */
+function ledgerProvenRoots(inventory: UninstallInventory): string[] {
+  const roots: string[] = [];
+  for (const item of inventory.items) {
+    if (!item.path || !item.sources?.includes('ledger')) continue;
+    if (
+      item.kind === 'directory' ||
+      item.kind === 'log' ||
+      item.kind === 'crash_dump' ||
+      item.kind === 'cache' ||
+      item.kind === 'file'
+    ) {
+      roots.push(item.path);
+    }
+  }
   return roots;
 }
 
@@ -304,6 +345,15 @@ export interface BuildPlanOptions {
   readonly mode: UninstallMode;
   /** Groups the user checked; defaults to the mode's default selection. */
   readonly selectedGroups?: readonly UninstallGroupId[];
+  /**
+   * Per-item selection (T-33 standalone cleanup tool). When provided, only
+   * inventory items whose `itemIdentity` is in the set become steps; every
+   * other item lands in `kept` as "Not selected". An explicitly provided
+   * EMPTY array therefore deletes nothing — it must never fall back to "no
+   * filter". Used by the cleanup tool where ambiguous items start unchecked
+   * and only explicitly confirmed rows may be deleted.
+   */
+  readonly selectedItemIdentities?: readonly string[];
   /** Ledger used to prove model ownership (only the ledger can prove it). */
   readonly ledger?: { readOwnedEvents(): OwnershipEvent[] } | null;
   /** Environment for allowed-root computation (defaults to real paths). */
@@ -401,7 +451,13 @@ export function buildPlan(
   const allowedRoots =
     options.allowedRoots && options.allowedRoots.length > 0
       ? [...options.allowedRoots]
-      : sanctumAllowedRoots(env);
+      : [...sanctumAllowedRoots(env), ...ledgerProvenRoots(inventory)];
+  // An explicitly provided (possibly empty) selection is a filter; only
+  // `undefined` means "no per-item selection". An empty selection deletes
+  // nothing — it must never be confused with "no filter".
+  const itemFilter = options.selectedItemIdentities
+    ? new Set(options.selectedItemIdentities)
+    : null;
   const builder: PlanBuilder = {
     steps: [],
     kept: [],
@@ -426,6 +482,10 @@ export function buildPlan(
       pushKept(builder, item, 'Kept because you chose to keep your data.');
       continue;
     }
+    if (itemFilter && !itemFilter.has(itemIdentity(item))) {
+      pushKept(builder, item, 'Not selected for removal.');
+      continue;
+    }
     planItem(builder, item, allowedRoots, env);
   }
 
@@ -443,6 +503,16 @@ export function buildPlan(
       );
       // Scanner kept it as pre-existing -> conflicting evidence, never remove.
       if (scanned && (scanned.owner !== 'sanctum' || !scanned.removable)) continue;
+      if (itemFilter) {
+        const modelIdentity = itemIdentity({
+          artifactId: 'E1',
+          kind: 'model',
+          path: name,
+          registry: null,
+          container: null,
+        });
+        if (!itemFilter.has(modelIdentity)) continue;
+      }
       const synthetic: UninstallItem = {
         artifactId: 'E1',
         kind: 'model',
@@ -500,6 +570,13 @@ function planItem(
         pushKept(builder, item, 'Process identity unclear; refused to kill by name.');
         return;
       }
+      // Defense in depth (scanner also excludes it): never plan our own death
+      // or our parent's (in shell-managed mode the parent is the NSIS
+      // uninstaller stub; killing it aborts the section mid-removal).
+      if (pid === process.pid || pid === process.ppid) {
+        pushKept(builder, item, 'Refused: this is the running uninstaller or its launcher.');
+        return;
+      }
       pushStep(builder, item, 'kill_process', { pid });
       return;
     }
@@ -526,7 +603,7 @@ function planItem(
       return;
     }
     case 'volume': {
-      const volume = item.container?.volume;
+      const volume = item.container?.volume ?? item.container?.name;
       if (!volume || !CONTAINER_NAME_RE.test(volume)) {
         pushKept(builder, item, 'Volume name missing or invalid; refused.');
         return;
@@ -557,7 +634,7 @@ function planItem(
         pushKept(builder, item, 'Registry target missing; refused.');
         return;
       }
-      if (!reg.name && !/sanctum/i.test(reg.key)) {
+      if (!reg.name && !/sanctum/i.test(reg.key) && !isKnownSanctumRegistryKey(reg.key)) {
         pushKept(builder, item, 'Refused to delete a registry key not owned by Sanctum.');
         return;
       }
@@ -578,7 +655,17 @@ function planItem(
         pushKept(builder, item, 'No path recorded; nothing to remove.');
         return;
       }
-      if (isPathWithin(item.path, env.tempDir, env.platform) && !/sanctum/i.test(item.path)) {
+      // Temp paths are only deletable when they are recognisably Sanctum's:
+      // a Sanctum-named artifact (B6 `sanctum-*` working folder, A7 NSIS
+      // `ns*.tmp` scratch file), or any path under a Sanctum-named location
+      // (e.g. an overridden dataDir that happens to live in temp). Anything
+      // else under temp is somebody else's file and is refused.
+      const tempBase = item.path.split(/[\\/]/).pop() ?? '';
+      const sanctumTempName =
+        /^sanctum-/i.test(tempBase) ||
+        /^(ns.*\.tmp|~nsu.*\.tmp)$/i.test(tempBase) ||
+        /sanctum/i.test(item.path);
+      if (isPathWithin(item.path, env.tempDir, env.platform) && !sanctumTempName) {
         pushKept(builder, item, 'Refused: temp path without a Sanctum name.');
         return;
       }
@@ -771,6 +858,9 @@ async function applyStep(
   switch (step.action) {
     case 'kill_process': {
       if (!shutdownEnabled) return keptEntry('Shutdown disabled (data-only mode).');
+      if (step.pid === process.pid || step.pid === process.ppid) {
+        return keptEntry('Refused: this is the running uninstaller or its launcher.');
+      }
       const stopped = await stopProcess(env, step.pid ?? null);
       return stopped
         ? removed('Process stopped.')
@@ -786,7 +876,7 @@ async function applyStep(
       return failed(trimOutput(res.stderr) || `${engine} rm failed.`);
     }
     case 'remove_volume': {
-      const volume = step.container?.volume ?? step.path ?? '';
+      const volume = step.container?.volume ?? step.container?.name ?? step.path ?? '';
       if (!volume || !CONTAINER_NAME_RE.test(volume)) return failed('Volume name invalid.');
       const engine = step.container?.engine ?? 'docker';
       const res = await env.exec(engine, ['volume', 'rm', volume]);
@@ -944,8 +1034,13 @@ export interface ScheduledCleanup {
   readonly pfroAttempted: boolean;
 }
 
+/** Data root that survives B1 deletion only as `<root>\uninstall\` proof files. */
+function uninstallDataRoot(env: InventoryEnvironment): string {
+  return env.dataDir ?? path.join(env.appData, SANCTUM_DATA_DIR_NAME);
+}
+
 export function pendingCleanupDir(env: InventoryEnvironment): string {
-  return path.join(env.appData, 'Sanctum', 'pending-cleanup');
+  return path.join(uninstallDataRoot(env), 'uninstall');
 }
 
 export function pendingCleanupJobPath(env: InventoryEnvironment, jobId: string): string {
@@ -1169,7 +1264,7 @@ export async function resumePendingCleanupJob(
 
 export function defaultResultPath(env: EngineEnvironment): string {
   const stamp = env.now().toISOString().replace(/[:.]/g, '-');
-  return path.join(env.appData, 'Sanctum', `uninstall-result-${stamp}.json`);
+  return path.join(uninstallDataRoot(env), 'uninstall', `uninstall-result-${stamp}.json`);
 }
 
 /** Map a result to the CLI exit code (spec/08 §8.4: 0 success, 2 partial). */

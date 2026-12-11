@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  SANCTUM_DATA_DIR_NAME,
+  SANCTUM_ELECTRON_PROFILE_DIR_NAME,
   SANCTUM_LABEL_INSTALL_ID,
   SANCTUM_LABEL_MANAGED,
+  SANCTUM_LEGACY_DATA_DIR_NAME,
   type ArtifactKind,
   type ContainerDescriptor,
   type InstallManifest,
@@ -36,6 +39,8 @@ export interface InventoryFileStat {
  */
 export interface InventoryEnvironment {
   readonly platform: NodeJS.Platform;
+  /** PID of the running uninstaller; its own process is never a kill target. */
+  readonly currentPid?: number;
   readonly homeDir: string;
   readonly appData: string;
   readonly localAppData: string;
@@ -117,6 +122,7 @@ export function createDefaultInventoryEnvironment(
 
   return {
     platform,
+    currentPid: process.pid,
     homeDir,
     appData,
     localAppData,
@@ -274,7 +280,7 @@ function parseRegistryValues(output: string): Array<{ name: string; value: strin
 const HEX_GUID = '1b2f62e7-56bf-5b8a-b72d-29612fce33b0';
 
 const PS_PROCESSES =
-  'Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
+  'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
 const PS_LISTENERS =
   'Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress';
 const PS_PIPES =
@@ -282,9 +288,31 @@ const PS_PIPES =
 const PS_FIREWALL =
   "Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Sanctum' } | Select-Object DisplayName | ConvertTo-Json -Compress";
 
+/**
+ * reg.exe requires hive and key as ONE argument (`HKCU\Software\...`).
+ * Passing them as two arguments fails with "Invalid syntax" (exit 1) on real
+ * Windows, which silently disabled every registry check in the scanner.
+ * Exported so tests can pin the exact argument shape.
+ */
+export function regQueryArgs(hive: string, key: string, recursive = false): string[] {
+  return ['query', `${hive}\\${key}`, ...(recursive ? ['/s'] : [])];
+}
+
 const REG_RUN_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+const REG_RUN_ONCE_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
 const REG_UNINSTALL_KEY = `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${HEX_GUID}`;
 const REG_APP_KEY = `Software\\${HEX_GUID}`;
+
+/**
+ * Registry keys the scanner attributes to Sanctum by exact GUID even though
+ * the key text does not contain "sanctum" (spec/08 §A: A4/A5 are removed via
+ * the exact manifest key). The engine uses this to widen its ownership guard
+ * without accepting arbitrary keys.
+ */
+export function isKnownSanctumRegistryKey(key: string): boolean {
+  const normalized = key.trim().replace(/\//g, '\\').toLowerCase();
+  return normalized === REG_UNINSTALL_KEY.toLowerCase() || normalized === REG_APP_KEY.toLowerCase();
+}
 
 export class InventoryScanner {
   private readonly env: InventoryEnvironment;
@@ -432,7 +460,12 @@ export class InventoryScanner {
     const updaterDir = path.join(this.env.localAppData, '@sanctumdesktop-updater');
     if (this.env.exists(updaterDir)) {
       const entries = this.env.readdir(updaterDir);
-      const recognized = entries.some((entry) => /^SanctumDesktop-Setup-.*\.exe$/i.test(entry));
+      // The folder name itself is Sanctum-scoped; any installer exe inside it
+      // (known Setup name, or the generic `installer.exe` electron-updater
+      // downloads) proves ownership. Non-exe contents stay review-only.
+      const recognized = entries.some(
+        (entry) => /^SanctumDesktop-Setup-.*\.exe$/i.test(entry) || /\.exe$/i.test(entry),
+      );
       this.addPathItem({
         artifactId: 'A6',
         kind: 'cache',
@@ -454,7 +487,9 @@ export class InventoryScanner {
 
   private scanRuntimeData(): void {
     const dataDir = this.env.dataDir ??
-      (this.ledger ? path.dirname(this.ledger.ledgerPath) : path.join(this.env.appData, 'SanctumDesktop'));
+      (this.ledger
+        ? path.dirname(this.ledger.ledgerPath)
+        : path.join(this.env.appData, SANCTUM_DATA_DIR_NAME));
 
     this.addPathItem({
       artifactId: 'B1',
@@ -471,45 +506,82 @@ export class InventoryScanner {
       this.replaceEvidence('B1', `ownership marker (${marker.installId.slice(0, 8)}…)`);
     }
 
-    const userDataDir = path.join(this.env.appData, 'Sanctum Desktop');
+    // B13: pre-consolidation data root. After first-run migration this folder
+    // is normally gone; if the app was uninstalled before ever launching the
+    // new version, it still holds the user's database and delete-all must
+    // remove it (with the data group, like B1).
     this.addPathItem({
-      artifactId: 'B2',
+      artifactId: 'B13',
       kind: 'directory',
-      label: 'App profile (window & local storage)',
+      label: 'Older Sanctum data folder',
       owner: 'sanctum',
-      path: userDataDir,
+      path: path.join(this.env.appData, SANCTUM_LEGACY_DATA_DIR_NAME),
       removable: true,
       keepWithKeepData: true,
-    });
-    this.addPathItem({
-      artifactId: 'B3',
-      kind: 'log',
-      label: 'App logs',
-      owner: 'sanctum',
-      path: path.join(userDataDir, 'logs'),
-      removable: true,
-      keepWithKeepData: true,
-    });
-    this.addPathItem({
-      artifactId: 'B4',
-      kind: 'crash_dump',
-      label: 'Crash reports',
-      owner: 'sanctum',
-      path: path.join(this.env.localAppData, 'Sanctum Desktop', 'Crashpad'),
-      removable: true,
-      keepWithKeepData: true,
+      evidence: 'Pre-.sanctum data folder',
     });
 
-    const cacheCandidates: Array<[string, string]> = [
-      ['B5', path.join(this.env.localAppData, 'Sanctum Desktop', 'Cache')],
-      ['B5', path.join(this.env.localAppData, 'Sanctum Desktop', 'Code Cache')],
-      ['B5', path.join(this.env.localAppData, 'Sanctum Desktop', 'GPUCache')],
-      ['B5', path.join(this.env.localAppData, 'Sanctum Desktop', 'ShaderCache')],
-      ['B5', path.join(this.env.appData, 'Sanctum Desktop', 'Cache')],
-      ['B5', path.join(this.env.appData, 'Sanctum Desktop', 'Code Cache')],
-      ['B5', path.join(this.env.appData, 'Sanctum Desktop', 'GPUCache')],
+    // Electron profiles by the names Sanctum has actually used: the pinned
+    // `.sanctum\profile` (current), `Sanctum Desktop` (packaged productName),
+    // and `@sanctum\desktop` (unpacked runs, app name from package.json).
+    // A ledger-recorded userData path (including generic dev `Electron`) is
+    // merged in from the ledger and allowed as a root by the engine.
+    const profileDirs = [
+      path.join(this.env.appData, SANCTUM_DATA_DIR_NAME, SANCTUM_ELECTRON_PROFILE_DIR_NAME),
+      path.join(this.env.appData, 'Sanctum Desktop'),
+      path.join(this.env.appData, '@sanctum', 'desktop'),
     ];
-    for (const [, candidate] of cacheCandidates) {
+    for (const userDataDir of profileDirs) {
+      this.addPathItem({
+        artifactId: 'B2',
+        kind: 'directory',
+        label: 'App profile (window & local storage)',
+        owner: 'sanctum',
+        path: userDataDir,
+        removable: true,
+        keepWithKeepData: true,
+      });
+      this.addPathItem({
+        artifactId: 'B3',
+        kind: 'log',
+        label: 'App logs',
+        owner: 'sanctum',
+        path: path.join(userDataDir, 'logs'),
+        removable: true,
+        keepWithKeepData: true,
+      });
+    }
+    const crashpadDirs = [
+      path.join(this.env.localAppData, 'Sanctum Desktop', 'Crashpad'),
+      path.join(this.env.localAppData, '@sanctum', 'desktop', 'Crashpad'),
+      path.join(this.env.appData, 'Sanctum Desktop', 'Crashpad'),
+      path.join(this.env.appData, '@sanctum', 'desktop', 'Crashpad'),
+      path.join(dataDir, SANCTUM_ELECTRON_PROFILE_DIR_NAME, 'Crashpad'),
+    ];
+    for (const crashpadDir of crashpadDirs) {
+      this.addPathItem({
+        artifactId: 'B4',
+        kind: 'crash_dump',
+        label: 'Crash reports',
+        owner: 'sanctum',
+        path: crashpadDir,
+        removable: true,
+        keepWithKeepData: true,
+      });
+    }
+
+    const cacheCandidates: string[] = [];
+    for (const base of [
+      path.join(this.env.localAppData, 'Sanctum Desktop'),
+      path.join(this.env.appData, 'Sanctum Desktop'),
+      path.join(this.env.localAppData, '@sanctum', 'desktop'),
+      path.join(this.env.appData, '@sanctum', 'desktop'),
+    ]) {
+      for (const sub of ['Cache', 'Code Cache', 'GPUCache', 'ShaderCache']) {
+        cacheCandidates.push(path.join(base, sub));
+      }
+    }
+    for (const candidate of cacheCandidates) {
       this.addPathItem({
         artifactId: 'B5',
         kind: 'cache',
@@ -614,7 +686,7 @@ export class InventoryScanner {
 
   private scanShellIntegration(): void {
     const runKey = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-    const runOutput = this.regQuery(['HKCU', runKey]);
+    const runOutput = this.regQuery('HKCU', runKey);
     const installDir = (this.manifest?.installDir ?? this.env.installDir ?? '').toLowerCase();
     const exePath = (this.manifest?.exePath ?? '').toLowerCase();
     for (const value of parseRegistryValues(runOutput)) {
@@ -637,17 +709,35 @@ export class InventoryScanner {
       });
     }
 
-    const uninstallDisplayOutput = this.regQuery([
-      'HKCU',
-      `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${HEX_GUID}`,
-    ]);
+    // Orphaned cleanup resume entries (T-33): the uninstall engine schedules
+    // `SanctumCleanup-<jobId>` under RunOnce so locked files are removed at the
+    // next logon. If the app was hand-deleted before the job ran, the entry is
+    // leftover Sanctum state and is reported as removable.
+    const runOnceOutput = this.regQuery('HKCU', REG_RUN_ONCE_KEY);
+    for (const value of parseRegistryValues(runOnceOutput)) {
+      const name = value.name;
+      const data = value.value.toLowerCase();
+      const isCleanupJob = /^SanctumCleanup-/i.test(name);
+      if (!isCleanupJob && !/sanctum/i.test(name) && !/sanctum/i.test(data)) continue;
+      this.addRegistryValueItem({
+        artifactId: 'C11',
+        label: 'Cleanup resume entry',
+        registry: { hive: 'HKCU', key: REG_RUN_ONCE_KEY, name },
+        removable: true,
+        conflict: isCleanupJob
+          ? null
+          : 'RunOnce entry mentions Sanctum; review before removing.',
+      });
+    }
+
+    const uninstallDisplayOutput = this.regQuery('HKCU', REG_UNINSTALL_KEY);
     if (uninstallDisplayOutput) {
       this.replaceEvidence('A4', 'Apps & features entry found');
     }
 
     for (const protocol of ['sanctum-desktop', 'sanctum']) {
       const key = `Software\\Classes\\${protocol}`;
-      if (this.regKeyExists(['HKCU', key])) {
+      if (this.regKeyExists('HKCU', key)) {
         this.addRegistryKeyItem({
           artifactId: 'C5',
           label: 'Sanctum link handler',
@@ -657,13 +747,16 @@ export class InventoryScanner {
     }
 
     const aumidRoot = 'Software\\Classes\\AppUserModelId';
-    for (const sub of this.regSubKeys(['HKCU', aumidRoot])) {
+    for (const sub of this.regSubKeys('HKCU', aumidRoot)) {
       if (!/sanctum/i.test(sub)) continue;
-      this.addRegistryKeyItem({
-        artifactId: 'C6',
-        label: 'Notification identity',
-        registry: { hive: 'HKCU', key: `${aumidRoot}\\${sub}` },
-      });
+      this.addRegistryKeyItem(
+        {
+          artifactId: 'C6',
+          label: 'Notification identity',
+          registry: { hive: 'HKCU', key: `${aumidRoot}\\${sub}` },
+        },
+        true,
+      );
     }
 
     if (this.env.platform === 'win32') {
@@ -686,9 +779,12 @@ export class InventoryScanner {
           label: 'Scheduled task',
           owner: 'sanctum',
           present: true,
-          removable: true,
+          // Spec/08 §C: scheduled tasks are detect-only; the engine never
+          // deletes them (the user can remove them in Task Scheduler).
+          removable: false,
           path: name,
           evidence: 'Task name contains Sanctum',
+          reason: 'Reported only — remove in Task Scheduler if you want it gone',
         }),
       );
     }
@@ -774,6 +870,16 @@ export class InventoryScanner {
       const imagePath = typeof row.ExecutablePath === 'string' ? row.ExecutablePath : '';
       const commandLine = typeof row.CommandLine === 'string' ? row.CommandLine : '';
       const haystack = `${imagePath} ${commandLine}`.toLowerCase();
+      // The running uninstaller lives inside the install dir in shell-managed
+      // mode; matching it as a Sanctum process made the engine kill itself.
+      // Its NSIS parent (the uninstaller stub that launched us via nsExec)
+      // matches the install-dir test too — killing it aborts the section
+      // before the shell can remove the install dir. Exclude both.
+      const ownPid = this.env.currentPid ?? process.pid;
+      const parentPid = row.ParentProcessId;
+      if (pid === ownPid) continue;
+      if (typeof parentPid === 'number' && parentPid === ownPid) continue;
+      if (typeof parentPid === 'string' && Number(parentPid) === ownPid) continue;
       const isApp = Boolean(installDir && haystack.includes(installDir));
       const isDaemon =
         haystack.includes(daemonMarker) ||
@@ -904,7 +1010,9 @@ export class InventoryScanner {
             present: true,
             removable: true,
             keepWithKeepData: true,
-            container: { engine, name, labels },
+            // The engine reads `container.volume` for D8; `name` alone made
+            // every real volume "missing or invalid" at plan time.
+            container: { engine, name, volume: name, labels },
             conflict: managed ? null : 'Matched by exact bot volume name.',
           }),
         );
@@ -1402,12 +1510,18 @@ export class InventoryScanner {
     );
   }
 
-  private addRegistryKeyItem(draft: {
-    artifactId: string;
-    label: string;
-    registry: RegistryDescriptor;
-  }): void {
-    const present = this.regKeyExists([draft.registry.hive, draft.registry.key]);
+  private addRegistryKeyItem(
+    draft: {
+      artifactId: string;
+      label: string;
+      registry: RegistryDescriptor;
+    },
+    // True when the key was just enumerated (e.g. an AppUserModelId subkey
+    // from the recursive query): its individual query was never primed, so
+    // the cache lookup would wrongly report it absent.
+    knownPresent = false,
+  ): void {
+    const present = knownPresent || this.regKeyExists(draft.registry.hive, draft.registry.key);
     this.items.push(
       this.buildItem({
         artifactId: draft.artifactId,
@@ -1532,12 +1646,13 @@ export class InventoryScanner {
 
     if (isWindows) {
       commands.push(
-        ['reg.exe', ['query', 'HKCU', REG_RUN_KEY]],
-        ['reg.exe', ['query', 'HKCU', REG_UNINSTALL_KEY]],
-        ['reg.exe', ['query', 'HKCU', REG_APP_KEY]],
-        ['reg.exe', ['query', 'HKCU', 'Software\\Classes\\sanctum-desktop']],
-        ['reg.exe', ['query', 'HKCU', 'Software\\Classes\\sanctum']],
-        ['reg.exe', ['query', 'HKCU', 'Software\\Classes\\AppUserModelId', '/s']],
+        ['reg.exe', regQueryArgs('HKCU', REG_RUN_KEY)],
+        ['reg.exe', regQueryArgs('HKCU', REG_RUN_ONCE_KEY)],
+        ['reg.exe', regQueryArgs('HKCU', REG_UNINSTALL_KEY)],
+        ['reg.exe', regQueryArgs('HKCU', REG_APP_KEY)],
+        ['reg.exe', regQueryArgs('HKCU', 'Software\\Classes\\sanctum-desktop')],
+        ['reg.exe', regQueryArgs('HKCU', 'Software\\Classes\\sanctum')],
+        ['reg.exe', regQueryArgs('HKCU', 'Software\\Classes\\AppUserModelId', true)],
         ['schtasks.exe', ['/Query', '/FO', 'CSV', '/NH']],
         ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS_FIREWALL]],
         ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS_PIPES]],
@@ -1595,19 +1710,19 @@ export class InventoryScanner {
     return cached === undefined ? null : cached;
   }
 
-  private regQuery(args: readonly string[]): string {
-    const result = this.execSync('reg.exe', ['query', ...args]);
+  private regQuery(hive: string, key: string): string {
+    const result = this.execSync('reg.exe', regQueryArgs(hive, key));
     return result ?? '';
   }
 
-  private regKeyExists(args: readonly string[]): boolean {
-    const result = this.execSync('reg.exe', ['query', ...args]);
+  private regKeyExists(hive: string, key: string): boolean {
+    const result = this.execSync('reg.exe', regQueryArgs(hive, key));
     return result !== null;
   }
 
-  private regSubKeys(args: readonly string[]): string[] {
-    const output = this.regQuery([...args, '/s']);
-    const prefix = normalizeRegHive(`${args[0]}\\${args[1]}`);
+  private regSubKeys(hive: string, key: string): string[] {
+    const output = this.execSync('reg.exe', regQueryArgs(hive, key, true)) ?? '';
+    const prefix = normalizeRegHive(`${hive}\\${key}`);
     const keys = new Set<string>();
     for (const line of output.split(/\r?\n/)) {
       const normalizedLine = normalizeRegHive(line.trim());

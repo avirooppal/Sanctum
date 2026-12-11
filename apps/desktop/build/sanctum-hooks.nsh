@@ -35,7 +35,10 @@ Var /GLOBAL sanctumKeepData
 ; Helper macros (inserted exactly once each, from the hooks below).
 ; -----------------------------------------------------------------------------
 
-!macro sanctumJsonEscape
+; NOTE: labels must use the explicit ID argument. `${__LINE__}` expands to
+; different values at the jump site and the label definition inside a macro,
+; which made this file fail to compile ("could not resolve label").
+!macro sanctumJsonEscape ID
   ; Input:  $R1 (raw string).
   ; Output: $R2 (same string with backslashes escaped for JSON).
   ; Clobbers: $R2-$R6.
@@ -43,48 +46,42 @@ Var /GLOBAL sanctumKeepData
   StrLen $R5 $R1
   IntOp $R5 $R5 - 1
   IntOp $R4 0 - 0
-  sanctumJsonEscape_${__LINE__}_loop:
+  sanctumJsonEscape_${ID}_loop:
   ${if} $R4 > $R5
-    Goto sanctumJsonEscape_${__LINE__}_done
+    Goto sanctumJsonEscape_${ID}_done
   ${endif}
   StrCpy $R6 $R1 1 $R4
-  StrCmp $R6 "\" sanctumJsonEscape_${__LINE__}_bs
+  StrCmp $R6 "\" sanctumJsonEscape_${ID}_bs
   StrCpy $R2 "$R2$R6"
-  Goto sanctumJsonEscape_${__LINE__}_next
-  sanctumJsonEscape_${__LINE__}_bs:
+  Goto sanctumJsonEscape_${ID}_next
+  sanctumJsonEscape_${ID}_bs:
   StrCpy $R2 "$R2\\"
-  sanctumJsonEscape_${__LINE__}_next:
+  sanctumJsonEscape_${ID}_next:
   IntOp $R4 $R4 + 1
-  Goto sanctumJsonEscape_${__LINE__}_loop
-  sanctumJsonEscape_${__LINE__}_done:
+  Goto sanctumJsonEscape_${ID}_loop
+  sanctumJsonEscape_${ID}_done:
 !macroend
 
 !macro sanctumWriteInstallManifest
   ; Bootstrap manifest so the scanner has an install dir before the app has
   ; ever run. Best effort: a failure here must never break the install.
   ;
-  ; installedAt comes from the just-installed exe's mtime (any non-empty
-  ; string satisfies the schema; the app rewrites the file on first launch).
-  StrCpy $R8 "1970-01-01T00:00:00"
-  ${if} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    FileGetTime $R0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    ${if} $R0 != ""
-      StrCpy $R8 $R0
-    ${endif}
-  ${endif}
-
-  ; JSON-escaped paths.
+  ; Any non-empty string satisfies the schema; the app rewrites the file
+  ; with the real install time on first launch. (FileGetTime is not a core
+  ; NSIS command, so the bootstrap value is a fixed epoch string.)
+  ; JSON-escaped paths. Results MUST live in $R7-$R9: sanctumJsonEscape
+  ; clobbers $R2-$R6 (its counter once overwrote exePath with a length).
   StrCpy $R1 "$INSTDIR"
-  !insertmacro sanctumJsonEscape
-  StrCpy $R3 $R2
+  !insertmacro sanctumJsonEscape 1
+  StrCpy $R7 $R2
   StrCpy $R1 "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-  !insertmacro sanctumJsonEscape
-  StrCpy $R4 $R2
+  !insertmacro sanctumJsonEscape 2
+  StrCpy $R8 $R2
   StrCpy $R1 "$INSTDIR\${UNINSTALL_FILENAME}"
-  !insertmacro sanctumJsonEscape
-  StrCpy $R5 $R2
+  !insertmacro sanctumJsonEscape 3
+  StrCpy $R9 $R2
 
-  StrCpy $R6 '{"v":1,"installId":"pending-first-run","appId":"${APP_ID}","version":"${VERSION}","installedAt":"$R8","installDir":"$R3","exePath":"$R4","uninstallerPath":"$R5"}'
+  StrCpy $R6 '{"v":1,"installId":"pending-first-run","appId":"${APP_ID}","version":"${VERSION}","installedAt":"1970-01-01T00:00:00","installDir":"$R7","exePath":"$R8","uninstallerPath":"$R9"}'
 
   FileOpen $R0 "$INSTDIR\install-manifest.json" w
   ${if} $R0 != ""
@@ -101,6 +98,9 @@ Var /GLOBAL sanctumKeepData
 ; -----------------------------------------------------------------------------
 
 !macro customInstall
+  ; Referenced here so the installer-script pass does not warn (6001) that
+  ; $sanctumKeepData is never used — it is only read by the uninstaller hooks.
+  StrCpy $sanctumKeepData "0"
   !insertmacro sanctumWriteInstallManifest
 !macroend
 
@@ -140,9 +140,9 @@ Var /GLOBAL sanctumKeepData
       ; then the uninstall section runs the headless engine before removing
       ; the shell. Closing the dialog without choosing aborts the uninstall —
       ; nothing destructive happens without an explicit choice.
-      MessageBox MB_YESNO|MB_ICONQUESTION "Sanctum's in-app uninstaller could not start.$\n$\nKeep your bots, chats, memory, and vault?$\n$\nYes keeps your data. No deletes everything." IDYES sanctumUnInitKeep_${__LINE__}
+      MessageBox MB_YESNO|MB_ICONQUESTION "Sanctum's in-app uninstaller could not start.$\n$\nKeep your bots, chats, memory, and vault?$\n$\nYes keeps your data. No deletes everything." IDYES sanctumUnInitKeep
       Abort
-      sanctumUnInitKeep_${__LINE__}:
+      sanctumUnInitKeep:
       StrCpy $sanctumKeepData "1"
     ${endif}
   ${endif}
@@ -165,19 +165,33 @@ Var /GLOBAL sanctumKeepData
       ${endif}
       ; --shell-managed: the engine keeps the install dir to itself; the
       ; template's RMDir /r below removes it (and Uninstall.exe) afterwards.
+      ; NOTE: keep this straight-line — an earlier ElseIf/AndIf chain here
+      ; aborted the section after the engine returned (observed live).
       nsExec::ExecToLog '"$INSTDIR\resources\uninstaller\sanctum-uninstaller.exe" $R1 --install-dir "$INSTDIR"'
       Pop $R0
-      ${if} $R0 == "error"
-        DetailPrint "Sanctum: uninstall engine could not be started; removing the app shell only."
-      ${elseIf} $R0 != 0
-      ${AndIf} $R0 != 2
-        ; 2 = partial (locked files deferred to a resume job) — acceptable.
-        DetailPrint "Sanctum: uninstall engine exited with code $R0 - see %APPDATA%\Sanctum\uninstall-result-*.json"
-      ${endif}
+      DetailPrint "Sanctum: uninstall engine exited with code $R0 - see %APPDATA%\.sanctum\uninstall\uninstall-result-*.json"
     ${else}
       DetailPrint "Sanctum: uninstall engine not found; removing the app shell only."
     ${endif}
   ${endif}
 !macroend
+
+; -----------------------------------------------------------------------------
+; Shell-removal override: remove the true install dir explicitly. Resolved
+; from the installer-written registry value first (the engine may already
+; have deleted that key, hence the $INSTDIR fallback, which initMultiUser
+; also populated from the same value). The template default RMDir is
+; replaced so removal does not depend on $INSTDIR still pointing at the
+; install dir after the relaunched temp copy takes over.
+; -----------------------------------------------------------------------------
+!macro customRemoveFiles
+  ReadRegStr $R9 HKCU "Software\${APP_GUID}" InstallLocation
+  ${if} $R9 == ""
+    StrCpy $R9 "$INSTDIR"
+  ${endif}
+  SetOutPath $TEMP
+  RMDir /r "$R9"
+!macroend
+
 
 !endif ; SANCTUM_HOOKS_NSH

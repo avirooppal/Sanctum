@@ -1,15 +1,16 @@
 # Sanctum Desktop — Data Model (`04-data-model.md`)
 
 Single source of truth for SQLite persistence, filesystem layout, caps, retention, and migration mapping.
-All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQLite database (`sanctum.db`, **WAL mode**, `foreign_keys = ON`).
+All data lives under `%APPDATA%\.sanctum\` (user-only NTFS ACL; pre-consolidation installs used `%APPDATA%\SanctumDesktop\`, migrated on first run). Single SQLite database (`sanctum.db`, **WAL mode**, `foreign_keys = ON`).
 
 ---
 
 ## 1. On-Disk Layout
 
 ```text
-%APPDATA%\SanctumDesktop\
+%APPDATA%\.sanctum\
   sanctum.db                    # Primary SQLite database (WAL mode)
+  profile\                      # Electron userData (pinned; window/local storage/logs/caches)
   runtime.json                  # Daemon PID, pipeName, httpPort, bearerToken (user-only ACL)
   audit.jsonl                   # Append-only HMAC-SHA256 hash-chained audit log
   audit_head.json               # Latest audit chain HMAC head
@@ -23,11 +24,9 @@ All data lives under `%APPDATA%\SanctumDesktop\` (user-only NTFS ACL). Single SQ
     checkpoints/                # Pre-edit file snapshots for diff/rewind
   vault/                        # Carried-over local RAG chunks/index per bot
 
-%LOCALAPPDATA%\SanctumDesktop\
-  uninstall\
-    pending-cleanup-<jobId>.json # Locked-file resume job for next sign-in (RunOnce)
-    uninstall-result-<ts>.json   # Latest Removed / Kept / Could not remove result
-  uninstall-history.jsonl        # Bounded history of results (for support/copy details)
+%APPDATA%\.sanctum\uninstall\
+  pending-cleanup-<jobId>.json   # Locked-file resume job for next sign-in (RunOnce)
+  uninstall-result-<ts>.json     # Latest Removed / Kept / Could not remove result (kept proof after delete-all)
 
 %LOCALAPPDATA%\Programs\Sanctum Desktop\
   install-manifest.json          # Installer-written: installId, version, paths, keys, shortcuts

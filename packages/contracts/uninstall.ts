@@ -12,6 +12,18 @@ import { IsoTimestampSchema } from './domain.js';
 export const OwnershipClassSchema = z.enum(['sanctum', 'preexisting', 'user', 'windows']);
 export type OwnershipClass = z.infer<typeof OwnershipClassSchema>;
 
+/**
+ * Single data root: everything Sanctum owns at runtime (database, vault,
+ * audit log, install ledger, Electron profile, uninstall results) lives under
+ * `%APPDATA%\.sanctum\`. Deleting that one folder removes all app data.
+ * `SanctumDesktop` was the pre-consolidation name; it is migrated on first
+ * run and scanned as legacy data (B13) afterwards. `%APPDATA%\Sanctum\` is
+ * the older .NET product's folder and stays a never-delete migration source.
+ */
+export const SANCTUM_DATA_DIR_NAME = '.sanctum';
+export const SANCTUM_LEGACY_DATA_DIR_NAME = 'SanctumDesktop';
+export const SANCTUM_ELECTRON_PROFILE_DIR_NAME = 'profile';
+
 export const OwnershipActionSchema = z.enum(['create', 'adopt', 'delete', 'keep', 'conflict']);
 export type OwnershipAction = z.infer<typeof OwnershipActionSchema>;
 

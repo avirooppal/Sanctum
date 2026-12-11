@@ -70,9 +70,12 @@ describe('T-31 update preserves data', () => {
     expect(section).toContain('$sanctumKeepData == "1"');
     expect(section).toContain('--keep-data');
 
-    // Partial engine exits (0 success / 2 deferred-locked) are accepted.
-    expect(section).toContain('$R0 != 0');
-    expect(section).toContain('$R0 != 2');
+    // The exit code is only reported (0 success / 2 partial are both fine);
+    // the section must stay straight-line after the engine call — a former
+    // ElseIf/AndIf chain here was replaced after live section aborts.
+    expect(section).toContain('Pop $R0');
+    expect(section).toContain('uninstall engine exited with code $R0');
+    expect(section).not.toContain('${elseIf}');
 
     // The interactive handoff to the app's uninstall page also only runs
     // for non-update uninstalls, and closes the dialog aborts everything.
@@ -146,8 +149,8 @@ describe('T-31 update preserves data', () => {
     expect(second!.installId).toBe(first!.installId);
     expect(second!.installedAt).toBe(firstInstalledAt);
 
-    // The install id file is stable across launches too.
-    const idFile = path.join(appDataDir, 'SanctumDesktop', 'install-id');
+    // The install id file is stable across launches too (single .sanctum root).
+    const idFile = path.join(appDataDir, '.sanctum', 'install-id');
     expect(fs.readFileSync(idFile, 'utf8').trim()).toBe(first!.installId);
   });
 
