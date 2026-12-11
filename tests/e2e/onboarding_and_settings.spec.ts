@@ -197,20 +197,20 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     await page.getByTestId('onboarding-bot-type-email').click();
     await page.getByTestId('onboarding-next-btn').click();
 
-    // Step 5: Create first bot (email template prefilled Clara; never Sanctum)
+    // Step 5: Create first bot (email template prefilled Kakababu; never Sanctum)
     await expect(page.getByTestId('onboarding-step-5')).toBeVisible();
-    await expect(page.getByTestId('onboarding-bot-name')).toHaveValue('Clara');
+    await expect(page.getByTestId('onboarding-bot-name')).toHaveValue('Kakababu');
     await expect(page.getByTestId('onboarding-bot-job')).toHaveValue(/Email assistant/);
     await expect(page.getByTestId('onboarding-avatar-picker')).toBeVisible();
     await page.getByTestId('onboarding-avatar-golden-retriever').click();
     await page.getByTestId('onboarding-finish-btn').click();
 
     await expect(page.getByTestId('onboarding-wizard')).toBeHidden();
-    await expect(page.locator('[data-bot-name="Clara"]')).toBeVisible();
-    const clara = fixture.harness.listBots().find((b) => b.name === 'Clara');
-    expect(clara).toBeTruthy();
-    expect(clara!.instructions).toContain('Never send mail without explicit approval');
-    expect(clara!.instructions).toContain('Settings > Connect apps');
+    await expect(page.locator('[data-bot-name="Kakababu"]')).toBeVisible();
+    const kakababu = fixture.harness.listBots().find((b) => b.name === 'Kakababu');
+    expect(kakababu).toBeTruthy();
+    expect(kakababu!.instructions).toContain('Never send mail without explicit approval');
+    expect(kakababu!.instructions).toContain('Settings > Connect apps');
   });
 
   test('2. Settings -> Move In imports ChatGPT export with ask_first and memories', async () => {
@@ -303,12 +303,12 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
 
     await expect(page.getByTestId('integrations-list')).toContainText('Local Notes MCP');
 
-    // Enable both for Clara bot (created in test 1 via the email template)
-    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Clara');
+    // Enable both for Kakababu bot (created in test 1 via the email template)
+    const ghToggle = page.getByTestId('toggle-integration-Work GitHub-Kakababu');
     await ghToggle.click();
     await expect(ghToggle).toHaveAttribute('aria-pressed', 'true');
 
-    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Clara');
+    const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Kakababu');
     await mcpToggle.click();
     await expect(mcpToggle).toHaveAttribute('aria-pressed', 'true');
   });

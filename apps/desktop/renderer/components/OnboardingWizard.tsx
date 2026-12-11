@@ -60,7 +60,7 @@ const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
     icon: MessageCircle,
     title: 'Everyday conversation',
     desc: 'Chat, questions, writing help, and brainstorming for daily life.',
-    suggestedName: 'Nova',
+    suggestedName: 'Avi',
     job: 'Personal desktop assistant',
     avatarId: 'cat-playing',
     instructions: (name) =>
@@ -71,7 +71,7 @@ const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
     icon: Mail,
     title: 'Email assistant',
     desc: 'Summarizes your inbox, flags what needs a reply, and drafts responses in your voice.',
-    suggestedName: 'Clara',
+    suggestedName: 'Kakababu',
     job: 'Email assistant — inbox summaries and reply drafts',
     avatarId: 'golden-retriever',
     instructions: (name) =>
@@ -82,7 +82,7 @@ const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
     icon: GitPullRequest,
     title: 'GitHub & pull requests',
     desc: 'Watches pull requests and issues, summarizes changes, and drafts reviews for you.',
-    suggestedName: 'Forge',
+    suggestedName: 'Byomkesh',
     job: 'GitHub assistant — PR and issue summaries',
     avatarId: 'toad',
     instructions: (name) =>
@@ -93,7 +93,7 @@ const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
     icon: ListChecks,
     title: 'Reminders & to-dos',
     desc: "Keeps your to-do list current, sets reminders, and checks in on what's due.",
-    suggestedName: 'Remy',
+    suggestedName: 'Sru',
     job: 'Reminders assistant — to-dos and check-ins',
     avatarId: 'cat-sleeping',
     instructions: (name) =>
@@ -104,7 +104,7 @@ const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
     icon: Search,
     title: 'Researcher',
     desc: 'Searches the web, reads pages, and summarizes findings with sources.',
-    suggestedName: 'Sage',
+    suggestedName: 'Feluda',
     job: 'Research assistant — web search and summaries',
     avatarId: 'koala',
     instructions: (name) =>
@@ -145,7 +145,7 @@ export function OnboardingWizard({
 
   // Step 4: bot type; Step 5: name/job/avatar (prefilled from the template)
   const [selectedBotType, setSelectedBotType] = useState<BotTypeId>('conversation');
-  const [botName, setBotName] = useState('Nova');
+  const [botName, setBotName] = useState('Avi');
   const [botJob, setBotJob] = useState('Personal desktop assistant');
   const [avatarId, setAvatarId] = useState<BotAvatarId>('cat-playing');
   const [creating, setCreating] = useState(false);
