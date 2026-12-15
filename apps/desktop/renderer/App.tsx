@@ -2703,6 +2703,23 @@ export function App() {
             setBots((prev) => (prev.some((b) => b.id === created.id) ? prev : [...prev, created]));
             setSelectedBotId(created.id);
           }}
+          onDataErased={() => {
+            try {
+              window.localStorage.clear();
+            } catch {
+              // ignore storage errors
+            }
+            setBots([]);
+            setSelectedBotId(null);
+            setThreadsByBot({});
+            setMessagesByThread({});
+            setToolInvocationsByThread({});
+            setApprovalThreadById({});
+            setOfflineMode(false);
+            setGlobalBackground({ kind: 'none', dim: 0 });
+            setPanelOpen(false);
+            setSystemBanner('All local data erased.');
+          }}
           onOpenOnboarding={() => setOnboardingOpen(true)}
         />
       )}

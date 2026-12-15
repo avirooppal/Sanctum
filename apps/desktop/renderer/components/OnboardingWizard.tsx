@@ -1,5 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Check, Cpu, FolderInput, HardDrive, Sparkles, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Cpu,
+  FolderInput,
+  GitPullRequest,
+  HardDrive,
+  ListChecks,
+  Mail,
+  MessageCircle,
+  Search,
+  Sparkles,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Bot, ModelInfo, ProviderId } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import {
@@ -17,7 +32,96 @@ interface OnboardingWizardProps {
   readonly onBotCreated: (bot: Bot) => void;
 }
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 5;
+
+type BotTypeId = 'conversation' | 'email' | 'github' | 'reminders' | 'researcher' | 'custom';
+
+interface BotTypeTemplate {
+  readonly id: BotTypeId;
+  readonly icon: LucideIcon;
+  readonly title: string;
+  readonly desc: string;
+  readonly suggestedName: string;
+  readonly job: string;
+  readonly avatarId: BotAvatarId;
+  readonly instructions: (name: string) => string;
+}
+
+/**
+ * Starting points for the first bot. Templates only prefill name/job/
+ * instructions/avatar (all editable next step) and never claim integrations
+ * are connected — Gmail/GitHub guidance points at Settings > Connect apps,
+ * and there is no calendar connector yet, so reminders work from routines,
+ * memory, and what the user tells the bot.
+ */
+const BOT_TYPE_TEMPLATES: ReadonlyArray<BotTypeTemplate> = [
+  {
+    id: 'conversation',
+    icon: MessageCircle,
+    title: 'Everyday conversation',
+    desc: 'Chat, questions, writing help, and brainstorming for daily life.',
+    suggestedName: 'Avi',
+    job: 'Personal desktop assistant',
+    avatarId: 'cat-playing',
+    instructions: (name) =>
+      `You are ${name}. Your role: personal desktop assistant for everyday conversation, questions, writing, and brainstorming. Be concise, helpful, and ask before external actions.`,
+  },
+  {
+    id: 'email',
+    icon: Mail,
+    title: 'Email assistant',
+    desc: 'Summarizes your inbox, flags what needs a reply, and drafts responses in your voice.',
+    suggestedName: 'Kakababu',
+    job: 'Email assistant — inbox summaries and reply drafts',
+    avatarId: 'golden-retriever',
+    instructions: (name) =>
+      `You are ${name}, the user's email assistant. Summarize new mail, surface anything urgent or awaiting a reply, and draft replies in the user's voice. Never send mail without explicit approval. If Gmail is not connected yet, guide the user to Settings > Connect apps to connect it.`,
+  },
+  {
+    id: 'github',
+    icon: GitPullRequest,
+    title: 'GitHub & pull requests',
+    desc: 'Watches pull requests and issues, summarizes changes, and drafts reviews for you.',
+    suggestedName: 'Byomkesh',
+    job: 'GitHub assistant — PR and issue summaries',
+    avatarId: 'toad',
+    instructions: (name) =>
+      `You are ${name}, the user's GitHub assistant. Watch pull requests and issues, summarize changes and review comments, and draft reviews. Ask before posting comments, approving, or merging. If GitHub is not connected yet, guide the user to Settings > Connect apps to connect it.`,
+  },
+  {
+    id: 'reminders',
+    icon: ListChecks,
+    title: 'Reminders & to-dos',
+    desc: "Keeps your to-do list current, sets reminders, and checks in on what's due.",
+    suggestedName: 'Sru',
+    job: 'Reminders assistant — to-dos and check-ins',
+    avatarId: 'cat-sleeping',
+    instructions: (name) =>
+      `You are ${name}, the user's reminders assistant. Keep a clear to-do list in memory, set reminders with routines when asked, and check in on what is due. There is no connected calendar yet, so work from what the user tells you and note dates in memory. Ask before acting externally.`,
+  },
+  {
+    id: 'researcher',
+    icon: Search,
+    title: 'Researcher',
+    desc: 'Searches the web, reads pages, and summarizes findings with sources.',
+    suggestedName: 'Feluda',
+    job: 'Research assistant — web search and summaries',
+    avatarId: 'koala',
+    instructions: (name) =>
+      `You are ${name}, a research assistant. Search the web and read pages, summarize findings with sources, and clearly separate facts from speculation. Be concise, helpful, and ask before external actions.`,
+  },
+  {
+    id: 'custom',
+    icon: Sparkles,
+    title: 'Custom assistant',
+    desc: 'Start with a flexible personal assistant and shape it in chat.',
+    suggestedName: 'Nova',
+    job: 'Personal desktop assistant',
+    avatarId: 'cat-playing',
+    instructions: (name) =>
+      `You are ${name}. Your role: personal desktop assistant. Be concise, helpful, and ask before external actions. Adapt to whatever the user asks you to help with.`,
+  },
+];
 
 export function OnboardingWizard({
   allowDismiss,
@@ -39,8 +143,9 @@ export function OnboardingWizard({
   const [migrateStatus, setMigrateStatus] = useState<string | null>(null);
   const [migrateError, setMigrateError] = useState<string | null>(null);
 
-  // Step 4: first bot
-  const [botName, setBotName] = useState('Nova');
+  // Step 4: bot type; Step 5: name/job/avatar (prefilled from the template)
+  const [selectedBotType, setSelectedBotType] = useState<BotTypeId>('conversation');
+  const [botName, setBotName] = useState('Avi');
   const [botJob, setBotJob] = useState('Personal desktop assistant');
   const [avatarId, setAvatarId] = useState<BotAvatarId>('cat-playing');
   const [creating, setCreating] = useState(false);
@@ -123,6 +228,16 @@ export function OnboardingWizard({
     }
   };
 
+  const selectBotType = (template: BotTypeTemplate) => {
+    setSelectedBotType(template.id);
+    setBotName(template.suggestedName);
+    setBotJob(template.job);
+    setAvatarId(template.avatarId);
+  };
+
+  const selectedTemplate =
+    BOT_TYPE_TEMPLATES.find((t) => t.id === selectedBotType) ?? BOT_TYPE_TEMPLATES[0]!;
+
   const handleCreateFirstBot = async (e: FormEvent) => {
     e.preventDefault();
     if (!window.sanctum) return;
@@ -137,7 +252,7 @@ export function OnboardingWizard({
       const payload: CreateBotInput = {
         name: trimmedName,
         job: botJob.trim() || 'Personal desktop assistant',
-        instructions: `You are ${trimmedName}. Your role: ${botJob.trim() || 'Personal desktop assistant'}. Be concise, helpful, and ask before external actions.`,
+        instructions: selectedTemplate.instructions(trimmedName),
         avatar: encodeBotAvatar('cobalt', avatarId),
         providerId: selectedProviderId,
         modelId: selectedModelId.trim() || 'qwen3:4b',
@@ -181,7 +296,7 @@ export function OnboardingWizard({
             </div>
           </div>
           <div className="onboarding-step-dots" aria-hidden="true">
-            {[1, 2, 3, 4].map((idx) => (
+            {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((idx) => (
               <span
                 key={idx}
                 className={`onboarding-step-dot ${
@@ -405,7 +520,7 @@ export function OnboardingWizard({
                 data-testid="onboarding-skip-migration-btn"
                 onClick={() => setStep(4)}
               >
-                <span>Skip &amp; create first bot</span>
+                <span>Skip &amp; pick a bot type</span>
                 <ArrowRight size={15} strokeWidth={1.8} />
               </button>
             </div>
@@ -413,9 +528,57 @@ export function OnboardingWizard({
         )}
 
         {step === 4 && (
+          <div className="settings-section" data-testid="onboarding-step-4">
+            <div className="settings-row-title">What will your bot help with?</div>
+            <div className="settings-row-sub">
+              Pick a starting point — name, role, and instructions are prefilled on the next step
+              and you can change everything later.
+            </div>
+
+            <div className="bot-type-grid" role="radiogroup" aria-label="Bot type">
+              {BOT_TYPE_TEMPLATES.map((template) => {
+                const Icon = template.icon;
+                const isSelected = template.id === selectedBotType;
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    data-testid={`onboarding-bot-type-${template.id}`}
+                    className={`bot-type-card ${isSelected ? 'selected' : ''}`}
+                    onClick={() => selectBotType(template)}
+                  >
+                    <Icon size={20} strokeWidth={1.6} className="bot-type-icon" />
+                    <span className="bot-type-title">{template.title}</span>
+                    <span className="bot-type-desc">{template.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setStep(3)}>
+                <ArrowLeft size={15} strokeWidth={1.8} />
+                <span>Back</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="onboarding-next-btn"
+                onClick={() => setStep(5)}
+              >
+                <span>Next: Name your bot</span>
+                <ArrowRight size={15} strokeWidth={1.8} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 5 && (
           <form
             className="settings-section"
-            data-testid="onboarding-step-4"
+            data-testid="onboarding-step-5"
             onSubmit={(e) => void handleCreateFirstBot(e)}
           >
             <div className="settings-row-title">Create your first bot</div>
@@ -491,7 +654,7 @@ export function OnboardingWizard({
             {createError && <div className="settings-notice danger">{createError}</div>}
 
             <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setStep(3)}>
+              <button type="button" className="btn btn-ghost" onClick={() => setStep(4)}>
                 <ArrowLeft size={15} strokeWidth={1.8} />
                 <span>Back</span>
               </button>

@@ -1,0 +1,14 @@
+{
+  "name": "@sanctum/uninstaller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless Sanctum uninstall engine CLI (Node SEA exe; no Electron or daemon dependency).",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sanctum/contracts": "*",
+    "@sanctum/core": "*"
+  }
+}

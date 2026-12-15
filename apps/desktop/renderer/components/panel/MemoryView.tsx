@@ -7,6 +7,7 @@ import {
   type MemoryCategory,
 } from '@sanctum/contracts';
 import type { CreateMemoryInput, UpdateMemoryInput } from '../../types.js';
+import { UiSelect } from '../UiSelect.js';
 import { PanelSwitch } from './PanelSwitch.js';
 
 interface MemoryViewProps {
@@ -178,19 +179,14 @@ export function MemoryView({
             <label className="form-label" htmlFor="mem-cat">
               Category
             </label>
-            <select
+            <UiSelect
               id="mem-cat"
-              data-testid="memory-category-select"
-              className="form-input"
+              testId="memory-category-select"
+              ariaLabel="Category"
               value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value as MemoryCategory)}
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => setNewCategory(next as MemoryCategory)}
+              options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+            />
           </div>
           <div className="form-field">
             <div className="form-label-row">
@@ -271,18 +267,12 @@ export function MemoryView({
               >
                 {isEditing ? (
                   <div className="memory-edit-stack">
-                    <select
-                      aria-label="Edit memory category"
-                      className="form-input"
+                    <UiSelect
+                      ariaLabel="Edit memory category"
                       value={editCategory}
-                      onChange={(e) => setEditCategory(e.target.value as MemoryCategory)}
-                    >
-                      {CATEGORIES.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(next) => setEditCategory(next as MemoryCategory)}
+                      options={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+                    />
                     <textarea
                       aria-label="Edit memory note"
                       data-testid="memory-edit-input"

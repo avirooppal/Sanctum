@@ -1,0 +1,60 @@
+name: Build & Test Native Apps (macOS, Linux, Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+            package_cmd: npm run package:mac
+            artifact_glob: apps/desktop/release/*.{dmg,zip}
+          - os: ubuntu-latest
+            platform: linux
+            package_cmd: npm run package:linux
+            artifact_glob: apps/desktop/release/*.{AppImage,deb}
+          - os: windows-latest
+            platform: win
+            package_cmd: npm run package:win
+            artifact_glob: apps/desktop/release/*.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & Lint
+        run: |
+          npm run typecheck
+          npm run lint
+
+      - name: Run Unit, Integration & Eval Suite
+        run: |
+          npm test
+          npm run eval:mock
+
+      - name: Package Native Installer (${{ matrix.platform }})
+        run: ${{ matrix.package_cmd }}
+
+      - name: Upload Native Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanctum-${{ matrix.platform }}
+          path: ${{ matrix.artifact_glob }}

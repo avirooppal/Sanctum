@@ -9,6 +9,7 @@ const SERVICE_DIRS = new Set([
   'connectors',
   'importers',
   'capabilities',
+  'uninstall',
 ]);
 
 const ADAPTER_DIRS = new Set(['providers', 'computer', 'storage']);

@@ -45,6 +45,10 @@
     "./capabilities": {
       "types": "./dist/capabilities/index.d.ts",
       "import": "./dist/capabilities/index.js"
+    },
+    "./uninstall": {
+      "types": "./dist/uninstall/index.d.ts",
+      "import": "./dist/uninstall/index.js"
     }
   },
   "scripts": {

@@ -5,8 +5,14 @@ import type {
   BrowserAction,
   ComputerSession,
   IContainerRuntime,
+  OwnershipRecorder,
   SandboxExecRequest,
   SandboxExecResult,
+} from '@sanctum/contracts';
+import {
+  resolveProcessInstallId,
+  sanctumContainerLabelArgs,
+  sanctumContainerLabels,
 } from '@sanctum/contracts';
 
 export interface ExecResult {
@@ -68,6 +74,8 @@ export interface WslRuntimeOptions {
   ensureEngineReady?: () => Promise<void>;
   /** Optional hook called before starting a container to ensure the bot sandbox image is built. */
   ensureImageReady?: (image: string) => Promise<void>;
+  /** Optional install-ledger recorder for container/volume ownership. */
+  ownership?: OwnershipRecorder;
 }
 
 export const DEFAULT_BOT_IMAGE = 'sanctum-bot:latest';
@@ -270,6 +278,7 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
   protected readonly readinessTimeoutMs: number;
   protected readonly ensureEngineReady?: () => Promise<void>;
   protected readonly ensureImageReady?: (image: string) => Promise<void>;
+  protected readonly ownership?: OwnershipRecorder;
 
   private readonly containers = new Map<string, ActiveContainerRecord>();
 
@@ -295,6 +304,7 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
       options.readinessTimeoutMs ?? (options.bridgeRequest ? 0 : 15_000);
     this.ensureEngineReady = options.ensureEngineReady;
     this.ensureImageReady = options.ensureImageReady;
+    this.ownership = options.ownership;
   }
 
   protected abstract buildEngineCommand(engineArgs: string[]): {
@@ -339,6 +349,10 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
       '--rm',
       '--name',
       containerName,
+      ...sanctumContainerLabelArgs(
+        this.ownership?.installId ?? resolveProcessInstallId(),
+        'bot',
+      ),
       '--user',
       '1000:1000',
       '--cap-drop=ALL',
@@ -461,9 +475,45 @@ export abstract class WslContainerRuntimeBase implements IContainerRuntime {
     };
 
     this.containers.set(botId, record);
+    this.recordBotOwnership(containerId, containerName, volumeName);
     this.resetIdleTimer(record);
 
     return { ...session };
+  }
+
+  private recordBotOwnership(
+    containerId: string,
+    containerName: string,
+    volumeName: string,
+  ): void {
+    if (!this.ownership) return;
+    const labels = sanctumContainerLabels(this.ownership.installId, 'bot');
+    try {
+      this.ownership.recordOwnership({
+        installId: this.ownership.installId,
+        action: 'create',
+        kind: 'container',
+        owner: 'sanctum',
+        container: {
+          engine: this.engineName,
+          name: containerName,
+          id: containerId,
+          image: this.image,
+          labels,
+        },
+        verified: true,
+      });
+      this.ownership.recordOwnership({
+        installId: this.ownership.installId,
+        action: 'create',
+        kind: 'volume',
+        owner: 'sanctum',
+        container: { engine: this.engineName, name: volumeName, volume: volumeName, labels },
+        verified: true,
+      });
+    } catch {
+      // Ownership bookkeeping must never block starting a bot container.
+    }
   }
 
   public async execBrowserAction(

@@ -44,6 +44,15 @@ import {
   RoutineEngine,
 } from '@sanctum/core/routines';
 import { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
+import {
+  createDefaultInventoryEnvironment,
+  ensureOwnershipMarker,
+  initInstallLedger,
+  InventoryScanner,
+  migrateLegacyDataDir,
+  reconcileOwnership,
+  sanctumDataRoot,
+} from '@sanctum/core/uninstall';
 import type { IContainerRuntime, IModelProvider, ProviderId } from '@sanctum/contracts';
 
 function resolveDataDir(): string {
@@ -51,7 +60,10 @@ function resolveDataDir(): string {
     return path.resolve(process.env.SANCTUM_DATA_DIR);
   }
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  return path.join(appData, 'SanctumDesktop');
+  // One-time consolidation `%APPDATA%\SanctumDesktop` -> `%APPDATA%\.sanctum`.
+  // Best effort: a live legacy daemon blocks the move and the next start retries.
+  migrateLegacyDataDir(appData);
+  return sanctumDataRoot(appData);
 }
 
 function getOrCreateAuditKey(dataDir: string): Buffer {
@@ -70,6 +82,45 @@ function getOrCreateAuditKey(dataDir: string): Buffer {
 async function main(): Promise<void> {
   const dataDir = resolveDataDir();
   fs.mkdirSync(dataDir, { recursive: true });
+  const installLedger = initInstallLedger({ dataDir });
+  ensureOwnershipMarker(dataDir, { installId: installLedger.installId, kind: 'data_dir' });
+  ensureOwnershipMarker(path.join(dataDir, 'bots'), {
+    installId: installLedger.installId,
+    kind: 'bots_dir',
+  });
+  try {
+    installLedger.recordCreate({
+      kind: 'directory',
+      owner: 'sanctum',
+      path: dataDir,
+      verified: true,
+      details: { role: 'data_dir' },
+    });
+  } catch {
+    // The scanner reconciles the data folder even if the ledger is unwritable.
+  }
+
+  // One-time, read-only adoption scan after an upgrade. Never deletes anything.
+  const reconcileMarker = path.join(dataDir, 'install-ledger-reconciled.json');
+  if (!fs.existsSync(reconcileMarker)) {
+    void (async () => {
+      try {
+        const scanner = new InventoryScanner({
+          ledger: installLedger,
+          env: createDefaultInventoryEnvironment({ dataDir }),
+        });
+        const inventory = await scanner.scan();
+        const result = reconcileOwnership({ ledger: installLedger, inventory });
+        fs.writeFileSync(
+          reconcileMarker,
+          `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`,
+          { encoding: 'utf8', mode: 0o600 },
+        );
+      } catch {
+        // Adoption is best effort; the next start retries because the marker is absent.
+      }
+    })();
+  }
 
   const dbPath = path.join(dataDir, 'sanctum.db');
   const db = openDatabase({ filename: dbPath });
@@ -110,7 +161,7 @@ async function main(): Promise<void> {
   });
 
   let harnessRef: AgentHarness | null = null;
-  const companionManager = new CompanionManager({ dataDir });
+  const companionManager = new CompanionManager({ dataDir, ownership: installLedger });
 
   const searxngClient = new SearxngClient({
     baseUrl: () => repos.settings.getString('searxng_url', DEFAULT_SEARXNG_URL),
@@ -249,6 +300,7 @@ async function main(): Promise<void> {
     mcpManager,
     skillInstaller,
     dataDir,
+    installLedger,
   });
 
   const addr = await server.start();
@@ -291,10 +343,12 @@ async function main(): Promise<void> {
           ? new PodmanWslRuntime({
               proxyUrl: proxyAddr.url,
               useWslWrapper: detection.podmanViaWsl,
+              ownership: installLedger,
             })
           : new DockerWslRuntime({
               proxyUrl: proxyAddr.url,
               useWslWrapper: detection.dockerViaWsl,
+              ownership: installLedger,
               ensureEngineReady: async () => {
                 const res = await companionManager.ensureDockerEngine();
                 if (!res.ok) {

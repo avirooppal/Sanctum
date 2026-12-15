@@ -53,6 +53,15 @@ Wave 4:          T-09            T-10                              [PARALLEL —
 | `REQ-019` Encrypted backup/restore | `T-07` | `T-10` | `.sanctumbak`, >=12-char password, secrets opt-in |
 | `REQ-020` Sanctum carry-over & migration | `T-06` | `T-10` | RAG, OCR/STT, Plan, checkpoints, 40-task eval, migration |
 | `REQ-021` Installer, updates & offline CI | `T-01`, `T-07` | `T-10` | Per-user NSIS, manual signed updates, Mock CI |
+| `REQ-037` Install ledger & ownership | `T-30` | `T-32` | JSONL ledger + manifest + markers/labels; no secrets |
+| `REQ-038` Uninstall inventory & reconciliation | `T-30` | `T-32` | Ledger + fixed inventory + live scan; conflicts shown |
+| `REQ-039` Checklist with sizes & kept items | `T-31` | `T-32` | All removable checked; pre-existing/user rows kept |
+| `REQ-040` Execution & honest report | `T-31` | `T-32` | Stop processes, exact removal, retry/reboot, partial exit |
+| `REQ-041` Keep-data, silent & idempotence | `T-31` | `T-32` | `/S`, `--keep-data`, double uninstall, clean reinstall |
+| `REQ-042` Update safety | `T-31` | — | `--updated` skips cleanup; upgrade data intact |
+| `REQ-043` Standalone cleanup tool | `T-33` | `T-33` | Scan-first, confirm-only, orphan/hand-deleted installs |
+| `REQ-044` Settings > Advanced delete all data | `T-31` | `T-32` | Same engine/plan, app remains, backup offer |
+| `REQ-045` Independent snapshot-diff verification | — | `T-34` | Fresh agent, clean VM/account, full matrix |
 | `LAT-001`–`LAT-005` | Deferred (`v1.1`/`v1.2`) | Deferred | Rooms schema reserved in `T-01`/`T-02`; UI in `v1.1` |
 
 ---
@@ -338,3 +347,103 @@ Wave 10 (Verify):  T-29 (Independent Final Verification — Fresh Adversarial, L
   - Fresh Design Verification Agent: captures and compares before/after Light & Dark screenshots against `spec/06-ui-design.md` (WCAG AA `>= 4.5:1`, zero blur/gradients/emoji, `820x580` clearance).
   - Full regression & live-daemon suite compared against saved baseline (`v1.4-baseline.txt`): `npm run build`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:mock`, `npm run test:e2e`, `npm run verify:live-tools`, `npm run verify:chief-live`, and `npm run package:win`.
 - **Acceptance Criteria:** All fresh verification agents return `PASS` with zero regressions vs `v1.4-baseline.txt`.
+
+---
+
+## 8. v1.5 Complete Uninstall & Cleanup (`T-30` – `T-34`)
+
+Goal: after uninstall, nothing Sanctum created remains except data the user chose to keep or files that are not Sanctum's. Full inventory, ownership rules, and verification method: [08-uninstall-inventory.md](./08-uninstall-inventory.md).
+
+```text
+Wave 11 (Backend/Infra): T-30 (Install Ledger, Markers/Labels, Inventory Scanner & Reconciliation)
+                            |
+                            v
+Wave 12 (Backend/Packaging): T-31 (Uninstall Engine, NSIS Hooks, Silent/Keep-Data, Update Safety, Locked Files)
+                            |
+              +-------------+-------------+
+              v                           v
+Wave 13 (Frontend): T-32              T-33 (Standalone Cleanup Tool)
+  (Uninstall Checklist, Settings >
+   Advanced, Final Report)
+              \                           /
+               +------------+------------+
+                            v
+Wave 14 (Verify): T-34 (Independent Snapshot-Diff Uninstall Verification)
+```
+
+### `T-30` — Install Ledger, Ownership Markers/Labels, Inventory Scanner & Reconciliation *(Backend/Infra)*
+- **Blockers:** `T-29`
+- **Spec Files:** `02` (`REQ-037`, `REQ-038`, `REQ-041`), `03`, `04`, `05`, `08`
+- **Scope:**
+  - Implement `packages/core/uninstall/ledger.ts`: append-only `install-ledger.jsonl` (schema in `04-data-model.md` §5) with `installId`, `action`, `kind`, `owner` (`sanctum` | `preexisting` | `user` | `windows`), path/registry/container descriptors, `bytes`/`sha256`, `verified`; `fsync` on write; torn-last-line tolerance; atomic compaction (10,000-line cap, latest per identity, never drop an existing item); no secrets/content.
+  - Implement `packages/core/uninstall/inventory.ts`: fixed catalog from `08-uninstall-inventory.md` + read-only scanner for install dirs, shortcuts, registry (uninstall/app/Run/Classes/Notifications), startup, scheduled tasks, wake timers, firewall, WER, temp, Electron `userData`/`cache`/`logs`/`crashDumps`, processes/listeners/pipes, Docker/Podman containers/images/volumes/networks, WSL distros, Ollama/LM Studio models, and Sanctum components; returns sizes + resolved ownership + conflicts.
+  - Add proof markers/labels: `.sanctum-owned` marker files with `installId`; container labels `io.sanctum.managed=true`, `io.sanctum.install-id`, `io.sanctum.component` on bot/SearXNG/Firecrawl creation; image labels where supported. Document legacy fallback (exact names + expected image + install path) for pre-label installs.
+  - Wire ledger writes into every current external create/adopt point: login item, data/temp dirs, backgrounds/uploads, bot volumes/containers, companion containers/images, exports/working-folder grants, and a single helper other features must call. Add an integration test fixture that fails if a module writes an external artifact without a ledger entry.
+  - Migration/adoption on first run after upgrade: scan known artifacts, append `adopt` with `owner: sanctum` only when proof is strong; record pre-existing Ollama/Podman/Docker/SearXNG as `preexisting`. **No deletion in this ticket.**
+  - Named Pipe APIs: `GET /v1/uninstall/inventory`, `GET /v1/uninstall/preview` (high-risk; `403 trusted_channel_required` over HTTP). Renderer may only receive the report, never raw delete commands.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/uninstall_ledger.test.ts` proves: create/adopt/delete/keep events round-trip; ledger survives daemon restart; torn last line ignored; compaction keeps one live entry per artifact and never drops an existing item; corrupt/forged entries are flagged; no secret/content fields are written.
+  2. `npm test -- tests/unit/uninstall_inventory.test.ts` (or integration fixture) proves the scanner finds every fixture artifact class from `08-uninstall-inventory.md` §4, computes sizes, marks pre-existing/user/windows items correctly, and reports ledger-vs-scan conflicts without deleting anything.
+  3. Container/image creation tests prove labels are present on new bot/SearXNG/Firecrawl resources; legacy unlabeled fixtures still resolve by exact name + expected image, never by prefix or `prune`.
+  4. `GET /v1/uninstall/inventory` and `/preview` return `403 trusted_channel_required` over loopback HTTP and succeed over Named Pipe.
+  5. `npm run typecheck`, `npm run lint`, `npm test` pass with zero boundary violations.
+
+### `T-31` — Uninstall Engine, NSIS Hooks, Silent/Keep-Data, Update Safety & Locked-File Handling *(Backend/Packaging)*
+- **Blockers:** `T-30`
+- **Spec Files:** `02` (`REQ-039`–`REQ-042`, `REQ-044`), `03`, `04`, `05`, `08`
+- **Scope:**
+  - Implement `packages/core/uninstall/engine.ts`: `buildPlan(selection, mode)` + `applyPlan(plan)` with `delete_all` / `keep_data` / `data_only` modes; merge manifest + ledger + live scan; ownership + path-safety guards (allowlist, reparse/UNC/root/user-profile refusal, no ancestor deletes); exact verified removal of files, shortcuts, registry keys/values, startup, protocol/notification/AUMID, firewall/tasks (only owned), WER (best effort), temp/caches, containers/images/volumes/networks (never `prune`), and models/components (only ledger-proven).
+  - Shutdown sequence: graceful app quit, daemon health/pipe stop, kill Sanctum child processes by command line/path (never other `node.exe`), stop/remove Sanctum containers, verify listeners/pipes gone.
+  - Locked files: retry/backoff; per-user `HKCU\...\RunOnce\SanctumCleanup-<jobId>` + `pending-cleanup-<jobId>.json` resume; `PendingFileRenameOperations` only when already elevated; `uninstall-result-<ts>.json` with Removed/Kept/Could not remove + reasons; partial exit `2`, fatal `4`.
+  - Headless CLI in `apps/uninstaller` (same engine): `--plan --json`, `--apply --yes`, `--keep-data`, `--keep-app`/`--data-only`, `--silent`, `--resume <job>`, `--result <path>`; no Electron/daemon dependency. Build a self-contained Windows executable (Node SEA or equivalent; decision recorded in `03`/`08` §14) for NSIS + standalone reuse.
+  - Packaging: NSIS installer writes `install-manifest.json`; `customUnInit`/`customUnInstall` macros return immediately on `${isUpdated}`/`--updated`; map `/S` + `--keep-data` (alias `/KEEP_DATA`); launch `--uninstall-page` when interactive with native fallback; run engine before removing the install shell; keep `deleteAppDataOnUninstall: false`; remove startup/RunOnce values created by Sanctum; delete `Uninstall.exe` last.
+  - Wire `POST /v1/uninstall/apply` (Named Pipe only) for Settings > Advanced `data_only` mode; backup offer is invoked through the existing backup path before apply.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/uninstall_engine.test.ts` proves: delete-all removes only Sanctum-owned fixtures; keep-data keeps `B1`–`B4` + bot volumes + backups + working folders; user-owned working folders/backups/`%APPDATA%\Sanctum\`/Ollama models/other containers/WSL distros are untouched; pre-existing `searxng/searxng:latest` is kept; path traversal/UNC/root/user-profile/reparse targets are refused; no `prune` command is ever issued; second run is a clean no-op; partial failure returns `2` and lists exact paths.
+  2. Locked-file test: hold a file handle, run apply, verify retries, `pending-cleanup` job + RunOnce value created, simulate next sign-in (`--resume`) removes it, result first reports `couldNotRemove` with the exact path and never claims success before removal.
+  3. `npm test -- tests/integration/update_preserves_data.test.ts` (or equivalent) proves an upgrade path (`--updated`/`${isUpdated}`) performs zero cleanup: data, routines, containers, images, ledger, and startup/registry entries survive; no `delete` events; new manifest points to v2.
+  4. `npm run package:win` builds the installer with the bundled engine; manual clean-account checks pass for UI uninstall, `/S`, `/S --keep-data`, double uninstall, and clean reinstall (captured for `T-34`).
+  5. `npm run typecheck`, `npm run lint`, `npm test` pass; no secrets or temp artifacts in git status.
+
+### `T-32` — Uninstall Checklist UI, Settings > Advanced "Delete all Sanctum data" & Final Report *(Frontend)*
+- **Blockers:** `T-30`, `T-31`
+- **Spec Files:** `02` (`REQ-039`, `REQ-040`, `REQ-044`), `06` (§12), `08`
+- **Scope:**
+  - Build the full-screen uninstall sheet per `06-ui-design.md` §12: grouped checklist with sizes, all removable rows checked by default, disabled kept rows with reasons (pre-existing Ollama/Docker/Podman/WSL/models/components, working folders, backups, `%APPDATA%\Sanctum\`), **Export a backup first**, plain-words confirmation, per-row progress, and final **Removed / Kept (yours) / Could not remove** report with exact paths, reasons, `Copy details`, `Try again`, and `Restart to finish` when a resume job exists.
+  - Support entry from Settings > Advanced (`Uninstall Sanctum...`) and from `--uninstall-page` (same component; no daemon required for rendering the final report/result JSON). Fallback when inventory API is unavailable: show a calm error with `Retry` and a path to the standalone cleanup tool; never fake success.
+  - Add **Delete all Sanctum data** in Settings > Advanced using the same sheet in `data_only` mode, with typed/checked confirmation, backup offer, and the secure-wipe disclaimer; app remains installed.
+  - Accessibility: keyboard rows/checkboxes, `Esc` cancel before apply, focus rings, `aria-live` progress, reduced motion, Light/Dark AA, `820×580`.
+  - Frontend only: consume `T-30`/`T-31` contracts over preload/Named Pipe; no deletion logic in the renderer.
+- **Acceptance Criteria:**
+  1. `npm run test:e2e -- tests/e2e/uninstall_ui.spec.ts` proves: checklist groups/sizes; all removable checked; pre-existing/kept rows disabled with reasons; backup CTA invoked; cancel deletes nothing; confirmation copy; progress states; final three groups with exact paths; partial result shows `Could not remove` and never an "all clean" state; `Esc`/keyboard/`820×580`/reduced motion; zero outbound non-localhost requests.
+  2. `npm run test:e2e -- tests/e2e/uninstall_ui.spec.ts` (same or separate case) proves Settings > Advanced **Delete all Sanctum data** uses the same sheet in data-only mode, requires confirmation, offers backup, deletes data via the backend mock, and leaves the app installed.
+  3. Design verification: Light/Dark screenshots for checklist, progress, final report, and data-only confirmation pass `06-ui-design.md` (AA >= 4.5:1, no gradients/glass/emoji, flat rows, no nested cards).
+
+### `T-33` — Standalone Cleanup Tool for Orphaned or Hand-Deleted Installs *(Tooling)*
+- **Blockers:** `T-30`, `T-31`
+- **Spec Files:** `02` (`REQ-043`), `05`, `06` (§12.4), `08`
+- **Scope:**
+  - Package the same engine CLI as a portable `sanctum-cleanup` executable/zip (no installer, no daemon, no Node requirement, no telemetry). It must run when the app, ledger, manifest, and installer are gone.
+  - Scan-first UI/report: every found artifact grouped by inventory ID with owner chip (`Sanctum`, `Already here`, `Yours`, `Windows`), path, size, and reason. Nothing is deleted before **"Delete selected"**; ambiguous items start unchecked; pre-existing/user/Windows rows are disabled.
+  - Finds install dirs (current + legacy .NET `Programs\Sanctum`), registry keys/values, Run/RunOnce, shortcuts, updater cache, `%APPDATA%\SanctumDesktop`, Electron profile/caches/logs/crash, temp `sanctum-*`, WER, containers/images/volumes by labels/exact names, tasks/firewall/protocol/notifications, and models/components (report only; never delete user models). Flags the unrelated `~/Desktop/Sanctum` source repo but never touches it.
+  - Offers **"Save a copy of my Sanctum data first"** before data deletion (zip/copy to a user-chosen folder) and the same result report/disclaimer. Optional explicit "Restart as administrator" only for items that need it.
+  - Publish SHA-256 alongside the download; sign when release signing is enabled.
+- **Acceptance Criteria:**
+  1. `npm test -- tests/integration/cleanup_tool.test.ts` proves: scan finds every orphan fixture (registry, Run, shortcuts, appdata/localappdata, temp, WER, containers/images/volumes); deletes only explicitly selected items; leaves pre-existing apps/models/containers/WSL distros/`%APPDATA%\Sanctum\`/backups/working folders untouched; second run finds nothing; no `prune`; path-safety rejects unrelated roots.
+  2. Manual verification on a throwaway account where the app was hand-deleted: tool lists leftovers first, deletion requires confirmation, "Save a copy" works, result report is honest, no admin prompt for per-user items.
+  3. `npm run typecheck`, `npm run lint`, `npm test` pass; the portable artifact is built and its SHA-256 recorded.
+
+### `T-34` — Independent Snapshot-Diff Uninstall Verification *(Fresh Agents Only — No Feature Code)*
+- **Blockers:** `T-31`, `T-32`, `T-33`
+- **Spec Files:** `02` (`REQ-045`), `05`, `07`, `08`
+- **Scope:**
+  - A fresh agent who did not write any uninstall code performs the full method in `08-uninstall-inventory.md` §2/§11 on a throwaway Windows 11 VM or a dedicated local account. Never use the user's real profile, documents, containers, or models.
+  - Run `scripts/uninstall-snapshot.ps1 -Label before` / `after` and classify every diff hit (`sanctum-created`, `kept-user`, `windows-managed`, `unrelated`).
+  - Execute all 14 scenarios in `08-uninstall-inventory.md` §11: UI uninstall, running app + bot container + routine/wake timer, silent, keep-data, update-in-place, clean reinstall, double uninstall, locked file, partial failure, standalone cleanup, user-owned guard, Settings > Advanced data deletion, zero network, no Admin.
+  - Verify honest reporting: no "success" while `couldNotRemove` is non-empty; exact paths; secure-wipe disclaimer; result JSON matches the UI.
+  - Compare against a saved baseline and record captured artifacts outside git or under git-ignored `artifacts/`.
+- **Acceptance Criteria:**
+  1. All 14 scenarios pass with captured snapshots, result JSON, logs, and Light/Dark screenshots.
+  2. Post-uninstall diff has **zero** `sanctum-created` entries except items the user explicitly kept; `kept-user` and `windows-managed` entries match the report and §12.
+  3. Update scenario proves data/containers/images survive and no cleanup events are written.
+  4. The verifier is independent (did not author `T-30`–`T-33`) and signs off with a written report; any failure reopens the owning ticket instead of being waived.

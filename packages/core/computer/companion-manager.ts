@@ -2,7 +2,16 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CompanionName, CompanionStatus } from '@sanctum/contracts';
+import type {
+  CompanionName,
+  CompanionStatus,
+  OwnershipRecorder,
+} from '@sanctum/contracts';
+import {
+  resolveProcessInstallId,
+  sanctumContainerLabelArgs,
+  sanctumContainerLabels,
+} from '@sanctum/contracts';
 import { DEFAULT_BOT_IMAGE, defaultExec, type ExecFn } from './wsl-runtime-base.js';
 
 export const DEFAULT_DOCKER_DESKTOP_EXE =
@@ -28,6 +37,7 @@ export interface CompanionManagerOptions {
   readonly fetchImpl?: typeof fetch;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly platform?: NodeJS.Platform;
+  readonly ownership?: OwnershipRecorder;
 }
 
 function defaultSpawnDetached(exePath: string): void {
@@ -76,6 +86,7 @@ export class CompanionManager {
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly platform: NodeJS.Platform;
+  private readonly ownership?: OwnershipRecorder;
 
   private readonly inFlightStarts = new Map<CompanionName, Promise<CompanionStatus>>();
 
@@ -97,6 +108,7 @@ export class CompanionManager {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.sleep = options.sleep ?? defaultSleep;
     this.platform = options.platform ?? process.platform;
+    this.ownership = options.ownership;
   }
 
   public getSearxngUrl(): string {
@@ -251,6 +263,67 @@ export class CompanionManager {
     };
   }
 
+  private labelArgs(component: string): string[] {
+    return sanctumContainerLabelArgs(
+      this.ownership?.installId ?? resolveProcessInstallId(),
+      component,
+    );
+  }
+
+  private async imagePresent(image: string): Promise<boolean> {
+    const inspect = await this.execFn('docker', ['image', 'inspect', image], { timeoutMs: 10_000 });
+    return inspect.exitCode === 0;
+  }
+
+  private recordImage(image: string, owner: 'sanctum' | 'preexisting', details?: Record<string, unknown>): void {
+    if (!this.ownership) return;
+    try {
+      this.ownership.recordOwnership({
+        installId: this.ownership.installId,
+        action: owner === 'sanctum' ? 'create' : 'adopt',
+        kind: 'image',
+        owner,
+        container: {
+          engine: 'docker',
+          name: image,
+          image,
+          labels: sanctumContainerLabels(this.ownership.installId, image),
+        },
+        verified: true,
+        details,
+      });
+    } catch {
+      // Ownership bookkeeping must never block starting a companion.
+    }
+  }
+
+  private recordContainer(
+    component: 'searxng' | 'firecrawl',
+    name: string,
+    image: string,
+    containerId?: string,
+  ): void {
+    if (!this.ownership) return;
+    try {
+      this.ownership.recordOwnership({
+        installId: this.ownership.installId,
+        action: 'create',
+        kind: 'container',
+        owner: 'sanctum',
+        container: {
+          engine: 'docker',
+          name,
+          ...(containerId ? { id: containerId } : {}),
+          image,
+          labels: sanctumContainerLabels(this.ownership.installId, component),
+        },
+        verified: true,
+      });
+    } catch {
+      // Ownership bookkeeping must never block starting a companion.
+    }
+  }
+
   public async ensureSearxng(): Promise<CompanionStatus> {
     const url = this.getSearxngUrl();
     if (await this.isSearxngHealthy()) {
@@ -273,6 +346,7 @@ export class CompanionManager {
     }
 
     const settingsPath = this.ensureSearxngSettingsFile();
+    const imageExisted = await this.imagePresent(this.searxngImage);
     await this.execFn('docker', ['rm', '-f', SEARXNG_CONTAINER_NAME], { timeoutMs: 10_000 }).catch(
       () => undefined,
     );
@@ -286,6 +360,7 @@ export class CompanionManager {
         SEARXNG_CONTAINER_NAME,
         '--restart',
         'unless-stopped',
+        ...this.labelArgs('searxng'),
         '-p',
         `127.0.0.1:${this.searxngPort}:8080`,
         '-v',
@@ -303,6 +378,15 @@ export class CompanionManager {
         detail: `Failed to start ${SEARXNG_CONTAINER_NAME}: ${runRes.stderr.trim() || runRes.stdout.trim()}`,
       };
     }
+    this.recordImage(this.searxngImage, imageExisted ? 'preexisting' : 'sanctum', {
+      pulled: !imageExisted,
+    });
+    this.recordContainer(
+      'searxng',
+      SEARXNG_CONTAINER_NAME,
+      this.searxngImage,
+      runRes.stdout.trim().split(/\r?\n/)[0],
+    );
 
     // Poll until SearXNG responds to JSON search
     const deadline = Date.now() + 25_000;
@@ -363,7 +447,7 @@ export class CompanionManager {
       }
       const buildRes = await this.execFn(
         'docker',
-        ['build', '-t', this.firecrawlImage, dockerfileDir],
+        ['build', ...this.labelArgs('firecrawl'), '-t', this.firecrawlImage, dockerfileDir],
         { timeoutMs: 600_000 },
       );
       if (buildRes.exitCode !== 0) {
@@ -374,6 +458,7 @@ export class CompanionManager {
           detail: `Firecrawl Local build failed (built-in local reader remains active): ${(buildRes.stderr || buildRes.stdout).trim().slice(0, 300)}`,
         };
       }
+      this.recordImage(this.firecrawlImage, 'sanctum', { built: true });
     }
 
     const token = this.getFirecrawlToken();
@@ -390,6 +475,7 @@ export class CompanionManager {
         FIRECRAWL_CONTAINER_NAME,
         '--restart',
         'unless-stopped',
+        ...this.labelArgs('firecrawl'),
         '-p',
         `127.0.0.1:${this.firecrawlPort}:3002`,
         '-e',
@@ -409,6 +495,12 @@ export class CompanionManager {
         detail: `Failed to start ${FIRECRAWL_CONTAINER_NAME}: ${runRes.stderr.trim() || runRes.stdout.trim()}`,
       };
     }
+    this.recordContainer(
+      'firecrawl',
+      FIRECRAWL_CONTAINER_NAME,
+      this.firecrawlImage,
+      runRes.stdout.trim().split(/\r?\n/)[0],
+    );
 
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
@@ -461,9 +553,11 @@ export class CompanionManager {
       };
     }
 
-    const buildRes = await this.execFn('docker', ['build', '-t', this.botImageName, imageDir], {
-      timeoutMs: 600_000,
-    });
+    const buildRes = await this.execFn(
+      'docker',
+      ['build', ...this.labelArgs('bot_image'), '-t', this.botImageName, imageDir],
+      { timeoutMs: 600_000 },
+    );
     if (buildRes.exitCode !== 0) {
       return {
         name: 'bot_image',
@@ -471,6 +565,7 @@ export class CompanionManager {
         detail: `Failed to build ${this.botImageName}: ${(buildRes.stderr || buildRes.stdout).trim().slice(0, 300)}`,
       };
     }
+    this.recordImage(this.botImageName, 'sanctum', { built: true });
 
     return {
       name: 'bot_image',

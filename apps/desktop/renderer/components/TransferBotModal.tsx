@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRightLeft, Plus, Trash2, X } from 'lucide-react';
 import type { Bot, BotDeletePreview } from '@sanctum/contracts';
+import { UiSelect } from './UiSelect.js';
 
 interface TransferBotModalProps {
   readonly sourceBot: Bot;
@@ -118,19 +119,18 @@ export function TransferBotModal({
             <label htmlFor="transfer-target-select" className="form-label">
               Move chats &amp; memories into
             </label>
-            <select
+            <UiSelect
               id="transfer-target-select"
-              data-testid="transfer-target-select"
+              testId="transfer-target-select"
+              ariaLabel="Move chats and memories into"
               className="settings-select"
               value={targetBotId}
-              onChange={(e) => setTargetBotId(e.target.value)}
-            >
-              {targetBots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name} ({bot.modelId})
-                </option>
-              ))}
-            </select>
+              onChange={(next) => setTargetBotId(next)}
+              options={targetBots.map((bot) => ({
+                value: bot.id,
+                label: `${bot.name} (${bot.modelId})`,
+              }))}
+            />
           </div>
         ) : (
           <div className="settings-notice warn">

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { app } from 'electron';
+import { SANCTUM_DATA_DIR_NAME } from '@sanctum/contracts';
+import { migrateLegacyDesktopDataDir } from './install-ledger.js';
 
 export interface LaunchedDaemonInfo {
   readonly httpUrl: string;
@@ -65,12 +67,20 @@ function resolveDaemonCliPath(desktopRoot: string): string | null {
 }
 
 export async function ensureLocalDaemon(desktopRoot: string): Promise<LaunchedDaemonInfo> {
-  const dataDir = path.join(app.getPath('appData'), 'SanctumDesktop');
+  const appDataDir = app.getPath('appData');
+  migrateLegacyDesktopDataDir(appDataDir);
+  const dataDir = path.join(appDataDir, SANCTUM_DATA_DIR_NAME);
   fs.mkdirSync(dataDir, { recursive: true });
-  const runtimePath = path.join(dataDir, 'runtime.json');
 
-  // 1. Reconnect to an already-running local daemon if healthy
-  if (fs.existsSync(runtimePath)) {
+  // 1. Reconnect to an already-running local daemon if healthy. The legacy
+  // folder is checked too: while its daemon is alive migration is refused,
+  // and spawning a second daemon against the new root must never happen.
+  const runtimeCandidates = [
+    path.join(dataDir, 'runtime.json'),
+    path.join(appDataDir, 'SanctumDesktop', 'runtime.json'),
+  ];
+  for (const runtimePath of runtimeCandidates) {
+    if (!fs.existsSync(runtimePath)) continue;
     try {
       const parsed = JSON.parse(fs.readFileSync(runtimePath, 'utf8')) as RuntimeJson;
       if (parsed.httpUrl && parsed.pipePath && parsed.bearerToken) {
@@ -85,7 +95,7 @@ export async function ensureLocalDaemon(desktopRoot: string): Promise<LaunchedDa
         }
       }
     } catch {
-      // Stale or corrupt runtime.json — spawn a fresh daemon below
+      // Stale or corrupt runtime.json — try the next candidate / spawn below
     }
   }
 
