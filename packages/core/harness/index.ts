@@ -93,3 +93,14 @@ export {
   type DiffHunkFile,
   type ReviewPrepassFinding,
 } from './coding-pipeline.js';
+export {
+  routeAssistantMode,
+  isResearchHeavyPrompt,
+  buildAssistantModePrompt,
+  detectMemorySuggestion,
+  compactConversationHistory,
+  generateThreadTitle,
+  isAssistantToolAllowed,
+  type AssistantMode,
+  type MemorySuggestion,
+} from './assistant-role.js';

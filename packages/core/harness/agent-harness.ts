@@ -81,6 +81,12 @@ import {
   type CodingComplete,
   type CodingServices,
 } from './coding-pipeline.js';
+import {
+  buildAssistantModePrompt,
+  compactConversationHistory,
+  detectMemorySuggestion,
+  isAssistantToolAllowed,
+} from './assistant-role.js';
 import type {
   CodeRunOptions,
   InboxRunOptions,
@@ -1572,8 +1578,13 @@ export class AgentHarness {
       prioritizedTools.unshift(readSkillTool);
     }
 
+    const filteredTools =
+      bot?.roleId === 'assistant'
+        ? prioritizedTools.filter((t) => isAssistantToolAllowed(t.name, bot.roleSettings))
+        : prioritizedTools;
+
     return {
-      activeTools: prioritizedTools.slice(0, maxTools),
+      activeTools: filteredTools.slice(0, maxTools),
       allKnownTools,
     };
   }
@@ -1816,13 +1827,20 @@ export class AgentHarness {
         : '';
       const enabledSkills = this.repos.botSkills.listEnabledInstalledForBot(botId);
       const skillsSection = formatSkillSummarySection(enabledSkills);
+      let assistantSection = '';
+      if (!bot.isChiefOfStaff && bot.roleId === 'assistant') {
+        const modeInfo = buildAssistantModePrompt(queryText, bot.roleSettings);
+        const runRow = this.repos.runs.getById(runId);
+        const memSug = detectMemorySuggestion(queryText, Boolean(runRow?.tainted));
+        assistantSection = `\n\n${modeInfo.promptAddendum}${memSug ? `\n${memSug.promptLine}` : ''}`;
+      }
       const systemPrompt = bot.isChiefOfStaff
         ? `${CHIEF_OF_STAFF_INSTRUCTIONS}${
             bot.instructions && bot.instructions.trim() && bot.instructions.trim() !== CHIEF_OF_STAFF_INSTRUCTIONS
               ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
               : ''
           }${memorySection}${verificationRule}`
-        : `${composeBotPersona(bot)}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
+        : `${composeBotPersona(bot)}${assistantSection}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -1845,6 +1863,13 @@ export class AgentHarness {
           } else {
             messages.push({ role: 'assistant', content: msg.contentMd });
           }
+        }
+      }
+
+      if (bot.roleId === 'assistant') {
+        const compacted = compactConversationHistory(messages, caps.contextLength);
+        if (compacted.compacted) {
+          messages.splice(0, messages.length, ...compacted.messages);
         }
       }
 

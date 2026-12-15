@@ -28,6 +28,8 @@ export const RoleSettingsSchema = z.object({
   vipSenders: z.array(z.string().min(1).max(200)).max(100).optional(),
   /** Inbox role muted sender emails/domains. */
   mutedSenders: z.array(z.string().min(1).max(200)).max(200).optional(),
+  /** Assistant role optional web lookup ("Look things up", spec/09 §7.2). Default false. */
+  allowWebLookup: z.boolean().optional(),
 });
 export type RoleSettings = z.infer<typeof RoleSettingsSchema>;
 
