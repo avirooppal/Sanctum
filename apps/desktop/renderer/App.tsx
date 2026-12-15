@@ -29,6 +29,8 @@ import type {
 } from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
+import { RoleBadge } from './components/RoleBadge.js';
+import { getRoleProfile, type CodeMode, type ResearchDepth } from '@sanctum/contracts';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
 import { CreateBotModal } from './components/CreateBotModal.js';
@@ -233,6 +235,8 @@ export function App() {
   const [offlineMode, setOfflineMode] = useState(false);
   const [draftBySlot, setDraftBySlot] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
+  const [researchDepth, setResearchDepth] = useState<ResearchDepth>('quick');
+  const [codeMode, setCodeMode] = useState<CodeMode>('build');
   const [sendingThreadId, setSendingThreadId] = useState<string | null>(null);
 
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
@@ -917,6 +921,17 @@ export function App() {
             setStreamingByThread((prev) => ({
               ...prev,
               [ev.threadId!]: (prev[ev.threadId!] ?? '') + ev.text,
+            }));
+          }
+          break;
+        }
+        case 'stage.update': {
+          if (ev.threadId) {
+            const label = ev.stage.replace(/_/g, ' ');
+            const text = ev.message ? `${label}: ${ev.message}` : `${label} (${ev.status})`;
+            setStepProgressByThread((prev) => ({
+              ...prev,
+              [ev.threadId!]: text,
             }));
           }
           break;
@@ -2088,7 +2103,18 @@ export function App() {
     setSendingThreadId(targetThreadId);
     try {
       const idempotencyKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await window.sanctum.sendMessage(targetThreadId, payload, idempotencyKey);
+      const roleOptions =
+        selectedBot?.roleId === 'researcher'
+          ? { research: { depth: researchDepth } }
+          : selectedBot?.roleId === 'coding_buddy'
+            ? { coding: { mode: codeMode } }
+            : undefined;
+      const res = await window.sanctum.sendMessage(
+        targetThreadId,
+        payload,
+        idempotencyKey,
+        roleOptions,
+      );
       if (!res.ok) {
         setErrorBanner('Message could not be sent.');
         setDraftForSlot(botId, slot, text);
@@ -2542,6 +2568,7 @@ export function App() {
             >
               <BotAvatar bot={selectedBot} theme={theme} size={24} />
               <span>{selectedBot.name}</span>
+              <RoleBadge roleId={selectedBot.roleId} />
               {selectedBot.status === 'working' && (
                 <>
                   <span className="status-dot working" aria-label="Working" />
@@ -2692,8 +2719,53 @@ export function App() {
                       {selectedBot.name} · Workspace {activeSlot}
                     </div>
                     <div className="empty-state-sub">
-                      {selectedBot.job || 'Send a message below to start a new chat in this slot.'}
+                      {getRoleProfile(selectedBot.roleId ?? 'custom')?.ui.emptyState ||
+                        selectedBot.job ||
+                        'Send a message below to start a new chat in this slot.'}
                     </div>
+                    {selectedBot.roleId === 'assistant' && (
+                      <div className="role-quick-chips" data-testid="sage-quick-chips">
+                        {['Rewrite this clearly: ', 'Explain simply: ', 'Brainstorm ideas for '].map(
+                          (prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              className="role-quick-chip"
+                              onClick={() => setDraftForSlot(selectedBot.id, activeSlot, prompt)}
+                            >
+                              {prompt.replace(/[: ]+$/, '')}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    )}
+                    {selectedBot.roleId === 'inbox_helper' && (
+                      <div className="role-quick-chips" data-testid="dawn-quick-chips">
+                        <button
+                          type="button"
+                          className="role-quick-chip"
+                          onClick={() =>
+                            setDraftForSlot(selectedBot.id, activeSlot, 'Run my morning inbox digest')
+                          }
+                        >
+                          Run morning digest
+                        </button>
+                      </div>
+                    )}
+                    {selectedBot.roleId === 'coding_buddy' && (
+                      <div className="role-quick-chips" data-testid="forge-quick-chips">
+                        <button
+                          type="button"
+                          className="role-quick-chip"
+                          onClick={() => {
+                            setCodeMode('review');
+                            setDraftForSlot(selectedBot.id, activeSlot, 'Review my changes');
+                          }}
+                        >
+                          Review my changes
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2949,6 +3021,70 @@ export function App() {
             </div>
 
             <div className="composer-wrap">
+              {selectedBot.roleId === 'researcher' && (
+                <div className="role-composer-bar" data-testid="research-composer-bar">
+                  <span className="role-composer-label">Depth</span>
+                  <div className="role-segmented" role="radiogroup" aria-label="Research depth">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={researchDepth === 'quick'}
+                      data-testid="research-depth-quick"
+                      className={`role-seg-btn ${researchDepth === 'quick' ? 'active' : ''}`}
+                      onClick={() => setResearchDepth('quick')}
+                    >
+                      Quick
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={researchDepth === 'deep'}
+                      data-testid="research-depth-deep"
+                      className={`role-seg-btn ${researchDepth === 'deep' ? 'active' : ''}`}
+                      onClick={() => setResearchDepth('deep')}
+                    >
+                      Deep
+                    </button>
+                  </div>
+                </div>
+              )}
+              {selectedBot.roleId === 'coding_buddy' && (
+                <div className="role-composer-bar" data-testid="coding-composer-bar">
+                  <span className="role-composer-label">Mode</span>
+                  <div className="role-segmented" role="radiogroup" aria-label="Coding mode">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={codeMode === 'build'}
+                      data-testid="coding-mode-build"
+                      className={`role-seg-btn ${codeMode === 'build' ? 'active' : ''}`}
+                      onClick={() => setCodeMode('build')}
+                    >
+                      Build
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={codeMode === 'review'}
+                      data-testid="coding-mode-review"
+                      className={`role-seg-btn ${codeMode === 'review' ? 'active' : ''}`}
+                      onClick={() => setCodeMode('review')}
+                    >
+                      Review
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="role-quick-chip"
+                    onClick={() => {
+                      setCodeMode('review');
+                      setDraftForSlot(selectedBot.id, activeSlot, 'Review my changes');
+                    }}
+                  >
+                    Review my changes
+                  </button>
+                </div>
+              )}
               {slashMatches.length > 0 && (
                 <div className="slash-menu" role="listbox" aria-label="Slash commands" data-testid="slash-menu">
                   {slashMatches.map((item, idx) => (

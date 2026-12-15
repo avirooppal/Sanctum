@@ -11,10 +11,16 @@ import type {
   BotSkill,
   BotVoiceProvider,
   ChatBackground,
+  CodeRunOptions,
+  CodeSession,
   CompanionName,
   CompanionStatus,
   ComputerSession,
   DiscoveredRuntime,
+  InboxDigest,
+  InboxDraft,
+  InboxItem,
+  InboxRunOptions,
   InstalledSkill,
   Integration,
   IntegrationKind,
@@ -30,6 +36,14 @@ import type {
   PairingCodeInfo,
   ProtocolEvent,
   ProviderId,
+  ResearchClaim,
+  ResearchJob,
+  ResearchRunOptions,
+  ResearchSource,
+  ReviewFinding,
+  ReviewFindingStatus,
+  RoleId,
+  RoleSettings,
   RoomSummary,
   Routine,
   RoutineTriggerType,
@@ -43,6 +57,7 @@ import type {
   Thread,
   ToolInvocation,
   UsageDaily,
+  VoiceProfile,
   WorkingFolderMode,
 } from '@sanctum/contracts';
 
@@ -95,6 +110,10 @@ export interface CreateBotInput {
   readonly voiceId?: string | null;
   readonly voiceTtsUrl?: string | null;
   readonly voiceSttUrl?: string | null;
+  readonly roleId?: RoleId;
+  readonly roleSettings?: RoleSettings | null;
+  readonly workingFolderMode?: WorkingFolderMode;
+  readonly workingFolderPath?: string | null;
 }
 
 export interface SkillScriptFile {
@@ -481,7 +500,49 @@ export interface SanctumBridgeApi {
     threadId: string,
     contentMd: string,
     idempotencyKey?: string,
+    roleOptions?: {
+      research?: ResearchRunOptions;
+      inbox?: InboxRunOptions;
+      coding?: CodeRunOptions;
+    },
   ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; deduplicated?: boolean; messageText?: string }>>;
+  readonly listResearchJobs?: (botId: string) => Promise<DaemonIpcResponse<{ jobs?: ResearchJob[] }>>;
+  readonly getResearchJob?: (jobId: string) => Promise<
+    DaemonIpcResponse<{
+      job?: ResearchJob;
+      sources?: ResearchSource[];
+      claims?: ResearchClaim[];
+      reportMarkdown?: string | null;
+    }>
+  >;
+  readonly listInboxDigests?: (botId: string) => Promise<DaemonIpcResponse<{ digests?: InboxDigest[] }>>;
+  readonly getInboxDigest?: (
+    botId: string,
+    digestId: string,
+  ) => Promise<DaemonIpcResponse<{ digest?: InboxDigest; items?: InboxItem[]; drafts?: InboxDraft[] }>>;
+  readonly getInboxVoiceProfile?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ profile?: VoiceProfile | null }>>;
+  readonly buildInboxVoiceProfile?: (
+    botId: string,
+    includeInBackup?: boolean,
+  ) => Promise<DaemonIpcResponse<{ profile?: VoiceProfile; message?: string }>>;
+  readonly deleteInboxVoiceProfile?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean }>>;
+  readonly createDefaultInboxRoutine?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ routine?: Routine; message?: string }>>;
+  readonly listCodeSessions?: (botId: string) => Promise<DaemonIpcResponse<{ sessions?: CodeSession[] }>>;
+  readonly getCodeSession?: (
+    botId: string,
+    sessionId: string,
+  ) => Promise<DaemonIpcResponse<{ session?: CodeSession; findings?: ReviewFinding[] }>>;
+  readonly updateCodeFindingStatus?: (
+    botId: string,
+    findingId: string,
+    status: ReviewFindingStatus,
+  ) => Promise<DaemonIpcResponse<{ finding?: ReviewFinding }>>;
   readonly editUserMessage: (
     threadId: string,
     messageId: string,
@@ -917,8 +978,25 @@ const sanctumApi: SanctumBridgeApi = {
   rewindCheckpoint: (botId, checkpointId) =>
     ipcRenderer.invoke('sanctum:rewind-checkpoint', botId, checkpointId),
   openExternalSafe: (url) => ipcRenderer.invoke('sanctum:open-external-safe', url),
-  sendMessage: (threadId, contentMd, idempotencyKey) =>
-    ipcRenderer.invoke('sanctum:send-message', threadId, contentMd, idempotencyKey),
+  sendMessage: (threadId, contentMd, idempotencyKey, roleOptions) =>
+    ipcRenderer.invoke('sanctum:send-message', threadId, contentMd, idempotencyKey, roleOptions),
+  listResearchJobs: (botId) => ipcRenderer.invoke('sanctum:list-research-jobs', botId),
+  getResearchJob: (jobId) => ipcRenderer.invoke('sanctum:get-research-job', jobId),
+  listInboxDigests: (botId) => ipcRenderer.invoke('sanctum:list-inbox-digests', botId),
+  getInboxDigest: (botId, digestId) =>
+    ipcRenderer.invoke('sanctum:get-inbox-digest', botId, digestId),
+  getInboxVoiceProfile: (botId) => ipcRenderer.invoke('sanctum:get-inbox-voice-profile', botId),
+  buildInboxVoiceProfile: (botId, includeInBackup) =>
+    ipcRenderer.invoke('sanctum:build-inbox-voice-profile', botId, includeInBackup),
+  deleteInboxVoiceProfile: (botId) =>
+    ipcRenderer.invoke('sanctum:delete-inbox-voice-profile', botId),
+  createDefaultInboxRoutine: (botId) =>
+    ipcRenderer.invoke('sanctum:create-default-inbox-routine', botId),
+  listCodeSessions: (botId) => ipcRenderer.invoke('sanctum:list-code-sessions', botId),
+  getCodeSession: (botId, sessionId) =>
+    ipcRenderer.invoke('sanctum:get-code-session', botId, sessionId),
+  updateCodeFindingStatus: (botId, findingId, status) =>
+    ipcRenderer.invoke('sanctum:update-code-finding-status', botId, findingId, status),
   editUserMessage: (threadId, messageId, contentMd) =>
     ipcRenderer.invoke('sanctum:edit-user-message', threadId, messageId, contentMd),
   deleteUserMessage: (threadId, messageId) =>

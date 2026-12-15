@@ -678,13 +678,78 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
       threadId: string,
       contentMd: string,
       idempotencyKey?: string,
+      roleOptions?: Record<string, unknown>,
     ) => {
       return requireDaemon().httpRequest(
         'POST',
         `/v1/threads/${encodeURIComponent(threadId)}/messages`,
-        { contentMd, ...(idempotencyKey ? { idempotencyKey } : {}) },
+        {
+          contentMd,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+          ...(roleOptions ?? {}),
+        },
       );
     },
+  );
+
+  // --- Role-specialized bot routes (T-40..T-43) ---
+  ipcMain.handle('sanctum:list-research-jobs', async (_event, botId: string) =>
+    requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/research-jobs`),
+  );
+  ipcMain.handle('sanctum:get-research-job', async (_event, jobId: string) =>
+    requireDaemon().httpRequest('GET', `/v1/research-jobs/${encodeURIComponent(jobId)}`),
+  );
+  ipcMain.handle('sanctum:list-inbox-digests', async (_event, botId: string) =>
+    requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/inbox/digests`),
+  );
+  ipcMain.handle('sanctum:get-inbox-digest', async (_event, botId: string, digestId: string) =>
+    requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/inbox/digests/${encodeURIComponent(digestId)}`,
+    ),
+  );
+  ipcMain.handle('sanctum:get-inbox-voice-profile', async (_event, botId: string) =>
+    requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/inbox/voice-profile`),
+  );
+  ipcMain.handle(
+    'sanctum:build-inbox-voice-profile',
+    async (_event, botId: string, includeInBackup = false) =>
+      requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/inbox/voice-profile/build`,
+        { includeInBackup },
+      ),
+  );
+  ipcMain.handle('sanctum:delete-inbox-voice-profile', async (_event, botId: string) =>
+    requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/bots/${encodeURIComponent(botId)}/inbox/voice-profile`,
+    ),
+  );
+  ipcMain.handle('sanctum:create-default-inbox-routine', async (_event, botId: string) =>
+    requireDaemon().pipeRequest(
+      'POST',
+      `/v1/bots/${encodeURIComponent(botId)}/inbox/routine/default`,
+      {},
+    ),
+  );
+  ipcMain.handle('sanctum:list-code-sessions', async (_event, botId: string) =>
+    requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/code/sessions`),
+  );
+  ipcMain.handle('sanctum:get-code-session', async (_event, botId: string, sessionId: string) =>
+    requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/code/sessions/${encodeURIComponent(sessionId)}`,
+    ),
+  );
+  ipcMain.handle(
+    'sanctum:update-code-finding-status',
+    async (_event, botId: string, findingId: string, status: string) =>
+      requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/code/findings/${encodeURIComponent(findingId)}/status`,
+        { status },
+      ),
   );
 
   ipcMain.handle('sanctum:subscribe-thread', (_event, threadId: string, afterSeq = 0) => {

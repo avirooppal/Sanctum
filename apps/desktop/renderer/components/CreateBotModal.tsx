@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
-import type { Bot, ProviderId } from '@sanctum/contracts';
+import { Code2, FolderOpen, Mail, MessageSquare, Search, Sliders, X } from 'lucide-react';
+import {
+  ROLE_PROFILES,
+  getRoleProfile,
+  type Bot,
+  type ProviderId,
+  type RoleId,
+} from '@sanctum/contracts';
 import {
   BOT_ACCENTS,
   BOT_AVATARS,
@@ -50,6 +56,10 @@ export function CreateBotModal({
   onUpdate,
 }: CreateBotModalProps) {
   const isEdit = Boolean(initialBot);
+  const [roleId, setRoleId] = useState<RoleId>(initialBot?.roleId ?? 'custom');
+  const [workingFolderPath, setWorkingFolderPath] = useState<string>(
+    initialBot?.workingFolderPath ?? '',
+  );
   const [quickPrompt, setQuickPrompt] = useState('');
   const [name, setName] = useState(initialBot?.name ?? '');
   const [job, setJob] = useState(initialBot?.job ?? '');
@@ -74,11 +84,50 @@ export function CreateBotModal({
     }
   };
 
+  const selectedRole = getRoleProfile(roleId);
+
+  const handleSelectRole = (next: RoleId) => {
+    setRoleId(next);
+    const prof = getRoleProfile(next);
+    if (prof) {
+      setName(prof.displayName);
+      setJob(prof.job);
+      setInstructions('');
+      setAccent(
+        next === 'researcher'
+          ? 'cobalt'
+          : next === 'inbox_helper'
+            ? 'terracotta'
+            : next === 'coding_buddy'
+              ? 'emerald'
+              : 'violet',
+      );
+    }
+  };
+
+  const handlePickFolder = async () => {
+    const res = await window.sanctum.pickFolder();
+    if (!res.canceled && res.folderPath) {
+      setWorkingFolderPath(res.folderPath);
+    }
+  };
+
+  const modelParamMatch = /:(\d+(?:\.\d+)?)b\b/i.exec(modelId);
+  const modelParamsB = modelParamMatch?.[1] ? parseFloat(modelParamMatch[1]) : null;
+  const showSmallModelWarn =
+    selectedRole &&
+    modelParamsB !== null &&
+    modelParamsB < selectedRole.recommendedMinModelBillions;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const finalName = name.trim();
     if (!finalName) {
       setError('Give your bot a name.');
+      return;
+    }
+    if (!isEdit && selectedRole?.defaults.requiresWorkingFolder && !workingFolderPath.trim()) {
+      setError(`${selectedRole.displayName} needs a working folder. Pick a folder to continue.`);
       return;
     }
     setSubmitting(true);
@@ -90,7 +139,9 @@ export function CreateBotModal({
           job: job.trim() || 'General assistant',
           instructions:
             instructions.trim() ||
-            `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
+            (selectedRole
+              ? ''
+              : `You are ${finalName}. Help the user clearly and ask before taking external actions.`),
           avatar: encodeBotAvatar(accent, avatarId),
           providerId: initialBot.providerId,
           modelId: modelId.trim() || initialBot.modelId || defaultModelId,
@@ -98,16 +149,22 @@ export function CreateBotModal({
       } else {
         await onCreate({
           name: finalName,
-          job: job.trim() || 'General assistant',
+          job: job.trim() || selectedRole?.job || 'General assistant',
           instructions:
             instructions.trim() ||
-            `You are ${finalName}. Help the user clearly and ask before taking external actions.`,
+            (selectedRole
+              ? ''
+              : `You are ${finalName}. Help the user clearly and ask before taking external actions.`),
           avatar: encodeBotAvatar(accent, avatarId),
           providerId: defaultProviderId,
           modelId: modelId.trim() || defaultModelId,
-          autonomyLevel: 'ask_first',
+          roleId,
+          autonomyLevel: selectedRole?.defaults.autonomyLevel ?? 'ask_first',
           allowSendAsUser: false,
-          computerEnabled: true,
+          computerEnabled: selectedRole?.defaults.computerEnabled ?? true,
+          ...(workingFolderPath.trim()
+            ? { workingFolderMode: 'custom' as const, workingFolderPath: workingFolderPath.trim() }
+            : {}),
         });
       }
       onClose();
@@ -147,6 +204,72 @@ export function CreateBotModal({
         </div>
 
         {!isEdit && (
+          <div className="form-field">
+            <span className="form-label">Role</span>
+            <div className="role-picker-grid" role="radiogroup" aria-label="Bot role" data-testid="role-picker">
+              {(
+                [
+                  { id: 'researcher' as const, label: ROLE_PROFILES.researcher.displayName, tag: 'Researcher', desc: 'Deep research with cited reports', Icon: Search },
+                  { id: 'inbox_helper' as const, label: ROLE_PROFILES.inbox_helper.displayName, tag: 'Inbox Helper', desc: 'Overnight triage & voice drafts (Gmail)', Icon: Mail },
+                  { id: 'coding_buddy' as const, label: ROLE_PROFILES.coding_buddy.displayName, tag: 'Coding Buddy', desc: 'Build, test & review in a folder', Icon: Code2 },
+                  { id: 'assistant' as const, label: ROLE_PROFILES.assistant.displayName, tag: 'Assistant', desc: 'Everyday chat, writing & ideas', Icon: MessageSquare },
+                  { id: 'custom' as const, label: 'Custom', tag: 'Free-form', desc: 'Write your own instructions', Icon: Sliders },
+                ] as const
+              ).map(({ id, label, tag, desc, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={roleId === id}
+                  data-testid={`role-choice-${id}`}
+                  className={`role-picker-card ${roleId === id ? 'active' : ''}`}
+                  onClick={() => handleSelectRole(id)}
+                >
+                  <div className="role-picker-head">
+                    <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+                    <span className="role-picker-name">{label}</span>
+                    <span className="role-picker-tag">{tag}</span>
+                  </div>
+                  <div className="role-picker-desc">{desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isEdit && selectedRole?.defaults.requiresWorkingFolder && (
+          <div className="form-field">
+            <label htmlFor="bot-working-folder" className="form-label">
+              Working folder (required for {selectedRole.displayName})
+            </label>
+            <div className="role-folder-row">
+              <input
+                id="bot-working-folder"
+                data-testid="create-bot-working-folder"
+                className="form-input"
+                placeholder="Choose a project folder..."
+                value={workingFolderPath}
+                onChange={(e) => setWorkingFolderPath(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-neutral"
+                onClick={() => void handlePickFolder()}
+              >
+                <FolderOpen size={14} strokeWidth={1.7} />
+                <span>Browse</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showSmallModelWarn && selectedRole && (
+          <div className="role-model-warning" role="status" data-testid="role-small-model-warning">
+            {selectedRole.displayName} works best with a {selectedRole.recommendedMinModelBillions}B+ local model. You can still use {modelId}, but complex steps may be shorter.
+          </div>
+        )}
+
+        {!isEdit && roleId === 'custom' && (
           <div className="form-field">
             <label htmlFor="quick-describe" className="form-label">
               Describe in plain English (optional)

@@ -4627,3 +4627,180 @@ select:focus-visible {
   letter-spacing: 0.08em;
   color: var(--text-primary);
 }
+
+/* =====================================================================
+   Role-Specialized Bots UI (T-40..T-43, spec/09 §8 + spec/06 flat rules)
+   ===================================================================== */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.role-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.role-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-ui), background-color 120ms var(--ease-ui);
+}
+
+.role-picker-card:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.role-picker-card.active {
+  border-color: var(--bot-accent);
+  background: var(--bot-accent-soft);
+}
+
+.role-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.role-picker-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.role-picker-tag {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.role-picker-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.role-folder-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.role-model-warning {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--status-needs-you-bg);
+  color: var(--status-needs-you);
+  font-size: 12px;
+  line-height: 1.4;
+  margin-bottom: 10px;
+}
+
+.role-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+  background: var(--bg-surface-subtle);
+  gap: 2px;
+}
+
+.role-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.role-seg-btn.active {
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+}
+
+.role-range {
+  width: 100%;
+  accent-color: var(--bot-accent);
+}
+
+.role-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 4px;
+}
+
+.role-composer-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.role-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.role-quick-chip {
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.role-quick-chip:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.role-report-preview {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-picker-card {
+    transition: none;
+  }
+}

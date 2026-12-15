@@ -41,6 +41,8 @@ import { ToolsView } from './panel/ToolsView.js';
 import { UsageView } from './panel/UsageView.js';
 import { VoiceView } from './panel/VoiceView.js';
 import { WorkingFolderView } from './panel/WorkingFolderView.js';
+import { RoleSettingsView } from './panel/RoleSettingsView.js';
+import { RoleWorkspaceView } from './panel/RoleWorkspaceView.js';
 
 interface RightPanelShellProps {
   readonly bot: Bot | null;
@@ -98,6 +100,10 @@ function drillTitle(drill: Exclude<PanelDrillView, null>): string {
       return 'Voice';
     case 'background':
       return 'Chat background';
+    case 'role-settings':
+      return 'Role personality';
+    case 'role-workspace':
+      return 'Role workspace';
   }
 }
 
@@ -661,6 +667,21 @@ export function RightPanelShell({
         {drill === 'usage' && <UsageView usage={usage} />}
 
         {drill === 'activity' && <ActivityLogView events={activity} />}
+
+        {drill === 'role-settings' && (
+          <RoleSettingsView
+            bot={bot}
+            onSave={async (roleSettings) => {
+              const res = await window.sanctum.updateBot(bot.id, { roleSettings });
+              if (!res.ok || !res.data.bot) {
+                throw new Error(res.data.message ?? 'Could not save role settings.');
+              }
+              onBotUpdated(res.data.bot);
+            }}
+          />
+        )}
+
+        {drill === 'role-workspace' && <RoleWorkspaceView bot={bot} />}
       </div>
     </aside>
   );

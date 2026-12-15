@@ -10,10 +10,16 @@ import type {
   BotSkill,
   BotVoiceProvider,
   ChatBackground,
+  CodeRunOptions,
+  CodeSession,
   CompanionName,
   CompanionStatus,
   ComputerSession,
   DiscoveredRuntime,
+  InboxDigest,
+  InboxDraft,
+  InboxItem,
+  InboxRunOptions,
   InstalledSkill,
   Integration,
   IntegrationKind,
@@ -29,6 +35,14 @@ import type {
   PairingCodeInfo,
   ProtocolEvent,
   ProviderId,
+  ResearchClaim,
+  ResearchJob,
+  ResearchRunOptions,
+  ResearchSource,
+  ReviewFinding,
+  ReviewFindingStatus,
+  RoleId,
+  RoleSettings,
   RoomSummary,
   Routine,
   RoutineTriggerType,
@@ -42,6 +56,7 @@ import type {
   Thread,
   ToolInvocation,
   UsageDaily,
+  VoiceProfile,
   WorkingFolderMode,
 } from '@sanctum/contracts';
 
@@ -168,6 +183,10 @@ export interface CreateBotInput {
   readonly voiceId?: string | null;
   readonly voiceTtsUrl?: string | null;
   readonly voiceSttUrl?: string | null;
+  readonly roleId?: RoleId;
+  readonly roleSettings?: RoleSettings | null;
+  readonly workingFolderMode?: WorkingFolderMode;
+  readonly workingFolderPath?: string | null;
 }
 
 export interface SkillScriptFile {
@@ -583,7 +602,49 @@ export interface SanctumBridgeApi {
     threadId: string,
     contentMd: string,
     idempotencyKey?: string,
+    roleOptions?: {
+      research?: ResearchRunOptions;
+      inbox?: InboxRunOptions;
+      coding?: CodeRunOptions;
+    },
   ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; deduplicated?: boolean }>>;
+  readonly listResearchJobs?: (botId: string) => Promise<DaemonIpcResponse<{ jobs?: ResearchJob[] }>>;
+  readonly getResearchJob?: (jobId: string) => Promise<
+    DaemonIpcResponse<{
+      job?: ResearchJob;
+      sources?: ResearchSource[];
+      claims?: ResearchClaim[];
+      reportMarkdown?: string | null;
+    }>
+  >;
+  readonly listInboxDigests?: (botId: string) => Promise<DaemonIpcResponse<{ digests?: InboxDigest[] }>>;
+  readonly getInboxDigest?: (
+    botId: string,
+    digestId: string,
+  ) => Promise<DaemonIpcResponse<{ digest?: InboxDigest; items?: InboxItem[]; drafts?: InboxDraft[] }>>;
+  readonly getInboxVoiceProfile?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ profile?: VoiceProfile | null }>>;
+  readonly buildInboxVoiceProfile?: (
+    botId: string,
+    includeInBackup?: boolean,
+  ) => Promise<DaemonIpcResponse<{ profile?: VoiceProfile; message?: string }>>;
+  readonly deleteInboxVoiceProfile?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean }>>;
+  readonly createDefaultInboxRoutine?: (
+    botId: string,
+  ) => Promise<DaemonIpcResponse<{ routine?: Routine; message?: string }>>;
+  readonly listCodeSessions?: (botId: string) => Promise<DaemonIpcResponse<{ sessions?: CodeSession[] }>>;
+  readonly getCodeSession?: (
+    botId: string,
+    sessionId: string,
+  ) => Promise<DaemonIpcResponse<{ session?: CodeSession; findings?: ReviewFinding[] }>>;
+  readonly updateCodeFindingStatus?: (
+    botId: string,
+    findingId: string,
+    status: ReviewFindingStatus,
+  ) => Promise<DaemonIpcResponse<{ finding?: ReviewFinding }>>;
   readonly editUserMessage: (
     threadId: string,
     messageId: string,

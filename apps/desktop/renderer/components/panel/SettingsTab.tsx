@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronRight, Copy, ShieldOff, Trash2 } from 'lucide-react';
 import type { Bot, BotMemory, BotSkill, Thread } from '@sanctum/contracts';
 import { parseBotBackground } from '../../utils/chat-background.js';
+import { formatRoleLabel } from '../RoleBadge.js';
 import { TOOL_SKILL_IDS } from './builtinTools.js';
 import { formatAutonomyLabel, type PanelDrillView } from './OverviewTab.js';
 
@@ -120,6 +121,46 @@ export function SettingsTab({
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>
           </button>
+
+          {bot.roleId && bot.roleId !== 'custom' && (
+            <>
+              <button
+                type="button"
+                className="panel-row clickable"
+                data-testid="settings-role-settings-row"
+                onClick={() => onDrill('role-settings')}
+              >
+                <div className="panel-row-main">
+                  <div className="row-title">Role personality</div>
+                </div>
+                <div className="row-trailing">
+                  <span className="row-sub">{formatRoleLabel(bot.roleId)}</span>
+                  <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+                </div>
+              </button>
+              {bot.roleId !== 'assistant' && (
+                <button
+                  type="button"
+                  className="panel-row clickable"
+                  data-testid="settings-role-workspace-row"
+                  onClick={() => onDrill('role-workspace')}
+                >
+                  <div className="panel-row-main">
+                    <div className="row-title">
+                      {bot.roleId === 'researcher'
+                        ? 'Research reports'
+                        : bot.roleId === 'inbox_helper'
+                          ? 'Inbox digests & voice'
+                          : 'Coding sessions & reviews'}
+                    </div>
+                  </div>
+                  <div className="row-trailing">
+                    <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+                  </div>
+                </button>
+              )}
+            </>
+          )}
 
           <button
             type="button"
