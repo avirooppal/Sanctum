@@ -69,6 +69,7 @@ import {
 } from '@sanctum/contracts';
 import { ResearchRepository } from './research-repository.js';
 import { InboxRepository } from './inbox-repository.js';
+import { CodingRepository } from './coding-repository.js';
 
 export class StorageError extends Error {
   public readonly code: ErrorCode;
@@ -985,11 +986,13 @@ export class StorageRepositories {
   public readonly db: Database.Database;
   public readonly research: ResearchRepository;
   public readonly inbox: InboxRepository;
+  public readonly coding: CodingRepository;
 
   constructor(db: Database.Database) {
     this.db = db;
     this.research = new ResearchRepository(db);
     this.inbox = new InboxRepository(db);
+    this.coding = new CodingRepository(db);
   }
 
   private hasTable(tableName: string): boolean {
@@ -1513,6 +1516,12 @@ export class StorageRepositories {
           .run(targetBotId, sourceBotId);
         this.db
           .prepare('UPDATE OR IGNORE inbox_drafts SET bot_id = ? WHERE bot_id = ?')
+          .run(targetBotId, sourceBotId);
+        this.db
+          .prepare('UPDATE code_sessions SET bot_id = ? WHERE bot_id = ?')
+          .run(targetBotId, sourceBotId);
+        this.db
+          .prepare('UPDATE review_findings SET bot_id = ? WHERE bot_id = ?')
           .run(targetBotId, sourceBotId);
 
         // 4. Move memories respecting MAX_MEMORIES_PER_BOT cap on target

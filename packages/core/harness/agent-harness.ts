@@ -76,7 +76,17 @@ import {
   type InboxComplete,
   type MailSource,
 } from './inbox-pipeline.js';
-import type { InboxRunOptions, ResearchRunOptions, VoiceProfile } from '@sanctum/contracts';
+import {
+  CodingPipeline,
+  type CodingComplete,
+  type CodingServices,
+} from './coding-pipeline.js';
+import type {
+  CodeRunOptions,
+  InboxRunOptions,
+  ResearchRunOptions,
+  VoiceProfile,
+} from '@sanctum/contracts';
 import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
 
 export interface ToolInvocationMeta {
@@ -165,6 +175,8 @@ export interface AgentHarnessOptions {
   readonly researchServices?: ResearchServices;
   /** Per-bot MailSource resolver for the Inbox Helper role (spec/09 §5). */
   readonly resolveMailSource?: (botId: string) => MailSource | null;
+  /** Sandbox command runner + read-only git diff for the Coding Buddy role (spec/09 §6). */
+  readonly codingServices?: CodingServices;
 }
 
 interface PendingApprovalWaiter {
@@ -215,6 +227,7 @@ export class AgentHarness {
   private readonly runtimeRegistry?: LocalRuntimeRegistry;
   private readonly researchServices?: ResearchServices;
   private readonly resolveMailSource?: (botId: string) => MailSource | null;
+  private readonly codingServices?: CodingServices;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -273,6 +286,7 @@ export class AgentHarness {
     this.runtimeRegistry = options.runtimeRegistry;
     this.researchServices = options.researchServices;
     this.resolveMailSource = options.resolveMailSource;
+    this.codingServices = options.codingServices;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -867,6 +881,7 @@ export class AgentHarness {
       initialTainted?: boolean;
       research?: ResearchRunOptions;
       inbox?: InboxRunOptions;
+      coding?: CodeRunOptions;
     },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
@@ -928,6 +943,7 @@ export class AgentHarness {
         triggerMessageSeq: message.seq,
         research: options?.research,
         inbox: options?.inbox,
+        coding: options?.coding,
       },
     );
 
@@ -951,6 +967,7 @@ export class AgentHarness {
       toolTimeoutMs?: number;
       research?: ResearchRunOptions & { jobId?: string };
       inbox?: InboxRunOptions;
+      coding?: CodeRunOptions;
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -1007,6 +1024,7 @@ export class AgentHarness {
       },
       options?.research,
       options?.inbox,
+      options?.coding,
     );
 
     this.activeRuns.set(run.id, {
@@ -1574,6 +1592,7 @@ export class AgentHarness {
     },
     researchOptions?: ResearchRunOptions & { jobId?: string },
     inboxOptions?: InboxRunOptions,
+    codingOptions?: CodeRunOptions,
   ): Promise<Run> {
     const acquired = await this.acquireInferenceSlot(runId, externalSignal);
     if (!acquired || externalSignal.aborted) {
@@ -1695,6 +1714,24 @@ export class AgentHarness {
           provider,
           signal: runSignal,
           options: inboxOptions,
+          wasTimedOut: () => timedOut,
+          runTimeoutMs: timeouts.runTimeoutMs,
+        });
+      }
+
+      if (
+        bot.roleId === 'coding_buddy' &&
+        (codingOptions || bot.workingFolderPath) &&
+        !queryText.trimStart().startsWith('/')
+      ) {
+        return await this.runCodingRun({
+          runId,
+          bot,
+          threadId,
+          queryText,
+          provider,
+          signal: runSignal,
+          options: codingOptions,
           wasTimedOut: () => timedOut,
           runTimeoutMs: timeouts.runTimeoutMs,
         });
@@ -3039,6 +3076,79 @@ export class AgentHarness {
       { botId, runId },
     );
     const markdown = this.scrubText(result.digest.markdown);
+    if (result.aborted) {
+      return p.wasTimedOut()
+        ? this.finishTimedOut(runId, botId, threadId, p.runTimeoutMs)
+        : this.finishStopped(runId, botId, threadId);
+    }
+    return this.finishWithBotMessage(runId, botId, threadId, markdown);
+  }
+
+  private async runCodingRun(p: {
+    runId: string;
+    bot: Bot;
+    threadId: string;
+    queryText: string;
+    provider: IModelProvider;
+    signal: AbortSignal;
+    options?: CodeRunOptions;
+    wasTimedOut: () => boolean;
+    runTimeoutMs: number;
+  }): Promise<Run> {
+    const { runId, bot, threadId, provider, signal } = p;
+    const botId = bot.id;
+    const workingFolder = bot.workingFolderPath;
+    if (!workingFolder) {
+      return this.finishWithBotMessage(
+        runId,
+        botId,
+        threadId,
+        'Forge needs a working folder first. Pick a working folder in Bot Settings > Working Folder and try again.',
+      );
+    }
+    const complete: CodingComplete = async (system, user, o) => {
+      const res = await provider.streamChat(
+        {
+          model: bot.modelId,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: o.temperature,
+          maxTokens: o.maxTokens,
+          numCtx: 4096,
+        },
+        () => {},
+        o.signal,
+      );
+      return res.content;
+    };
+    const pipeline = new CodingPipeline({
+      repos: this.repos,
+      services: this.codingServices,
+      complete,
+      signal,
+      botId,
+      threadId,
+      workingFolder,
+      emit: (u) =>
+        this.emitThreadEvent(threadId, { type: 'stage.update', threadId, botId, runId, ...u }),
+      onTaint: () => this.repos.runs.markTainted(runId),
+    });
+    this.auditLog.append('coding_session_started', { mode: p.options?.mode ?? 'auto' }, { botId, runId });
+    const result = await pipeline.run(p.queryText, p.options);
+    this.auditLog.append(
+      'coding_session_finished',
+      {
+        sessionId: result.session.id,
+        mode: result.session.mode,
+        status: result.session.status,
+        findings: result.findings.length,
+        edits: result.checkpoints.length,
+      },
+      { botId, runId },
+    );
+    const markdown = this.scrubText(result.markdown);
     if (result.aborted) {
       return p.wasTimedOut()
         ? this.finishTimedOut(runId, botId, threadId, p.runTimeoutMs)

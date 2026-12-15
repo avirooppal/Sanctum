@@ -74,3 +74,22 @@ export {
   type InboxPipelineDeps,
   type InboxPipelineResult,
 } from './inbox-pipeline.js';
+export {
+  CodingPipeline,
+  resolveSafeRepoPath,
+  buildRepoMap,
+  applyValidatedEdit,
+  rewindEdit,
+  parseUnifiedDiff,
+  runReviewPrepass,
+  type CodingCommandResult,
+  type CodingServices,
+  type CodingComplete,
+  type CodingPipelineDeps,
+  type CodingPipelineResult,
+  type EditUndoCheckpoint,
+  type RepoMap,
+  type RepoMapEntry,
+  type DiffHunkFile,
+  type ReviewPrepassFinding,
+} from './coding-pipeline.js';

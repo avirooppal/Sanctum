@@ -14,6 +14,7 @@ import {
   ResearchStageStatusSchema,
 } from './research.js';
 import { InboxStageSchema } from './inbox.js';
+import { CodeStageSchema } from './coding.js';
 
 export const PROTOCOL_VERSION = 'v1' as const;
 
@@ -142,7 +143,7 @@ export const ProtocolEventSchema = z.discriminatedUnion('type', [
     type: z.literal('stage.update'),
     runId: z.string().min(1),
     jobId: z.string().min(1),
-    stage: z.union([ResearchStageSchema, InboxStageSchema]),
+    stage: z.union([ResearchStageSchema, InboxStageSchema, CodeStageSchema]),
     status: ResearchStageStatusSchema,
     message: z.string().optional(),
     progress: z.number().min(0).max(1).optional(),

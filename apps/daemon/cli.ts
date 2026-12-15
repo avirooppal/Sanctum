@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -239,6 +240,23 @@ async function main(): Promise<void> {
       read: (url, { signal }) => hybridWebReader.scrape(url, { signal }),
     },
     resolveMailSource: (botId) => connectorRegistry.gmail.createMailSourceForBot(botId),
+    codingServices: {
+      getGitDiff: (workingFolder, target, baseBranch) =>
+        new Promise((resolve) => {
+          const args =
+            target === 'staged'
+              ? ['diff', '--cached']
+              : target === 'branch'
+                ? ['diff', `${baseBranch || 'main'}...HEAD`]
+                : ['diff'];
+          execFile(
+            'git',
+            args,
+            { cwd: workingFolder, timeout: 15_000, maxBuffer: 2_000_000 },
+            (err, stdout) => resolve(err ? '' : stdout),
+          );
+        }),
+    },
     connectorRegistry,
     checkpointStore,
     folderSandbox,

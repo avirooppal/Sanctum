@@ -23,6 +23,8 @@ import {
   InboxRunOptionsSchema,
   InboxItemFeedbackSchema,
   VoiceProfileSchema,
+  CodeRunOptionsSchema,
+  ReviewFindingStatusSchema,
   RoleSettingsSchema,
   getRoleProfile,
   RoutineTriggerTypeSchema,
@@ -2998,6 +3000,12 @@ export class DaemonServer {
             sendError(res, 400, 'validation_error', 'Invalid inbox options.');
             return;
           }
+          const codingParsed =
+            body.coding != null ? CodeRunOptionsSchema.safeParse(body.coding) : null;
+          if (codingParsed && !codingParsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid coding options.');
+            return;
+          }
           const { message, runHandle, deduplicated } = await this.harness.sendUserMessage(
             threadId,
             contentMd,
@@ -3005,6 +3013,7 @@ export class DaemonServer {
               idempotencyKey,
               research: researchParsed?.success ? researchParsed.data : undefined,
               inbox: inboxParsed?.success ? inboxParsed.data : undefined,
+              coding: codingParsed?.success ? codingParsed.data : undefined,
             },
           );
           sendJson(res, deduplicated ? 200 : 202, {
@@ -3155,6 +3164,52 @@ export class DaemonServer {
         }
         const routine = this.routineEngine.upsert(createDefaultInboxRoutineInput(botId));
         sendJson(res, 201, { routine });
+        return;
+      }
+
+      // --- Coding Buddy / Reviewer routes (spec/09 §6) ---
+      const botCodeSessionsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/code\/sessions$/);
+      if (method === 'GET' && botCodeSessionsMatch?.[1]) {
+        const botId = decodeURIComponent(botCodeSessionsMatch[1]);
+        sendJson(res, 200, { sessions: this.harness.repos.coding.listSessionsByBot(botId) });
+        return;
+      }
+
+      const botCodeSessionDetailMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/code\/sessions\/([^/]+)$/,
+      );
+      if (method === 'GET' && botCodeSessionDetailMatch?.[1] && botCodeSessionDetailMatch?.[2]) {
+        const sessionId = decodeURIComponent(botCodeSessionDetailMatch[2]);
+        const session = this.harness.repos.coding.getSession(sessionId);
+        if (!session) {
+          sendError(res, 404, 'not_found', `Code session ${sessionId} not found.`);
+          return;
+        }
+        sendJson(res, 200, {
+          session,
+          findings: this.harness.repos.coding.listFindingsBySession(sessionId),
+        });
+        return;
+      }
+
+      const botCodeFindingStatusMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/code\/findings\/([^/]+)\/status$/,
+      );
+      if (method === 'POST' && botCodeFindingStatusMatch?.[1] && botCodeFindingStatusMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'code.finding.status')) return;
+        const findingId = decodeURIComponent(botCodeFindingStatusMatch[2]);
+        const body = await readJsonBody(req);
+        const parsed = ReviewFindingStatusSchema.safeParse(body.status);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid finding status.');
+          return;
+        }
+        const updated = this.harness.repos.coding.updateFindingStatus(findingId, parsed.data);
+        if (!updated) {
+          sendError(res, 404, 'not_found', `Review finding ${findingId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { finding: updated });
         return;
       }
 
