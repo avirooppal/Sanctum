@@ -425,6 +425,7 @@ export const BotDeletePreviewSchema = z.object({
   messageCount: z.number().int().nonnegative(),
   memoryCount: z.number().int().nonnegative(),
   routineCount: z.number().int().nonnegative(),
+  researchJobCount: z.number().int().nonnegative().default(0),
 });
 export type BotDeletePreview = z.infer<typeof BotDeletePreviewSchema>;
 

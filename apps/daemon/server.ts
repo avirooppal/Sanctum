@@ -19,6 +19,7 @@ import {
   PROTOCOL_VERSION,
   ProviderIdSchema,
   RoleIdSchema,
+  ResearchRunOptionsSchema,
   RoleSettingsSchema,
   getRoleProfile,
   RoutineTriggerTypeSchema,
@@ -2981,10 +2982,16 @@ export class DaemonServer {
                 ? headerKey
                 : undefined;
 
+          const researchParsed =
+            body.research != null ? ResearchRunOptionsSchema.safeParse(body.research) : null;
+          if (researchParsed && !researchParsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid research options.');
+            return;
+          }
           const { message, runHandle, deduplicated } = await this.harness.sendUserMessage(
             threadId,
             contentMd,
-            { idempotencyKey },
+            { idempotencyKey, research: researchParsed?.success ? researchParsed.data : undefined },
           );
           sendJson(res, deduplicated ? 200 : 202, {
             message,
@@ -2993,6 +3000,38 @@ export class DaemonServer {
           });
           return;
         }
+      }
+
+      const botResearchMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/research-jobs$/);
+      if (method === 'GET' && botResearchMatch?.[1]) {
+        const botId = decodeURIComponent(botResearchMatch[1]);
+        sendJson(res, 200, { jobs: this.harness.repos.research.listJobsByBot(botId) });
+        return;
+      }
+
+      const researchJobMatch = pathname.match(/^\/v1\/research-jobs\/([^/]+)$/);
+      if (method === 'GET' && researchJobMatch?.[1]) {
+        const jobId = decodeURIComponent(researchJobMatch[1]);
+        const job = this.harness.repos.research.getJob(jobId);
+        if (!job) {
+          sendError(res, 404, 'not_found', `Research job ${jobId} not found.`);
+          return;
+        }
+        let reportMarkdown: string | null = null;
+        if (job.reportPath) {
+          try {
+            reportMarkdown = fs.readFileSync(job.reportPath, 'utf8');
+          } catch {
+            reportMarkdown = null;
+          }
+        }
+        sendJson(res, 200, {
+          job,
+          sources: this.harness.repos.research.listSources(jobId),
+          claims: this.harness.repos.research.listClaims(jobId),
+          reportMarkdown,
+        });
+        return;
       }
 
       const threadToolInvocationsMatch = pathname.match(

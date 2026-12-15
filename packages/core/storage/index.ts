@@ -74,3 +74,6 @@ export {
   type RestoreBackupResult,
 } from './backup-restore.js';
 export { V17_BOT_ROLES_MIGRATION } from './migrations/007_v17_bot_roles.js';
+export { V18_RESEARCH_PIPELINE_MIGRATION } from './migrations/008_v18_research_pipeline.js';
+export { ResearchRepository } from './research-repository.js';
+export type { CreateResearchJobInput, AddResearchSourceInput, AddResearchClaimInput } from './research-repository.js';

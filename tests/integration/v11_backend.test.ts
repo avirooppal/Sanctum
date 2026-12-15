@@ -362,6 +362,7 @@ describe('T-11 Integration: Tabs Persistence, Safe Rerun, Bot Transfer, Backgrou
       messageCount: 2,
       memoryCount: 2,
       routineCount: 1,
+      researchJobCount: 0,
     });
 
     // Transfer over Named Pipe

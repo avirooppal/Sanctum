@@ -62,7 +62,7 @@ describe('SQLite storage & migrations', () => {
       expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
 
       const applied = listAppliedMigrations(db);
-      expect(applied).toHaveLength(7);
+      expect(applied).toHaveLength(8);
       expect(applied[0]?.id).toBe('001');
       expect(applied[0]?.name).toBe('initial_schema');
       expect(applied[1]?.id).toBe('002');
@@ -77,7 +77,7 @@ describe('SQLite storage & migrations', () => {
       // Re-running migrations must be a no-op
       const secondRun = runMigrations(db);
       expect(secondRun).toEqual([]);
-      expect(listAppliedMigrations(db)).toHaveLength(7);
+      expect(listAppliedMigrations(db)).toHaveLength(8);
 
       // Verify all 17 core tables + schema_migrations + 2 FTS5 virtual tables exist
       const rows = db

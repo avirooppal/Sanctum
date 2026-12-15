@@ -233,6 +233,11 @@ async function main(): Promise<void> {
     containerRuntime: containerRuntimeRef.current,
     secretScrubber,
     tools: localTools,
+    researchServices: {
+      dataDir,
+      search: (query, { limit, signal }) => searxngClient.search(query, { limit, signal }),
+      read: (url, { signal }) => hybridWebReader.scrape(url, { signal }),
+    },
     connectorRegistry,
     checkpointStore,
     folderSandbox,
@@ -277,6 +282,7 @@ async function main(): Promise<void> {
     },
   });
   harnessRef = harness;
+  void harness.resumeInterruptedResearchJobs().catch(() => undefined);
 
   const routineEngine = new RoutineEngine({
     db,

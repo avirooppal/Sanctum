@@ -8,6 +8,7 @@ import { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settin
 import { V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION } from './migrations/006_v16_parity_runtimes_rooms_pairing_voice.js';
 
 import { V17_BOT_ROLES_MIGRATION } from './migrations/007_v17_bot_roles.js';
+import { V18_RESEARCH_PIPELINE_MIGRATION } from './migrations/008_v18_research_pipeline.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
@@ -17,6 +18,7 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   V14_SETTINGS_CHIEF_SKILLS_MIGRATION,
   V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION,
   V17_BOT_ROLES_MIGRATION,
+  V18_RESEARCH_PIPELINE_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

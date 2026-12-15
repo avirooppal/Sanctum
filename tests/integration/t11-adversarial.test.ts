@@ -843,6 +843,7 @@ describe('T-11 Adversarial QA Suite', () => {
       messageCount: 3,
       memoryCount: 150,
       routineCount: 2,
+      researchJobCount: 0,
     });
 
     // Execute transfer

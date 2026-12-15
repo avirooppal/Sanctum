@@ -56,3 +56,4 @@ export {
   type RoomDispatchResult,
 } from './room-orchestrator.js';
 export { composeBotPersona } from './role-persona.js';
+export { ResearchPipeline, RESEARCH_BUDGETS, canonicalizeUrl, isVerbatimQuote, chunkText, type ResearchServices, type ResearchComplete, type ResearchSearchHit } from './research-pipeline.js';

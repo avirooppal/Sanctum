@@ -65,6 +65,12 @@ import type { LocalRuntimeRegistry } from '../providers/index.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
 import { isToolInfrastructureError } from './tool-errors.js';
 import { composeBotPersona } from './role-persona.js';
+import {
+  ResearchPipeline,
+  type ResearchComplete,
+  type ResearchServices,
+} from './research-pipeline.js';
+import type { ResearchRunOptions } from '@sanctum/contracts';
 import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
 
 export interface ToolInvocationMeta {
@@ -149,6 +155,8 @@ export interface AgentHarnessOptions {
   readonly delegationTimeoutMs?: number;
   readonly onOfflineModeChanged?: (enabled: boolean) => void;
   readonly runtimeRegistry?: LocalRuntimeRegistry;
+  /** Local search + reader for the Researcher role (spec/09 §4). Without it, Scout falls back to plain chat. */
+  readonly researchServices?: ResearchServices;
 }
 
 interface PendingApprovalWaiter {
@@ -177,6 +185,9 @@ interface ActiveRunState {
 
 type EventListener = (event: ProtocolEvent) => void;
 
+const RESEARCH_QUICK_TIMEOUT_MS = 10 * 60_000;
+const RESEARCH_DEEP_TIMEOUT_MS = 45 * 60_000;
+
 export class AgentHarness {
   public readonly repos: StorageRepositories;
   public readonly auditLog: AuditLog;
@@ -194,6 +205,7 @@ export class AgentHarness {
   private superpowerAvailabilityProvider?: SuperpowerAvailabilityProvider;
   private onOfflineModeChanged?: (enabled: boolean) => void;
   private readonly runtimeRegistry?: LocalRuntimeRegistry;
+  private readonly researchServices?: ResearchServices;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -250,6 +262,7 @@ export class AgentHarness {
     this.superpowerAvailabilityProvider = options.superpowerAvailabilityProvider;
     this.onOfflineModeChanged = options.onOfflineModeChanged;
     this.runtimeRegistry = options.runtimeRegistry;
+    this.researchServices = options.researchServices;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -842,6 +855,7 @@ export class AgentHarness {
       triggerKind?: TriggerKind;
       botId?: string;
       initialTainted?: boolean;
+      research?: ResearchRunOptions;
     },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
@@ -901,6 +915,7 @@ export class AgentHarness {
       {
         initialTainted: options?.initialTainted,
         triggerMessageSeq: message.seq,
+        research: options?.research,
       },
     );
 
@@ -922,6 +937,7 @@ export class AgentHarness {
       priorSideEffects?: readonly ExecutedSideEffect[];
       runTimeoutMs?: number;
       toolTimeoutMs?: number;
+      research?: ResearchRunOptions & { jobId?: string };
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -967,9 +983,16 @@ export class AgentHarness {
       triggerMessageSeq,
       options?.priorSideEffects ?? [],
       {
-        runTimeoutMs: options?.runTimeoutMs ?? this.runTimeoutMs,
+        runTimeoutMs:
+          options?.runTimeoutMs ??
+          (bot.roleId === 'researcher' && this.researchServices
+            ? options?.research?.depth === 'deep' || /^\s*\/?deep\b/i.test(input)
+              ? RESEARCH_DEEP_TIMEOUT_MS
+              : RESEARCH_QUICK_TIMEOUT_MS
+            : this.runTimeoutMs),
         toolTimeoutMs: options?.toolTimeoutMs ?? this.toolTimeoutMs,
       },
+      options?.research,
     );
 
     this.activeRuns.set(run.id, {
@@ -1535,6 +1558,7 @@ export class AgentHarness {
       runTimeoutMs: this.runTimeoutMs,
       toolTimeoutMs: this.toolTimeoutMs,
     },
+    researchOptions?: ResearchRunOptions & { jobId?: string },
   ): Promise<Run> {
     const acquired = await this.acquireInferenceSlot(runId, externalSignal);
     if (!acquired || externalSignal.aborted) {
@@ -1625,6 +1649,24 @@ export class AgentHarness {
         modelId: bot.modelId,
         runsCount: 1,
       });
+
+      if (
+        this.researchServices &&
+        (bot.roleId === 'researcher' || researchOptions?.jobId) &&
+        !queryText.trimStart().startsWith('/')
+      ) {
+        return await this.runResearchRun({
+          runId,
+          bot,
+          threadId,
+          queryText,
+          provider,
+          signal: runSignal,
+          options: researchOptions,
+          wasTimedOut: () => timedOut,
+          runTimeoutMs: timeouts.runTimeoutMs,
+        });
+      }
 
       let activeModelId = bot.modelId;
       let usedBackupModel = false;
@@ -2769,6 +2811,106 @@ export class AgentHarness {
       externalSignal.removeEventListener('abort', onExternalAbort);
       this.releaseInferenceSlot();
     }
+  }
+
+  /** Re-run a job left `pending`/`running` by a crash at its last completed stage. */
+  public async resumeResearchJob(jobId: string): Promise<RunHandle> {
+    const job = this.repos.research.getJob(jobId);
+    if (!job || !job.threadId) {
+      throw new StorageError('not_found', `Research job ${jobId} not found or has no thread.`);
+    }
+    return this.startRun(job.botId, job.threadId, job.brief.question, 'chat', {
+      research: { jobId, depth: job.brief.depth },
+    });
+  }
+
+  public async resumeInterruptedResearchJobs(): Promise<number> {
+    const jobs = this.repos.research.listResumableJobs().filter((j) => j.threadId);
+    for (const j of jobs) await this.resumeResearchJob(j.id);
+    return jobs.length;
+  }
+
+  private async runResearchRun(p: {
+    runId: string;
+    bot: Bot;
+    threadId: string;
+    queryText: string;
+    provider: IModelProvider;
+    signal: AbortSignal;
+    options?: ResearchRunOptions & { jobId?: string };
+    wasTimedOut: () => boolean;
+    runTimeoutMs: number;
+  }): Promise<Run> {
+    const { runId, bot, threadId, provider, signal } = p;
+    const botId = bot.id;
+    if (this.isOfflineMode()) {
+      return this.finishWithBotMessage(
+        runId,
+        botId,
+        threadId,
+        'Offline mode is on, so I cannot search the web. Turn it off in Settings > Privacy & Updates and ask again.',
+      );
+    }
+    const services = this.researchServices!;
+    const complete: ResearchComplete = async (system, user, o) => {
+      const res = await provider.streamChat(
+        {
+          model: bot.modelId,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: o.temperature,
+          maxTokens: o.maxTokens,
+          numCtx: 4096,
+        },
+        () => {},
+        o.signal,
+      );
+      return res.content;
+    };
+    const pipeline = new ResearchPipeline({
+      repos: this.repos,
+      services,
+      complete,
+      signal,
+      botId,
+      threadId,
+      emit: (u) =>
+        this.emitThreadEvent(threadId, { type: 'stage.update', threadId, botId, runId, ...u }),
+      onArtifact: (artifact) =>
+        this.emitThreadEvent(threadId, { type: 'artifact.created', threadId, botId, runId, artifact }),
+      onTaint: () => this.repos.runs.markTainted(runId),
+    });
+
+    const deepPrefix = /^\s*\/?deep[:\s]+/i;
+    const question = p.queryText.replace(deepPrefix, '').trim() || p.queryText;
+    const depth = p.options?.depth ?? (deepPrefix.test(p.queryText) ? 'deep' : 'quick');
+    this.auditLog.append('research_started', { depth, resume: Boolean(p.options?.jobId) }, { botId, runId });
+    const result = p.options?.jobId
+      ? await pipeline.run(p.options.jobId)
+      : await pipeline.start(question, { ...p.options, depth });
+    this.auditLog.append(
+      'research_finished',
+      { jobId: result.job.id, status: result.job.status, partial: result.report.partial },
+      { botId, runId },
+    );
+
+    const markdown = this.scrubText(result.report.markdown);
+    if (result.aborted) {
+      const msg = this.repos.messages.append({
+        threadId,
+        runId,
+        senderType: 'bot',
+        senderBotId: botId,
+        contentMd: markdown,
+      });
+      this.emitThreadEvent(threadId, { type: 'message_created', threadId, botId, runId, message: msg });
+      return p.wasTimedOut()
+        ? this.finishTimedOut(runId, botId, threadId, p.runTimeoutMs)
+        : this.finishStopped(runId, botId, threadId);
+    }
+    return this.finishWithBotMessage(runId, botId, threadId, markdown);
   }
 
   private finishWithBotMessage(

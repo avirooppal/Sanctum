@@ -8,6 +8,11 @@ import {
   SuperpowerIdSchema,
   ToolInvocationStatusSchema,
 } from './domain.js';
+import {
+  ArtifactDescriptorSchema,
+  ResearchStageSchema,
+  ResearchStageStatusSchema,
+} from './research.js';
 
 export const PROTOCOL_VERSION = 'v1' as const;
 
@@ -129,6 +134,24 @@ export const ProtocolEventSchema = z.discriminatedUnion('type', [
     type: z.literal('global_stop'),
     reason: z.literal('user_global_stop'),
     stoppedRunIds: z.array(z.string()),
+  }),
+  // --- Additive v1.6 role pipeline events (spec/09 §9) ---
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('stage.update'),
+    runId: z.string().min(1),
+    jobId: z.string().min(1),
+    stage: ResearchStageSchema,
+    status: ResearchStageStatusSchema,
+    message: z.string().optional(),
+    progress: z.number().min(0).max(1).optional(),
+    detail: z.record(z.unknown()).optional(),
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('artifact.created'),
+    runId: z.string().min(1),
+    artifact: ArtifactDescriptorSchema,
   }),
 ]);
 export type ProtocolEvent = z.infer<typeof ProtocolEventSchema>;
