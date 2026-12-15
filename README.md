@@ -5,8 +5,14 @@
 <h1 align="center">Sanctum Desktop</h1>
 
 <p align="center">
-  <strong>Strictly local, private Windows desktop app where local-LLM AI helpers live as contacts.</strong><br/>
-  Zero cloud LLMs. Zero telemetry. Zero accounts. Isolated WSL2 bot computers, blind DPAPI secrets, routines, and calm messaging UX.
+  <strong>Strictly local, private desktop app (Windows, macOS, Linux) where local-LLM AI helpers live as contacts.</strong><br/>
+  Zero cloud LLMs. Zero telemetry. Zero accounts. Isolated bot computers, blind secrets, routines, Chief of Staff delegation, and calm messaging UX.
+</p>
+
+<p align="center">
+  <a href="https://github.com/avirooppal/Sanctum/raw/main/Sanctum.exe"><strong>Download for Windows (Sanctum.exe)</strong></a>
+  &nbsp;&middot;&nbsp;
+  <strong>macOS (.dmg/.zip) &amp; Linux (.AppImage/.deb)</strong> via <code>package:mac</code> / <code>package:linux</code> &amp; GitHub Actions
 </p>
 
 ---
@@ -33,18 +39,16 @@
 
 ---
 
-## Key Features (MVP v1.0)
+## Key Features
 
-- **Bots as Contacts (`REQ-001`–`REQ-004`):** Create, edit, and chat with local AI helpers in a calm 3-pane messaging UI (Light & Dark themes, locally bundled `Inter` & `JetBrains Mono`, WCAG AA contrast). Switch a bot's local model anytime while preserving 100% of its chat history, files, memories, routines, and permissions.
-- **Strictly Local Model Providers (`REQ-005`–`REQ-006`):** Unified interface for **Ollama**, **LM Studio** (auto-detected on `127.0.0.1:1234`), and loopback OpenAI-compatible servers. Non-loopback provider URLs are rejected. Built-in tool-call JSON repair (`<= 2` retries), `<= 10` active tools per turn, tier step caps (`10 / 16 / 24`), 2× consecutive identical-call loop breaker, and RAM-aware `num_ctx` sizing for 16 GB CPU-only machines (`qwen3:4b` default baseline).
-- **Per-Bot Isolated WSL2 Computer (`REQ-007`–`REQ-008`):** Rootless Linux container (`Podman` preferred, `Docker` supported) with Xvfb, Openbox, Chromium, Playwright DOM-first bridge, and localhost noVNC (`2 GB RAM / 2 vCPU / 128 PIDs`, `--cap-drop=ALL`, zero host mounts, 10-min idle auto-stop). Click **Take control** to pause the bot immediately and **Hand back** to resume.
-- **Routines Engine (`REQ-009`–`REQ-010`):** Supports `once`, `daily_weekdays`, `interval_window`, 5-field `cron`, `app_event`, and `127.0.0.1` bearer-token `webhook` triggers. Includes AC-only Windows `SetThreadExecutionState` wake-lock (never on battery), 12-hour coalesced `[Catch-up]` vs. `skipped_missed`, and 24-hour unattended approval expiry.
-- **Inline Approvals & Prompt-Injection Taint (`REQ-011`):** 4 autonomy levels (`ask_first`, `auto_read_only`, `auto_safe`, `full_access`), separate `allow_send_as_user` toggle, hard Always-Ask floor (`buy`, `delete`, `publish`, `question`, `signin`, `permission`), call-bound single-use approvals, and persistent run taint (`runs.tainted = 1`) with `<untrusted_*_content>` delimiter neutralization.
-- **DPAPI Secrets Vault & Blind `fill_secret` (`REQ-013`):** Origin-pinned secrets encrypted with Windows DPAPI (`CurrentUser`) plus optional user-approved 1Password `op` CLI. The LLM sees opaque handles only; secrets are injected blindly into DOM inputs, masked in screenshots, and scrubbed (raw, URL-encoded, Base64, JSON-escaped) across prompts, messages, tool outputs, and logs.
-- **Opt-In MCP & Curated Apps (`REQ-014`):** Arbitrary stdio (secret-env stripped) and Streamable HTTP/SSE MCP servers plus curated **GitHub** (5 tools), **Linear** (4 tools), and **Gmail** (4 tools) connectors with strict per-bot opt-in.
-- **Per-Bot Memory, Move-In Importer & Encrypted Backups (`REQ-012`, `REQ-016`, `REQ-019`):** 200-note / 500-char per-bot memory (`<= 1,500` tokens injected), ChatGPT/Claude paste-in importer (zero auto-permissions), non-destructive `%APPDATA%\Sanctum\` migrator, single-file `.sanctumbak` backup/restore (PBKDF2-HMAC-SHA256 600k iter + AES-256-GCM, `>= 12`-char password, secrets excluded by default), and manual-only Ed25519/RSA signed update verifier.
-- **Glanceable Overlay & Global Stop (`REQ-017`):** Always-on-top top-center status pill, Windows system tray, and global `Ctrl+Alt+S` hotkey that aborts all active LLM runs and freezes containers in `< 500 ms`.
-- **Per-User Windows NSIS Installer (`REQ-021`):** Installs to `%LOCALAPPDATA%\Programs\SanctumDesktop` with zero UAC elevation required.
+- **Bots as Contacts & 5-Slot Workspaces:** Create, duplicate, edit, and chat with local AI helpers in a calm 3-pane messaging UI (Light & Dark themes, bundled `Inter` & `JetBrains Mono`, WCAG AA contrast, animated `.webp` avatars with off-screen pause & reduced-motion freeze, custom chat backgrounds, 5 floating conversation slots + History, and `Ctrl+K` universal local FTS5 search).
+- **Chief of Staff Delegation:** Optional single Chief of Staff pinned at the top of the contact list with 5 delegation-only tools (`list_bots`, `delegate_task`, `check_task_status`, `read_task_result`, `propose_new_bot`), 1-level depth, serialized worker execution, worker-labeled approval cards, and expandable `"Asked <Worker> to ..."` chat lines.
+- **Strictly Local Model Providers & Backup Model:** Unified interface for **Ollama**, **LM Studio** (`127.0.0.1:1234`), and loopback OpenAI-compatible servers. Non-loopback provider URLs are rejected. Includes automatic local **Backup model** fallback, tool-call JSON repair, step/time limits, and 2× loop breaker.
+- **4 Approval Levels, Command Allowlist & Daily Send Cap:** `Read-only`, `Ask first` *(default)*, `Auto-accept edits`, and `Full access` (per-chat snapshot with `"Apply to every chat"`), exact sandbox-only Command Allowlist (no wildcards), `"Sending in my name"` (`Never`, `Ask each time`, or `Allow a daily amount` with `"N of M used today"`), hard Always-Ask floor (deleting, sign-ins, questions, first use of a new app), and persistent run taint (`<untrusted_*_content>`).
+- **Working Folder, Local Web & Isolated Bot Computer:** Confine file tools to a bot's `Private` folder or one chosen folder (symlink/junction/traversal blocked) with unified diffs + 1-click Undo and Windows Recycle Bin delete. Auto-managed local Docker companions for **SearXNG** web search, **HybridWebReader** (Firecrawl Local + built-in local reader), and isolated **Bot Sandbox** (`python3`, Playwright, localhost noVNC with **Take control / Hand back**).
+- **Direct GitHub `skills.sh` Installer & Built-in Skills:** Built-in RAG, OCR, Speech-to-Text, and Plan Mode plus direct commit-pinned GitHub `skills.sh` installs (zero `npx skills` telemetry, Offline Mode block, `SKILL.md`/scripts/OSI-license preview, update diffs, max 5 enabled per bot, lazy loading).
+- **Secrets Vault, Routines, Backups & Erase All Data:** Origin-pinned encrypted secrets with blind `fill_secret`, scheduled/webhook routines, `.sanctumbak` encrypted backup/restore, `Ctrl+Alt+S` Global Stop (`< 500 ms`), and one-click **Erase all data** factory reset (`Settings > Privacy & Updates > Danger zone`, requires typing `ERASE` over Named Pipe).
+- **Cross-Platform Native Installers:** Per-user Windows NSIS installer (`Sanctum.exe`), macOS `.dmg`/`.zip` (`arm64` + `x64`), and Linux `.AppImage`/`.deb` (`x64`).
 
 ---
 
@@ -87,8 +91,10 @@ npm run eval:mock
 # Run offline Playwright Electron E2E suite (24 tests)
 npm run test:e2e
 
-# Build per-user Windows NSIS installer -> apps/desktop/release/SanctumDesktop-Setup-0.1.0.exe
-npm run package:win
+# Build native installers
+npm run package:win    # Windows NSIS (.exe)
+npm run package:mac    # macOS (.dmg + .zip, arm64 + x64)
+npm run package:linux  # Linux (.AppImage + .deb, x64)
 ```
 
 ### Optional Live Hardware Checks
