@@ -308,7 +308,12 @@ test.describe('T-10 First-Run Onboarding, Connect Apps/MCP, Secrets, Move-In, Ba
     await ghToggle.click();
     await expect(ghToggle).toHaveAttribute('aria-pressed', 'true');
 
+    // Plug-and-play: newly added MCP server is auto-enabled for existing bots
     const mcpToggle = page.getByTestId('toggle-integration-Local Notes MCP-Kakababu');
+    await expect(mcpToggle).toHaveAttribute('aria-pressed', 'true');
+    // User can still toggle it off and back on
+    await mcpToggle.click();
+    await expect(mcpToggle).toHaveAttribute('aria-pressed', 'false');
     await mcpToggle.click();
     await expect(mcpToggle).toHaveAttribute('aria-pressed', 'true');
   });

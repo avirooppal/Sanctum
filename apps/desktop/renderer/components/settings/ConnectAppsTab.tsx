@@ -201,8 +201,36 @@ export function ConnectAppsTab({ bots }: ConnectAppsTabProps) {
         setError(res.data.message || 'Could not add MCP server.');
         return;
       }
-      setIntegrations((prev) => [...prev, res.data.integration!]);
-      setStatusMessage(`Added MCP server "${name}". Enable it per bot below.`);
+      const created = res.data.integration;
+      setIntegrations((prev) => [...prev, created]);
+      // Plug-and-play: automatically enable newly added MCP server for existing bots
+      const grantedBotIds: string[] = [];
+      for (const bot of bots) {
+        try {
+          const grantRes = await window.sanctum.setBotIntegration(bot.id, created.id, {
+            enabled: true,
+          });
+          if (grantRes.ok) {
+            grantedBotIds.push(bot.id);
+          }
+        } catch {
+          // Non-fatal: user can still toggle manually below
+        }
+      }
+      if (grantedBotIds.length > 0) {
+        setBotGrants((prev) => {
+          const next = { ...prev };
+          for (const botId of grantedBotIds) {
+            next[botId] = new Set([...(next[botId] ?? []), created.id]);
+          }
+          return next;
+        });
+      }
+      setStatusMessage(
+        grantedBotIds.length > 0
+          ? `Added MCP server "${name}" and enabled it for your bots.`
+          : `Added MCP server "${name}". Enable it per bot below.`,
+      );
       setMcpName('');
       setMcpCommand('');
       setMcpArgs('');

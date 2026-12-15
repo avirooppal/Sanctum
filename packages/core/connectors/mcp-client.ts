@@ -137,7 +137,18 @@ class StdioMcpConnection {
     }
 
     const env = stripSecretEnvVars(process.env, this.config.env);
-    const child = spawn(this.config.command, [...(this.config.args ?? [])], {
+    const rawArgs = [...(this.config.args ?? [])];
+    const isWinCmdShim =
+      process.platform === 'win32' &&
+      (/\.(?:cmd|bat)$/i.test(this.config.command) ||
+        /^(?:npx|npm|pnpm|yarn|bunx|tsx)$/i.test(this.config.command.trim()));
+
+    const spawnCmd = isWinCmdShim ? (process.env.ComSpec || 'cmd.exe') : this.config.command;
+    const spawnArgs = isWinCmdShim
+      ? ['/d', '/s', '/c', this.config.command, ...rawArgs]
+      : rawArgs;
+
+    const child = spawn(spawnCmd, spawnArgs, {
       cwd: this.config.cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
