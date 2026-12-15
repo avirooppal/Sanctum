@@ -18,6 +18,9 @@ import {
   NewBotDefaultsSchema,
   PROTOCOL_VERSION,
   ProviderIdSchema,
+  RoleIdSchema,
+  RoleSettingsSchema,
+  getRoleProfile,
   RoutineTriggerTypeSchema,
   SecretKindSchema,
   SendPolicySchema,
@@ -2011,8 +2014,31 @@ export class DaemonServer {
       if (method === 'POST' && pathname === '/v1/bots') {
         const body = await readJsonBody(req);
         const defaults = this.harness.repos.settings.getNewBotDefaults();
-        const name = typeof body.name === 'string' ? body.name.trim() : '';
-        const job = typeof body.job === 'string' ? body.job : '';
+        const roleParsed = RoleIdSchema.safeParse(body.roleId ?? 'custom');
+        if (!roleParsed.success) {
+          sendError(res, 400, 'validation_error', 'Unknown roleId.');
+          return;
+        }
+        const roleId = roleParsed.data;
+        const roleProfile = getRoleProfile(roleId);
+        const roleSettingsParsed =
+          body.roleSettings != null ? RoleSettingsSchema.safeParse(body.roleSettings) : null;
+        if (roleSettingsParsed && !roleSettingsParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid roleSettings.');
+          return;
+        }
+        if (
+          roleProfile?.defaults.requiresWorkingFolder &&
+          !(typeof body.workingFolderPath === 'string' && body.workingFolderPath.trim())
+        ) {
+          sendError(res, 400, 'validation_error', `${roleProfile.displayName} requires a workingFolderPath.`);
+          return;
+        }
+        const name =
+          typeof body.name === 'string' && body.name.trim()
+            ? body.name.trim()
+            : (roleProfile?.displayName ?? '');
+        const job = typeof body.job === 'string' ? body.job : (roleProfile?.job ?? '');
         const instructions = typeof body.instructions === 'string' ? body.instructions : '';
         const providerParsed = ProviderIdSchema.safeParse(
           body.providerId !== undefined ? body.providerId : defaults.providerId,
@@ -2024,7 +2050,7 @@ export class DaemonServer {
         const autonomyParsed =
           body.autonomyLevel !== undefined
             ? AutonomyLevelSchema.safeParse(body.autonomyLevel)
-            : { success: true as const, data: defaults.autonomyLevel };
+            : { success: true as const, data: roleProfile?.defaults.autonomyLevel ?? defaults.autonomyLevel };
         const sendPolicyParsed =
           body.sendPolicy !== undefined
             ? SendPolicySchema.safeParse(body.sendPolicy)
@@ -2086,7 +2112,7 @@ export class DaemonServer {
         const computerEnabled =
           typeof body.computerEnabled === 'boolean'
             ? body.computerEnabled
-            : defaults.computerEnabled;
+            : (roleProfile?.defaults.computerEnabled ?? defaults.computerEnabled);
 
         const bot = this.harness.createBot({
           name,
@@ -2106,6 +2132,9 @@ export class DaemonServer {
           sendDailyLimit,
           backupModelId,
           runtimeId: typeof body.runtimeId === 'string' && body.runtimeId.trim() ? body.runtimeId.trim() : null,
+          roleId,
+          roleVersion: roleProfile?.version ?? null,
+          roleSettings: roleSettingsParsed?.success ? roleSettingsParsed.data : null,
         });
         sendJson(res, 201, { bot });
         return;

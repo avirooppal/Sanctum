@@ -7,6 +7,8 @@ import { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
 import { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settings_chief_skills.js';
 import { V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION } from './migrations/006_v16_parity_runtimes_rooms_pairing_voice.js';
 
+import { V17_BOT_ROLES_MIGRATION } from './migrations/007_v17_bot_roles.js';
+
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
   V11_TABS_BACKGROUNDS_RERUN_MIGRATION,
@@ -14,6 +16,7 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   V13_SUPERPOWERS_MIGRATION,
   V14_SETTINGS_CHIEF_SKILLS_MIGRATION,
   V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION,
+  V17_BOT_ROLES_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

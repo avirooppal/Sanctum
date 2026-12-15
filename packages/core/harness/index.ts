@@ -55,3 +55,4 @@ export {
   type UpdateRoomInput,
   type RoomDispatchResult,
 } from './room-orchestrator.js';
+export { composeBotPersona } from './role-persona.js';

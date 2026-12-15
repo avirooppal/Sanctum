@@ -26,6 +26,8 @@ import {
   type BotStatus,
   type BotSuperpower,
   type BotVoiceProvider,
+  type RoleId,
+  type RoleSettings,
   type DelegatedTask,
   type DelegatedTaskStatus,
   type ErrorCode,
@@ -140,6 +142,9 @@ interface BotRow {
   voice_id?: string | null;
   voice_tts_url?: string | null;
   voice_stt_url?: string | null;
+  role_id?: RoleId;
+  role_version?: number | null;
+  role_settings_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -173,6 +178,9 @@ function mapBot(row: BotRow): Bot {
     voiceId: row.voice_id ?? null,
     voiceTtsUrl: row.voice_tts_url ?? null,
     voiceSttUrl: row.voice_stt_url ?? null,
+    roleId: row.role_id ?? 'custom',
+    roleVersion: row.role_version ?? null,
+    roleSettings: row.role_settings_json ? (JSON.parse(row.role_settings_json) as RoleSettings) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -688,9 +696,13 @@ export interface CreateBotInput {
   readonly voiceId?: string | null;
   readonly voiceTtsUrl?: string | null;
   readonly voiceSttUrl?: string | null;
+  readonly roleId?: RoleId;
+  readonly roleVersion?: number | null;
+  readonly roleSettings?: RoleSettings | null;
 }
 
 export interface UpdateBotInput {
+  readonly roleSettings?: RoleSettings | null;
   readonly name?: string;
   readonly job?: string;
   readonly instructions?: string;
@@ -996,8 +1008,9 @@ export class StorageRepositories {
             working_folder_mode, working_folder_path,
             send_policy, send_daily_limit, backup_model_id,
             runtime_id, voice_enabled, voice_provider, voice_id, voice_tts_url, voice_stt_url,
+            role_id, role_version, role_settings_json,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -1024,6 +1037,9 @@ export class StorageRepositories {
           input.voiceId ?? null,
           input.voiceTtsUrl ?? null,
           input.voiceSttUrl ?? null,
+          input.roleId ?? 'custom',
+          input.roleVersion ?? null,
+          input.roleSettings ? JSON.stringify(input.roleSettings) : null,
           now,
           now,
         );
@@ -1095,6 +1111,11 @@ export class StorageRepositories {
       if (!existing) return null;
       const now = new Date().toISOString();
       const nextAutonomy = patch.autonomyLevel ?? existing.autonomyLevel;
+      if (patch.roleSettings !== undefined) {
+        this.db
+          .prepare('UPDATE bots SET role_settings_json = ? WHERE id = ?')
+          .run(patch.roleSettings ? JSON.stringify(patch.roleSettings) : null, id);
+      }
       this.db
         .prepare(
           `UPDATE bots SET

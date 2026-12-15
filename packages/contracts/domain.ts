@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RoleIdSchema, RoleSettingsSchema } from './roles.js';
 
 export const IsoTimestampSchema = z.string().min(1);
 
@@ -97,6 +98,9 @@ export const BotSchema = z.object({
   voiceId: z.string().nullable().optional(),
   voiceTtsUrl: z.string().nullable().optional(),
   voiceSttUrl: z.string().nullable().optional(),
+  roleId: RoleIdSchema.optional(),
+  roleVersion: z.number().int().nullable().optional(),
+  roleSettings: RoleSettingsSchema.nullable().optional(),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });

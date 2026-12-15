@@ -64,6 +64,7 @@ import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
 import type { LocalRuntimeRegistry } from '../providers/index.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
 import { isToolInfrastructureError } from './tool-errors.js';
+import { composeBotPersona } from './role-persona.js';
 import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
 
 export interface ToolInvocationMeta {
@@ -1710,7 +1711,7 @@ export class AgentHarness {
               ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
               : ''
           }${memorySection}${verificationRule}`
-        : `${bot.instructions}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
+        : `${composeBotPersona(bot)}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);

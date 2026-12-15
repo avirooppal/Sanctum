@@ -73,3 +73,4 @@ export {
   type RestoreBackupOptions,
   type RestoreBackupResult,
 } from './backup-restore.js';
+export { V17_BOT_ROLES_MIGRATION } from './migrations/007_v17_bot_roles.js';
