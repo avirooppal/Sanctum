@@ -11,6 +11,7 @@ files:
   - dist/**/*
   - renderer/assets/**/*
   - build/icon.ico
+  - build/icon.png
   - package.json
   - node_modules/**/*
 
@@ -35,10 +36,6 @@ extraResources:
     to: daemon/node_modules/file-uri-to-path
   - from: node_modules/zod
     to: daemon/node_modules/zod
-  # T-31: headless uninstall engine invoked by the NSIS hooks before the
-  # install shell is removed (built by `npm run build:uninstaller`).
-  - from: apps/uninstaller/dist/sanctum-uninstaller.exe
-    to: uninstaller/sanctum-uninstaller.exe
 
 extraMetadata:
   main: dist/main/index.js
@@ -49,6 +46,40 @@ win:
   icon: apps/desktop/build/icon.ico
   artifactName: SanctumDesktop-Setup-${version}.${ext}
   signExecutable: false
+  extraResources:
+    # T-31: headless uninstall engine invoked by the NSIS hooks before the
+    # install shell is removed (built by `npm run build:uninstaller`).
+    - from: apps/uninstaller/dist/sanctum-uninstaller.exe
+      to: uninstaller/sanctum-uninstaller.exe
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  icon: apps/desktop/build/icon.png
+  category: public.app-category.productivity
+  artifactName: SanctumDesktop-${version}-${arch}.${ext}
+  hardenedRuntime: true
+  gatekeeperAssess: false
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  icon: apps/desktop/build/icon.png
+  category: Utility
+  artifactName: SanctumDesktop-${version}-${arch}.${ext}
+  maintainer: Sanctum Desktop Contributors <opensource@sanctum.local>
 
 nsis:
   oneClick: false

@@ -23,7 +23,9 @@
     "verify:container": "node scripts/verify-container.mjs",
     "verify:live-tools": "node scripts/verify-live-tools.mjs",
     "verify:chief-live": "node scripts/verify-chief-live.mjs",
-    "package:win": "npm run build && npm run build:uninstaller && electron-builder --config apps/desktop/electron-builder.yml --win nsis --publish never"
+    "package:win": "npm run build && npm run build:uninstaller && electron-builder --config apps/desktop/electron-builder.yml --win nsis --publish never",
+    "package:mac": "npm run build && electron-builder --config apps/desktop/electron-builder.yml --mac dmg zip --publish never",
+    "package:linux": "npm run build && electron-builder --config apps/desktop/electron-builder.yml --linux AppImage deb --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
