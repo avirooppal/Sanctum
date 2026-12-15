@@ -238,6 +238,7 @@ async function main(): Promise<void> {
       search: (query, { limit, signal }) => searxngClient.search(query, { limit, signal }),
       read: (url, { signal }) => hybridWebReader.scrape(url, { signal }),
     },
+    resolveMailSource: (botId) => connectorRegistry.gmail.createMailSourceForBot(botId),
     connectorRegistry,
     checkpointStore,
     folderSandbox,

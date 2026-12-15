@@ -70,7 +70,13 @@ import {
   type ResearchComplete,
   type ResearchServices,
 } from './research-pipeline.js';
-import type { ResearchRunOptions } from '@sanctum/contracts';
+import {
+  InboxPipeline,
+  buildVoiceProfileFromSent,
+  type InboxComplete,
+  type MailSource,
+} from './inbox-pipeline.js';
+import type { InboxRunOptions, ResearchRunOptions, VoiceProfile } from '@sanctum/contracts';
 import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
 
 export interface ToolInvocationMeta {
@@ -157,6 +163,8 @@ export interface AgentHarnessOptions {
   readonly runtimeRegistry?: LocalRuntimeRegistry;
   /** Local search + reader for the Researcher role (spec/09 §4). Without it, Scout falls back to plain chat. */
   readonly researchServices?: ResearchServices;
+  /** Per-bot MailSource resolver for the Inbox Helper role (spec/09 §5). */
+  readonly resolveMailSource?: (botId: string) => MailSource | null;
 }
 
 interface PendingApprovalWaiter {
@@ -206,6 +214,7 @@ export class AgentHarness {
   private onOfflineModeChanged?: (enabled: boolean) => void;
   private readonly runtimeRegistry?: LocalRuntimeRegistry;
   private readonly researchServices?: ResearchServices;
+  private readonly resolveMailSource?: (botId: string) => MailSource | null;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -263,6 +272,7 @@ export class AgentHarness {
     this.onOfflineModeChanged = options.onOfflineModeChanged;
     this.runtimeRegistry = options.runtimeRegistry;
     this.researchServices = options.researchServices;
+    this.resolveMailSource = options.resolveMailSource;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -856,6 +866,7 @@ export class AgentHarness {
       botId?: string;
       initialTainted?: boolean;
       research?: ResearchRunOptions;
+      inbox?: InboxRunOptions;
     },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
@@ -916,6 +927,7 @@ export class AgentHarness {
         initialTainted: options?.initialTainted,
         triggerMessageSeq: message.seq,
         research: options?.research,
+        inbox: options?.inbox,
       },
     );
 
@@ -938,6 +950,7 @@ export class AgentHarness {
       runTimeoutMs?: number;
       toolTimeoutMs?: number;
       research?: ResearchRunOptions & { jobId?: string };
+      inbox?: InboxRunOptions;
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -993,6 +1006,7 @@ export class AgentHarness {
         toolTimeoutMs: options?.toolTimeoutMs ?? this.toolTimeoutMs,
       },
       options?.research,
+      options?.inbox,
     );
 
     this.activeRuns.set(run.id, {
@@ -1559,6 +1573,7 @@ export class AgentHarness {
       toolTimeoutMs: this.toolTimeoutMs,
     },
     researchOptions?: ResearchRunOptions & { jobId?: string },
+    inboxOptions?: InboxRunOptions,
   ): Promise<Run> {
     const acquired = await this.acquireInferenceSlot(runId, externalSignal);
     if (!acquired || externalSignal.aborted) {
@@ -1663,6 +1678,23 @@ export class AgentHarness {
           provider,
           signal: runSignal,
           options: researchOptions,
+          wasTimedOut: () => timedOut,
+          runTimeoutMs: timeouts.runTimeoutMs,
+        });
+      }
+
+      if (
+        this.resolveMailSource &&
+        bot.roleId === 'inbox_helper' &&
+        !queryText.trimStart().startsWith('/')
+      ) {
+        return await this.runInboxRun({
+          runId,
+          bot,
+          threadId,
+          provider,
+          signal: runSignal,
+          options: inboxOptions,
           wasTimedOut: () => timedOut,
           runTimeoutMs: timeouts.runTimeoutMs,
         });
@@ -2906,6 +2938,108 @@ export class AgentHarness {
         contentMd: markdown,
       });
       this.emitThreadEvent(threadId, { type: 'message_created', threadId, botId, runId, message: msg });
+      return p.wasTimedOut()
+        ? this.finishTimedOut(runId, botId, threadId, p.runTimeoutMs)
+        : this.finishStopped(runId, botId, threadId);
+    }
+    return this.finishWithBotMessage(runId, botId, threadId, markdown);
+  }
+
+  /** Build & save a local voice profile from the bot's sent mail (spec/09 §5.3). */
+  public async buildInboxVoiceProfile(
+    botId: string,
+    includeInBackup = false,
+  ): Promise<VoiceProfile> {
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) throw new StorageError('not_found', `Bot ${botId} not found.`);
+    if (this.isOfflineMode()) {
+      throw new StorageError('offline_mode_active', 'Cannot read sent mail while Offline Mode is active.');
+    }
+    const mailSource = this.resolveMailSource?.(botId);
+    if (!mailSource?.listSent) {
+      throw new StorageError('forbidden', 'Gmail is not connected for this bot.');
+    }
+    const sent = await mailSource.listSent({
+      limit: 200,
+      signal: new AbortController().signal,
+    });
+    const profile = buildVoiceProfileFromSent(botId, sent, includeInBackup);
+    return this.repos.inbox.saveVoiceProfile(profile);
+  }
+
+  private async runInboxRun(p: {
+    runId: string;
+    bot: Bot;
+    threadId: string;
+    provider: IModelProvider;
+    signal: AbortSignal;
+    options?: InboxRunOptions;
+    wasTimedOut: () => boolean;
+    runTimeoutMs: number;
+  }): Promise<Run> {
+    const { runId, bot, threadId, provider, signal } = p;
+    const botId = bot.id;
+    if (this.isOfflineMode()) {
+      return this.finishWithBotMessage(
+        runId,
+        botId,
+        threadId,
+        'Offline mode is on, so I cannot check your inbox. Turn it off in Settings > Privacy & Updates and try again.',
+      );
+    }
+    const mailSource = this.resolveMailSource?.(botId);
+    if (!mailSource) {
+      return this.finishWithBotMessage(
+        runId,
+        botId,
+        threadId,
+        'Gmail is not connected to this bot yet. Connect Gmail in Settings > Connect apps and enable it for this bot to run your inbox digest.',
+      );
+    }
+    const complete: InboxComplete = async (system, user, o) => {
+      const res = await provider.streamChat(
+        {
+          model: bot.modelId,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: o.temperature,
+          maxTokens: o.maxTokens,
+          numCtx: 4096,
+        },
+        () => {},
+        o.signal,
+      );
+      return res.content;
+    };
+    const pipeline = new InboxPipeline({
+      repos: this.repos,
+      mailSource,
+      complete,
+      signal,
+      botId,
+      threadId,
+      roleSettings: bot.roleSettings,
+      emit: (u) =>
+        this.emitThreadEvent(threadId, { type: 'stage.update', threadId, botId, runId, ...u }),
+      onTaint: () => this.repos.runs.markTainted(runId),
+    });
+    this.auditLog.append('inbox_digest_started', {}, { botId, runId });
+    const result = await pipeline.run(p.options);
+    this.auditLog.append(
+      'inbox_digest_finished',
+      {
+        digestId: result.digest.id,
+        status: result.digest.status,
+        messageCount: result.digest.messageCount,
+        needsYouCount: result.digest.needsYouCount,
+        draftCount: result.digest.draftCount,
+      },
+      { botId, runId },
+    );
+    const markdown = this.scrubText(result.digest.markdown);
+    if (result.aborted) {
       return p.wasTimedOut()
         ? this.finishTimedOut(runId, botId, threadId, p.runTimeoutMs)
         : this.finishStopped(runId, botId, threadId);

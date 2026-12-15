@@ -57,3 +57,20 @@ export {
 } from './room-orchestrator.js';
 export { composeBotPersona } from './role-persona.js';
 export { ResearchPipeline, RESEARCH_BUDGETS, canonicalizeUrl, isVerbatimQuote, chunkText, type ResearchServices, type ResearchComplete, type ResearchSearchHit } from './research-pipeline.js';
+export {
+  InboxPipeline,
+  extractEmailAddress,
+  stripHtmlAndQuotes,
+  detectBulkSignal,
+  detectOtpOrSecurityMail,
+  redactPiiAndSecrets,
+  scoreInboxItem,
+  buildVoiceProfileFromSent,
+  createDefaultInboxRoutineInput,
+  type MailSource,
+  type RawMailSummary,
+  type RawMailMessage,
+  type InboxComplete,
+  type InboxPipelineDeps,
+  type InboxPipelineResult,
+} from './inbox-pipeline.js';

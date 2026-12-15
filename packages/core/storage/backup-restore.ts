@@ -472,6 +472,18 @@ export function exportBackup(options: ExportBackupOptions): ExportBackupResult {
         // Reclaim freed pages so deleted secret ciphertext does not linger in the snapshot file.
         snapDb.exec('VACUUM');
       }
+
+      const hasVoiceProfiles = snapDb
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'voice_profiles'")
+        .get();
+      if (hasVoiceProfiles) {
+        const deleted = snapDb
+          .prepare('DELETE FROM voice_profiles WHERE include_in_backup = 0')
+          .run();
+        if (deleted.changes > 0) {
+          snapDb.exec('VACUUM');
+        }
+      }
     } finally {
       snapDb.close();
     }

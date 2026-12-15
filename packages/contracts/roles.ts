@@ -24,6 +24,10 @@ export const RoleSettingsSchema = z.object({
   /** 0 = casual … 4 = formal */
   formality: z.number().int().min(0).max(4).optional(),
   initiative: z.enum(['reactive', 'proactive']).optional(),
+  /** Inbox role VIP sender emails/domains. */
+  vipSenders: z.array(z.string().min(1).max(200)).max(100).optional(),
+  /** Inbox role muted sender emails/domains. */
+  mutedSenders: z.array(z.string().min(1).max(200)).max(200).optional(),
 });
 export type RoleSettings = z.infer<typeof RoleSettingsSchema>;
 

@@ -20,6 +20,9 @@ import {
   ProviderIdSchema,
   RoleIdSchema,
   ResearchRunOptionsSchema,
+  InboxRunOptionsSchema,
+  InboxItemFeedbackSchema,
+  VoiceProfileSchema,
   RoleSettingsSchema,
   getRoleProfile,
   RoutineTriggerTypeSchema,
@@ -51,6 +54,7 @@ import {
   CHIEF_MEASURED_MODELS,
   DEFAULT_CHIEF_MIN_PARAMS_B,
   RoomOrchestrator,
+  createDefaultInboxRoutineInput,
   type AgentHarness,
 } from '@sanctum/core/harness';
 import {
@@ -2988,10 +2992,20 @@ export class DaemonServer {
             sendError(res, 400, 'validation_error', 'Invalid research options.');
             return;
           }
+          const inboxParsed =
+            body.inbox != null ? InboxRunOptionsSchema.safeParse(body.inbox) : null;
+          if (inboxParsed && !inboxParsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid inbox options.');
+            return;
+          }
           const { message, runHandle, deduplicated } = await this.harness.sendUserMessage(
             threadId,
             contentMd,
-            { idempotencyKey, research: researchParsed?.success ? researchParsed.data : undefined },
+            {
+              idempotencyKey,
+              research: researchParsed?.success ? researchParsed.data : undefined,
+              inbox: inboxParsed?.success ? inboxParsed.data : undefined,
+            },
           );
           sendJson(res, deduplicated ? 200 : 202, {
             message,
@@ -3031,6 +3045,116 @@ export class DaemonServer {
           claims: this.harness.repos.research.listClaims(jobId),
           reportMarkdown,
         });
+        return;
+      }
+
+      // --- Inbox Helper routes (spec/09 §5) ---
+      const botInboxDigestsMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/inbox\/digests$/);
+      if (method === 'GET' && botInboxDigestsMatch?.[1]) {
+        const botId = decodeURIComponent(botInboxDigestsMatch[1]);
+        sendJson(res, 200, { digests: this.harness.repos.inbox.listDigestsByBot(botId) });
+        return;
+      }
+
+      const botInboxDigestDetailMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/inbox\/digests\/([^/]+)$/,
+      );
+      if (method === 'GET' && botInboxDigestDetailMatch?.[1] && botInboxDigestDetailMatch?.[2]) {
+        const digestId = decodeURIComponent(botInboxDigestDetailMatch[2]);
+        const digest = this.harness.repos.inbox.getDigest(digestId);
+        if (!digest) {
+          sendError(res, 404, 'not_found', `Inbox digest ${digestId} not found.`);
+          return;
+        }
+        sendJson(res, 200, {
+          digest,
+          items: this.harness.repos.inbox.listItemsByDigest(digestId),
+          drafts: this.harness.repos.inbox.listDraftsByDigest(digestId),
+        });
+        return;
+      }
+
+      const botVoiceProfileMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/inbox\/voice-profile$/);
+      if (botVoiceProfileMatch?.[1]) {
+        const botId = decodeURIComponent(botVoiceProfileMatch[1]);
+        if (method === 'GET') {
+          sendJson(res, 200, { profile: this.harness.repos.inbox.getVoiceProfile(botId) });
+          return;
+        }
+        if (method === 'PUT') {
+          if (!requireTrustedChannel(channel, res, 'inbox.voice_profile.update')) return;
+          const body = await readJsonBody(req);
+          const parsed = VoiceProfileSchema.safeParse({
+            ...body,
+            botId,
+            updatedAt: new Date().toISOString(),
+          });
+          if (!parsed.success) {
+            sendError(res, 400, 'validation_error', 'Invalid voice profile payload.');
+            return;
+          }
+          sendJson(res, 200, { profile: this.harness.repos.inbox.saveVoiceProfile(parsed.data) });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'inbox.voice_profile.delete')) return;
+          const deleted = this.harness.repos.inbox.deleteVoiceProfile(botId);
+          sendJson(res, 200, { deleted });
+          return;
+        }
+      }
+
+      const botVoiceBuildMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/inbox\/voice-profile\/build$/,
+      );
+      if (method === 'POST' && botVoiceBuildMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'inbox.voice_profile.build')) return;
+        const botId = decodeURIComponent(botVoiceBuildMatch[1]);
+        const body = await readJsonBody(req);
+        const profile = await this.harness.buildInboxVoiceProfile(
+          botId,
+          body.includeInBackup === true,
+        );
+        sendJson(res, 200, { profile });
+        return;
+      }
+
+      const botInboxItemFeedbackMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/inbox\/items\/([^/]+)\/feedback$/,
+      );
+      if (method === 'POST' && botInboxItemFeedbackMatch?.[1] && botInboxItemFeedbackMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, 'inbox.item.feedback')) return;
+        const itemId = decodeURIComponent(botInboxItemFeedbackMatch[2]);
+        const body = await readJsonBody(req);
+        const parsed = InboxItemFeedbackSchema.safeParse(body);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid inbox item feedback.');
+          return;
+        }
+        const updated = this.harness.repos.inbox.setItemFeedback(itemId, {
+          dismissed: parsed.data.action === 'dismiss' || parsed.data.action === 'not_important',
+          snoozedUntil: parsed.data.action === 'snooze' ? (parsed.data.snoozeUntil ?? null) : null,
+        });
+        if (!updated) {
+          sendError(res, 404, 'not_found', `Inbox item ${itemId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { item: updated });
+        return;
+      }
+
+      const botInboxDefaultRoutineMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/inbox\/routine\/default$/,
+      );
+      if (method === 'POST' && botInboxDefaultRoutineMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'inbox.routine.default')) return;
+        const botId = decodeURIComponent(botInboxDefaultRoutineMatch[1]);
+        if (!this.routineEngine) {
+          sendError(res, 500, 'internal_error', 'Routine engine is not configured.');
+          return;
+        }
+        const routine = this.routineEngine.upsert(createDefaultInboxRoutineInput(botId));
+        sendJson(res, 201, { routine });
         return;
       }
 

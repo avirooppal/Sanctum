@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { HarnessTool } from '../harness/index.js';
+import type { HarnessTool, MailSource } from '../harness/index.js';
 import { type SecretsVault, wrapUntrustedContent } from '../security/index.js';
 import { StorageError, StorageRepositories } from '../storage/index.js';
 
@@ -266,5 +266,62 @@ export class GmailConnector {
     ];
 
     return allowed ? allTools.filter((t) => allowed.has(t.name)) : allTools;
+  }
+
+  /** Build a draft-only MailSource adapter for the Inbox Helper role (spec/09 §5.2). */
+  public createMailSourceForBot(botId: string): MailSource | null {
+    const grants = this.repos.botIntegrations.listByBot(botId);
+    for (const grant of grants) {
+      const integration = this.repos.integrations.getById(grant.integrationId);
+      if (!integration || integration.provider !== 'gmail' || !integration.enabled) continue;
+      const integrationId = integration.id;
+      const cfg = JSON.parse(integration.configJson || '{}') as Record<string, unknown>;
+      const userEmail = typeof cfg.email === 'string' ? cfg.email.trim() : undefined;
+      return {
+        userEmail,
+        listUnread: async ({ sinceAt, limit }) => {
+          const creds = await this.resolveCredentialsForBot(
+            botId,
+            integrationId,
+            'gmail_list_messages',
+          );
+          const query = sinceAt ? `is:unread after:${sinceAt.slice(0, 10)}` : 'is:unread';
+          return this.transport.listMessages(creds, { folder: 'INBOX', limit, query });
+        },
+        readMessage: async (messageId) => {
+          const creds = await this.resolveCredentialsForBot(
+            botId,
+            integrationId,
+            'gmail_read_message',
+          );
+          return this.transport.readMessage(creds, messageId);
+        },
+        listSent: async ({ limit }) => {
+          const creds = await this.resolveCredentialsForBot(
+            botId,
+            integrationId,
+            'gmail_list_messages',
+          );
+          const sent = await this.transport.listMessages(creds, {
+            folder: '[Gmail]/Sent Mail',
+            limit,
+          });
+          const out = [];
+          for (const s of sent) {
+            out.push(await this.transport.readMessage(creds, s.id));
+          }
+          return out;
+        },
+        createDraft: async ({ to, subject, body }) => {
+          const creds = await this.resolveCredentialsForBot(
+            botId,
+            integrationId,
+            'gmail_create_draft',
+          );
+          return this.transport.createDraft(creds, { to, subject, body });
+        },
+      };
+    }
+    return null;
   }
 }
