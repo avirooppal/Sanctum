@@ -362,6 +362,17 @@ export interface SanctumBridgeApi {
     }>
   >;
   readonly checkForUpdates: () => Promise<DaemonIpcResponse<UpdateCheckResult>>;
+  readonly eraseAllData: (
+    confirm: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      erasedAt?: string;
+      clearedTables?: number;
+      removedPaths?: string[];
+      message?: string;
+    }>
+  >;
   readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
   readonly createBot: (input: CreateBotInput) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
   readonly updateBot: (
@@ -745,6 +756,7 @@ const sanctumApi: SanctumBridgeApi = {
   exportBackup: (payload) => ipcRenderer.invoke('sanctum:export-backup', payload),
   restoreBackup: (payload) => ipcRenderer.invoke('sanctum:restore-backup', payload),
   migrateSanctum: (payload) => ipcRenderer.invoke('sanctum:migrate-sanctum', payload),
+  eraseAllData: (confirm) => ipcRenderer.invoke('sanctum:erase-all-data', confirm),
   checkForUpdates: () => ipcRenderer.invoke('sanctum:check-for-updates'),
   listBots: () => ipcRenderer.invoke('sanctum:list-bots'),
   createBot: (input) => ipcRenderer.invoke('sanctum:create-bot', input),

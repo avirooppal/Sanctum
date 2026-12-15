@@ -148,6 +148,7 @@ const EXPECTED_SANCTUM_METHODS = [
   'restoreBackup',
   'migrateSanctum',
   'checkForUpdates',
+  'eraseAllData',
   'listBots',
   'createBot',
   'updateBot',

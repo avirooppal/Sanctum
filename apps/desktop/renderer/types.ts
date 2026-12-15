@@ -459,6 +459,17 @@ export interface SanctumBridgeApi {
     }>
   >;
   readonly checkForUpdates: () => Promise<DaemonIpcResponse<UpdateCheckResult>>;
+  readonly eraseAllData: (
+    confirm: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      erasedAt?: string;
+      clearedTables?: number;
+      removedPaths?: string[];
+      message?: string;
+    }>
+  >;
   readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
   readonly createBot: (
     input: CreateBotInput,

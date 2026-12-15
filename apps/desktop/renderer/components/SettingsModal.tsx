@@ -25,6 +25,7 @@ interface SettingsModalProps {
   readonly onOfflineModeChanged: (enabled: boolean) => void;
   readonly onBotCreated: (bot: Bot) => void;
   readonly onOpenOnboarding: () => void;
+  readonly onDataErased?: () => void;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -57,6 +58,7 @@ export function SettingsModal({
   onOfflineModeChanged,
   onBotCreated,
   onOpenOnboarding,
+  onDataErased,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const currentMeta = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0]!;
@@ -145,6 +147,10 @@ export function SettingsModal({
                 onOpenOnboarding={() => {
                   onClose();
                   onOpenOnboarding();
+                }}
+                onDataErased={() => {
+                  onClose();
+                  onDataErased?.();
                 }}
               />
             )}

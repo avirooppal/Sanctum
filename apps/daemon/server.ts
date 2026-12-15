@@ -63,6 +63,7 @@ import {
   BackupError,
   MAX_BACKGROUND_IMAGE_BYTES,
   StorageError,
+  eraseAllData,
   exportBackup,
   migrateSanctumData,
   readBackgroundImage,
@@ -1519,6 +1520,20 @@ export class DaemonServer {
           providerId: providerParsed?.data,
           modelId: typeof body.modelId === 'string' ? body.modelId : undefined,
         });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      // --- Erase All Data / Factory Reset (Trusted Channel ONLY) ---
+      if (method === 'POST' && pathname === '/v1/system/erase') {
+        if (!requireTrustedChannel(channel, res, 'system.erase')) return;
+        const body = await readJsonBody(req);
+        if (body.confirm !== 'ERASE') {
+          sendError(res, 400, 'validation_error', 'Type ERASE to confirm deleting all data.');
+          return;
+        }
+        await this.harness.stopAll('user_global_stop');
+        const result = eraseAllData(this.harness.repos.db, this.dataDir);
         sendJson(res, 200, result);
         return;
       }

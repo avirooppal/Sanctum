@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FolderInput, RefreshCw, ShieldAlert, Sparkles, WifiOff } from 'lucide-react';
+import { FolderInput, RefreshCw, ShieldAlert, Sparkles, Trash2, WifiOff } from 'lucide-react';
 import type { Bot, ProviderId } from '@sanctum/contracts';
 import type { UpdateCheckResult } from '../../types.js';
 
@@ -10,6 +10,7 @@ interface PrivacyUpdatesTabProps {
   readonly onOfflineModeChanged: (enabled: boolean) => void;
   readonly onBotMigrated: (bot: Bot) => void;
   readonly onOpenOnboarding: () => void;
+  readonly onDataErased?: () => void;
 }
 
 export function PrivacyUpdatesTab({
@@ -19,6 +20,7 @@ export function PrivacyUpdatesTab({
   onOfflineModeChanged,
   onBotMigrated,
   onOpenOnboarding,
+  onDataErased,
 }: PrivacyUpdatesTabProps) {
   const [togglingOffline, setTogglingOffline] = useState(false);
   const [offlineError, setOfflineError] = useState<string | null>(null);
@@ -33,6 +35,12 @@ export function PrivacyUpdatesTab({
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+
+  // Erase all data
+  const [eraseConfirmOpen, setEraseConfirmOpen] = useState(false);
+  const [eraseInput, setEraseInput] = useState('');
+  const [erasing, setErasing] = useState(false);
+  const [eraseError, setEraseError] = useState<string | null>(null);
 
   const handleToggleOffline = async () => {
     if (!window.sanctum || togglingOffline) return;
@@ -94,6 +102,26 @@ export function PrivacyUpdatesTab({
       setUpdateError('Could not check for updates.');
     } finally {
       setCheckingUpdates(false);
+    }
+  };
+
+  const handleEraseAll = async () => {
+    if (!window.sanctum || erasing || eraseInput.trim() !== 'ERASE') return;
+    setErasing(true);
+    setEraseError(null);
+    try {
+      const res = await window.sanctum.eraseAllData('ERASE');
+      if (!res.ok) {
+        setEraseError(res.data.message || 'Could not erase local data.');
+        return;
+      }
+      setEraseConfirmOpen(false);
+      setEraseInput('');
+      onDataErased?.();
+    } catch {
+      setEraseError('Could not reach the local daemon to erase data.');
+    } finally {
+      setErasing(false);
     }
   };
 
@@ -219,6 +247,87 @@ export function PrivacyUpdatesTab({
             <span>{updateResult.message}</span>
           </div>
         )}
+      </div>
+
+      <div className="settings-section">
+        <div className="settings-section-label">Danger zone</div>
+        <div className="settings-group">
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-title">Erase all data</div>
+              <div className="settings-row-sub">
+                Permanently delete every bot, chat, memory, routine, secret, installed skill,
+                custom background, and private bot folder on this PC.
+              </div>
+            </div>
+            {!eraseConfirmOpen && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                data-testid="erase-all-open-btn"
+                onClick={() => {
+                  setEraseConfirmOpen(true);
+                  setEraseInput('');
+                  setEraseError(null);
+                }}
+              >
+                <Trash2 size={14} strokeWidth={1.6} />
+                <span>Erase all data</span>
+              </button>
+            )}
+          </div>
+          {eraseConfirmOpen && (
+            <div className="settings-form-box" data-testid="erase-all-confirm-box">
+              <div className="settings-row-sub">
+                This cannot be undone. Type <strong>ERASE</strong> below to confirm deleting all
+                local Sanctum data.
+              </div>
+              <div className="form-field">
+                <label htmlFor="erase-all-confirm-input" className="form-label">
+                  Confirmation
+                </label>
+                <input
+                  id="erase-all-confirm-input"
+                  data-testid="erase-all-confirm-input"
+                  className="form-input"
+                  placeholder="Type ERASE"
+                  value={eraseInput}
+                  onChange={(e) => setEraseInput(e.target.value)}
+                />
+              </div>
+              {eraseError && (
+                <div className="settings-notice danger" role="alert">
+                  {eraseError}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  data-testid="erase-all-confirm-btn"
+                  disabled={erasing || eraseInput.trim() !== 'ERASE'}
+                  onClick={() => void handleEraseAll()}
+                >
+                  <Trash2 size={14} strokeWidth={1.6} />
+                  <span>{erasing ? 'Erasing...' : 'Erase everything'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  data-testid="erase-all-cancel-btn"
+                  disabled={erasing}
+                  onClick={() => {
+                    setEraseConfirmOpen(false);
+                    setEraseInput('');
+                    setEraseError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

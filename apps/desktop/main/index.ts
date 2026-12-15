@@ -215,6 +215,11 @@ function registerIpcHandlers(): void {
     return requireDaemon().pipeRequest('POST', '/v1/migrate/sanctum', payload);
   });
 
+  // --- Erase All Data / Factory Reset (Trusted Channel ONLY) ---
+  ipcMain.handle('sanctum:erase-all-data', async (_event, confirm: string) => {
+    return requireDaemon().pipeRequest('POST', '/v1/system/erase', { confirm });
+  });
+
   // --- Manual-Only Update Check (Zero automatic background network requests) ---
   ipcMain.handle('sanctum:check-for-updates', async () => {
     let currentVersion = '0.1.0';
