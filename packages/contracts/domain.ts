@@ -67,6 +67,9 @@ export const ChatBackgroundSchema = z.object({
 });
 export type ChatBackground = z.infer<typeof ChatBackgroundSchema>;
 
+export const BotVoiceProviderSchema = z.enum(['none', 'browser', 'local_tts']);
+export type BotVoiceProvider = z.infer<typeof BotVoiceProviderSchema>;
+
 export const BotSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -88,6 +91,12 @@ export const BotSchema = z.object({
   sendPolicy: SendPolicySchema.default('ask_each_time'),
   sendDailyLimit: z.number().int().nonnegative().default(10),
   backupModelId: z.string().nullable().default(null),
+  runtimeId: z.string().nullable().optional(),
+  voiceEnabled: z.boolean().optional(),
+  voiceProvider: BotVoiceProviderSchema.optional(),
+  voiceId: z.string().nullable().optional(),
+  voiceTtsUrl: z.string().nullable().optional(),
+  voiceSttUrl: z.string().nullable().optional(),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -599,3 +608,113 @@ export const NewBotDefaultsSchema = z.object({
   computerEnabled: z.boolean().default(true),
 });
 export type NewBotDefaults = z.infer<typeof NewBotDefaultsSchema>;
+
+// --- v1.6 Universal Local Runtimes, Rooms, Pairing, SSH Tunnels & Interactive Choices ---
+export const LocalRuntimeKindSchema = z.enum([
+  'ollama',
+  'lmstudio',
+  'llamacpp',
+  'vllm',
+  'koboldcpp',
+  'localai',
+  'openai-compatible',
+]);
+export type LocalRuntimeKind = z.infer<typeof LocalRuntimeKindSchema>;
+
+export const LocalRuntimeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: LocalRuntimeKindSchema,
+  baseUrl: z.string().min(1),
+  hasApiKey: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+  isAutoDiscovered: z.boolean().default(false),
+  defaultModelId: z.string().nullable().default(null),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type LocalRuntime = z.infer<typeof LocalRuntimeSchema>;
+
+export const DiscoveredRuntimeModelSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  loaded: z.boolean().optional(),
+  sizeBytes: z.number().nonnegative().optional(),
+  parameterSize: z.string().optional(),
+  quantization: z.string().optional(),
+  family: z.string().optional(),
+});
+export type DiscoveredRuntimeModel = z.infer<typeof DiscoveredRuntimeModelSchema>;
+
+export const DiscoveredRuntimeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: LocalRuntimeKindSchema,
+  baseUrl: z.string().min(1),
+  online: z.boolean(),
+  latencyMs: z.number().nonnegative(),
+  models: z.array(DiscoveredRuntimeModelSchema),
+  loadedModels: z.array(z.string()),
+  error: z.string().nullable().optional(),
+});
+export type DiscoveredRuntime = z.infer<typeof DiscoveredRuntimeSchema>;
+
+export const PairingCodeInfoSchema = z.object({
+  code: z.string().min(1),
+  label: z.string().min(1),
+  expiresAt: IsoTimestampSchema,
+  createdAt: IsoTimestampSchema,
+});
+export type PairingCodeInfo = z.infer<typeof PairingCodeInfoSchema>;
+
+export const PairedSessionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  createdAt: IsoTimestampSchema,
+  expiresAt: IsoTimestampSchema,
+  lastUsedAt: IsoTimestampSchema.nullable().default(null),
+  revokedAt: IsoTimestampSchema.nullable().default(null),
+});
+export type PairedSession = z.infer<typeof PairedSessionSchema>;
+
+export const SshTunnelConfigSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  sshHost: z.string().min(1),
+  sshPort: z.number().int().min(1).max(65535).default(22),
+  sshUser: z.string().min(1),
+  identityFile: z.string().nullable().default(null),
+  remotePort: z.number().int().min(1).max(65535).default(8799),
+  localPort: z.number().int().min(1024).max(65535).default(18799),
+  autoConnect: z.boolean().default(false),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type SshTunnelConfig = z.infer<typeof SshTunnelConfigSchema>;
+
+export const SshTunnelStateSchema = z.enum(['disconnected', 'connecting', 'connected', 'error']);
+export type SshTunnelState = z.infer<typeof SshTunnelStateSchema>;
+
+export const SshTunnelStatusSchema = z.object({
+  id: z.string().min(1),
+  state: SshTunnelStateSchema,
+  pid: z.number().int().nullable().optional(),
+  localUrl: z.string().min(1),
+  remoteHealthy: z.boolean(),
+  error: z.string().nullable().optional(),
+  updatedAt: IsoTimestampSchema,
+});
+export type SshTunnelStatus = z.infer<typeof SshTunnelStatusSchema>;
+
+export const RoomSummarySchema = ThreadSchema.extend({
+  participantBotIds: z.array(z.string().min(1)),
+  lastMessagePreview: z.string().nullable().optional(),
+});
+export type RoomSummary = z.infer<typeof RoomSummarySchema>;
+
+export const AskUserChoicePayloadSchema = z.object({
+  question: z.string().min(1),
+  choices: z.array(z.string().min(1)).default([]),
+  allowCustom: z.boolean().default(true),
+});
+export type AskUserChoicePayload = z.infer<typeof AskUserChoicePayloadSchema>;

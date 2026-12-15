@@ -261,6 +261,8 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
           'working_folder_mode', 'working_folder_path',
           'send_policy', 'send_daily_limit', 'backup_model_id',
           'created_at', 'updated_at',
+          'runtime_id', 'voice_enabled', 'voice_provider',
+          'voice_id', 'voice_tts_url', 'voice_stt_url',
         ],
         threads: [
           'id', 'kind', 'title', 'primary_bot_id', 'max_turns_per_msg',
@@ -570,7 +572,7 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
       expect(db2.pragma('journal_mode', { simple: true })).toBe('wal');
       expect(db2.pragma('foreign_keys', { simple: true })).toBe(1);
       expect(runMigrations(db2)).toEqual([]);
-      expect(listAppliedMigrations(db2)).toHaveLength(5);
+      expect(listAppliedMigrations(db2)).toHaveLength(6);
 
       expect(db2.prepare('SELECT id FROM bots WHERE id = ?').get('bot_1')).toEqual({ id: 'bot_1' });
       expect(

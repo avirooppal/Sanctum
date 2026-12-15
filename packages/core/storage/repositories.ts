@@ -25,6 +25,7 @@ import {
   type BotSkill,
   type BotStatus,
   type BotSuperpower,
+  type BotVoiceProvider,
   type DelegatedTask,
   type DelegatedTaskStatus,
   type ErrorCode,
@@ -33,12 +34,16 @@ import {
   type Integration,
   type IntegrationKind,
   type IntegrationProvider,
+  type LocalRuntime,
+  type LocalRuntimeKind,
   type MemoryCategory,
   type MemoryProvenance,
   type Message,
   type NewBotDefaults,
+  type PairedSession,
   type ProviderId,
   type RiskCategory,
+  type RoomSummary,
   type Routine,
   type RoutineRun,
   type RoutineRunOutcome,
@@ -49,6 +54,7 @@ import {
   type SendPolicy,
   type SenderType,
   type Setting,
+  type SshTunnelConfig,
   type SuperpowerId,
   type SuperpowerMode,
   type Thread,
@@ -128,6 +134,12 @@ interface BotRow {
   send_policy?: SendPolicy;
   send_daily_limit?: number;
   backup_model_id?: string | null;
+  runtime_id?: string | null;
+  voice_enabled?: number;
+  voice_provider?: BotVoiceProvider;
+  voice_id?: string | null;
+  voice_tts_url?: string | null;
+  voice_stt_url?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -155,6 +167,12 @@ function mapBot(row: BotRow): Bot {
     sendPolicy: row.send_policy ?? 'ask_each_time',
     sendDailyLimit: row.send_daily_limit ?? 10,
     backupModelId: row.backup_model_id ?? null,
+    runtimeId: row.runtime_id ?? null,
+    voiceEnabled: row.voice_enabled === 1,
+    voiceProvider: row.voice_provider ?? 'none',
+    voiceId: row.voice_id ?? null,
+    voiceTtsUrl: row.voice_tts_url ?? null,
+    voiceSttUrl: row.voice_stt_url ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -664,6 +682,12 @@ export interface CreateBotInput {
   readonly sendPolicy?: SendPolicy;
   readonly sendDailyLimit?: number;
   readonly backupModelId?: string | null;
+  readonly runtimeId?: string | null;
+  readonly voiceEnabled?: boolean;
+  readonly voiceProvider?: BotVoiceProvider;
+  readonly voiceId?: string | null;
+  readonly voiceTtsUrl?: string | null;
+  readonly voiceSttUrl?: string | null;
 }
 
 export interface UpdateBotInput {
@@ -685,6 +709,46 @@ export interface UpdateBotInput {
   readonly sendPolicy?: SendPolicy;
   readonly sendDailyLimit?: number;
   readonly backupModelId?: string | null;
+  readonly runtimeId?: string | null;
+  readonly voiceEnabled?: boolean;
+  readonly voiceProvider?: BotVoiceProvider;
+  readonly voiceId?: string | null;
+  readonly voiceTtsUrl?: string | null;
+  readonly voiceSttUrl?: string | null;
+}
+
+export interface UpsertLocalRuntimeInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: LocalRuntimeKind;
+  readonly baseUrl: string;
+  readonly apiKeyEncrypted?: string | null;
+  readonly enabled?: boolean;
+  readonly isAutoDiscovered?: boolean;
+  readonly defaultModelId?: string | null;
+}
+
+export interface CreateSshTunnelInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly sshHost: string;
+  readonly sshPort?: number;
+  readonly sshUser: string;
+  readonly identityFile?: string | null;
+  readonly remotePort?: number;
+  readonly localPort?: number;
+  readonly autoConnect?: boolean;
+}
+
+export interface UpdateSshTunnelInput {
+  readonly name?: string;
+  readonly sshHost?: string;
+  readonly sshPort?: number;
+  readonly sshUser?: string;
+  readonly identityFile?: string | null;
+  readonly remotePort?: number;
+  readonly localPort?: number;
+  readonly autoConnect?: boolean;
 }
 
 export interface DeleteAllConversationsResult {
@@ -931,8 +995,9 @@ export class StorageRepositories {
             is_chief_of_staff, ask_before_contacting_bots,
             working_folder_mode, working_folder_path,
             send_policy, send_daily_limit, backup_model_id,
+            runtime_id, voice_enabled, voice_provider, voice_id, voice_tts_url, voice_stt_url,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -953,6 +1018,12 @@ export class StorageRepositories {
           input.sendPolicy ?? (input.allowSendAsUser ? 'daily_limit' : 'ask_each_time'),
           input.sendDailyLimit ?? 10,
           input.backupModelId ?? null,
+          input.runtimeId ?? null,
+          input.voiceEnabled ? 1 : 0,
+          input.voiceProvider ?? 'none',
+          input.voiceId ?? null,
+          input.voiceTtsUrl ?? null,
+          input.voiceSttUrl ?? null,
           now,
           now,
         );
@@ -1033,6 +1104,8 @@ export class StorageRepositories {
             is_chief_of_staff = ?, ask_before_contacting_bots = ?,
             working_folder_mode = ?, working_folder_path = ?,
             send_policy = ?, send_daily_limit = ?, backup_model_id = ?,
+            runtime_id = ?, voice_enabled = ?, voice_provider = ?,
+            voice_id = ?, voice_tts_url = ?, voice_stt_url = ?,
             updated_at = ?
           WHERE id = ?`,
         )
@@ -1061,6 +1134,12 @@ export class StorageRepositories {
           patch.backupModelId !== undefined
             ? patch.backupModelId
             : (existing.backupModelId ?? null),
+          patch.runtimeId !== undefined ? patch.runtimeId : (existing.runtimeId ?? null),
+          (patch.voiceEnabled ?? existing.voiceEnabled ?? false) ? 1 : 0,
+          patch.voiceProvider ?? existing.voiceProvider ?? 'none',
+          patch.voiceId !== undefined ? patch.voiceId : (existing.voiceId ?? null),
+          patch.voiceTtsUrl !== undefined ? patch.voiceTtsUrl : (existing.voiceTtsUrl ?? null),
+          patch.voiceSttUrl !== undefined ? patch.voiceSttUrl : (existing.voiceSttUrl ?? null),
           now,
           id,
         );
@@ -1690,6 +1769,49 @@ export class StorageRepositories {
         )
         .all(botId) as ThreadRow[];
       return rows.map(mapThread);
+    },
+
+    getParticipants: (threadId: string): string[] => {
+      const rows = this.db
+        .prepare('SELECT bot_id FROM thread_participants WHERE thread_id = ? ORDER BY rowid ASC')
+        .all(threadId) as Array<{ bot_id: string }>;
+      return rows.map((r) => r.bot_id);
+    },
+
+    setParticipants: (threadId: string, botIds: readonly string[]): string[] => {
+      const tx = this.db.transaction(() => {
+        this.db.prepare('DELETE FROM thread_participants WHERE thread_id = ?').run(threadId);
+        const ins = this.db.prepare(
+          'INSERT OR IGNORE INTO thread_participants (thread_id, bot_id) VALUES (?, ?)',
+        );
+        for (const botId of botIds) {
+          ins.run(threadId, botId);
+        }
+        return this.threads.getParticipants(threadId);
+      });
+      return tx();
+    },
+
+    listRooms: (): RoomSummary[] => {
+      const rows = this.db
+        .prepare("SELECT * FROM threads WHERE kind = 'room' ORDER BY updated_at DESC, created_at DESC")
+        .all() as ThreadRow[];
+      const msgStmt = this.db.prepare(
+        `SELECT content_md FROM messages
+         WHERE thread_id = ? AND deleted_at IS NULL
+         ORDER BY seq DESC LIMIT 1`,
+      );
+      return rows.map((row) => {
+        const thread = mapThread(row);
+        const participantBotIds = this.threads.getParticipants(thread.id);
+        const lastRow = msgStmt.get(thread.id) as { content_md: string } | undefined;
+        const preview = lastRow ? lastRow.content_md.replace(/\s+/g, ' ').trim().slice(0, 100) : null;
+        return {
+          ...thread,
+          participantBotIds,
+          lastMessagePreview: preview,
+        };
+      });
     },
 
     update: (id: string, patch: UpdateThreadInput): Thread | null => {
@@ -3672,6 +3794,379 @@ export class StorageRepositories {
           id,
         );
       return this.delegatedTasks.getById(id);
+    },
+  };
+
+  // --- v1.6 Local Runtimes ---
+  public readonly localRuntimes = {
+    list: (): LocalRuntime[] => {
+      if (!this.hasTable('local_runtimes')) return [];
+      const rows = this.db
+        .prepare('SELECT * FROM local_runtimes ORDER BY is_auto_discovered DESC, created_at ASC')
+        .all() as Array<{
+        id: string;
+        name: string;
+        kind: LocalRuntimeKind;
+        base_url: string;
+        api_key_encrypted: string | null;
+        enabled: number;
+        is_auto_discovered: number;
+        default_model_id: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        kind: r.kind,
+        baseUrl: r.base_url,
+        hasApiKey: Boolean(r.api_key_encrypted),
+        enabled: r.enabled === 1,
+        isAutoDiscovered: r.is_auto_discovered === 1,
+        defaultModelId: r.default_model_id,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    getById: (id: string): (LocalRuntime & { apiKeyEncrypted: string | null }) | null => {
+      if (!this.hasTable('local_runtimes')) return null;
+      const r = this.db.prepare('SELECT * FROM local_runtimes WHERE id = ?').get(id) as
+        | {
+            id: string;
+            name: string;
+            kind: LocalRuntimeKind;
+            base_url: string;
+            api_key_encrypted: string | null;
+            enabled: number;
+            is_auto_discovered: number;
+            default_model_id: string | null;
+            created_at: string;
+            updated_at: string;
+          }
+        | undefined;
+      if (!r) return null;
+      return {
+        id: r.id,
+        name: r.name,
+        kind: r.kind,
+        baseUrl: r.base_url,
+        hasApiKey: Boolean(r.api_key_encrypted),
+        apiKeyEncrypted: r.api_key_encrypted,
+        enabled: r.enabled === 1,
+        isAutoDiscovered: r.is_auto_discovered === 1,
+        defaultModelId: r.default_model_id,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      };
+    },
+
+    upsert: (input: UpsertLocalRuntimeInput): LocalRuntime => {
+      const now = new Date().toISOString();
+      const existingByUrl = this.db
+        .prepare('SELECT id, created_at FROM local_runtimes WHERE base_url = ?')
+        .get(input.baseUrl) as { id: string; created_at: string } | undefined;
+      const existingById = input.id
+        ? (this.db.prepare('SELECT id, created_at FROM local_runtimes WHERE id = ?').get(input.id) as
+            | { id: string; created_at: string }
+            | undefined)
+        : undefined;
+      const id = existingById?.id ?? existingByUrl?.id ?? input.id ?? generateId('rt');
+      const createdAt = existingById?.created_at ?? existingByUrl?.created_at ?? now;
+
+      this.db
+        .prepare(
+          `INSERT INTO local_runtimes (
+            id, name, kind, base_url, api_key_encrypted, enabled, is_auto_discovered, default_model_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            kind = excluded.kind,
+            base_url = excluded.base_url,
+            api_key_encrypted = COALESCE(excluded.api_key_encrypted, local_runtimes.api_key_encrypted),
+            enabled = excluded.enabled,
+            is_auto_discovered = excluded.is_auto_discovered,
+            default_model_id = COALESCE(excluded.default_model_id, local_runtimes.default_model_id),
+            updated_at = excluded.updated_at`,
+        )
+        .run(
+          id,
+          input.name,
+          input.kind,
+          input.baseUrl,
+          input.apiKeyEncrypted ?? null,
+          input.enabled === false ? 0 : 1,
+          input.isAutoDiscovered ? 1 : 0,
+          input.defaultModelId ?? null,
+          createdAt,
+          now,
+        );
+      const saved = this.localRuntimes.getById(id)!;
+      const { apiKeyEncrypted: _omit, ...rest } = saved;
+      void _omit;
+      return rest;
+    },
+
+    delete: (id: string): boolean => {
+      if (!this.hasTable('local_runtimes')) return false;
+      const info = this.db.prepare('DELETE FROM local_runtimes WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+  };
+
+  // --- v1.6 Pairing Codes & Paired Sessions ---
+  public readonly pairing = {
+    createCode: (input: { codeHash: string; label: string; expiresAt: string }): void => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO pairing_codes (code_hash, label, expires_at, used_at, created_at)
+           VALUES (?, ?, ?, NULL, ?)`,
+        )
+        .run(input.codeHash, input.label, input.expiresAt, now);
+    },
+
+    consumeCodeAtomic: (codeHash: string, nowIso: string): { label: string } | null => {
+      const tx = this.db.transaction(() => {
+        const row = this.db
+          .prepare(
+            `SELECT label, expires_at, used_at FROM pairing_codes WHERE code_hash = ?`,
+          )
+          .get(codeHash) as
+          | { label: string; expires_at: string; used_at: string | null }
+          | undefined;
+        if (!row) return null;
+        if (row.used_at !== null) return null;
+        if (row.expires_at <= nowIso) return null;
+        const info = this.db
+          .prepare('UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL')
+          .run(nowIso, codeHash);
+        return info.changes > 0 ? { label: row.label } : null;
+      });
+      return tx();
+    },
+
+    createSession: (input: {
+      id?: string;
+      tokenHash: string;
+      label: string;
+      expiresAt: string;
+    }): PairedSession => {
+      const id = input.id ?? generateId('sess');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO paired_sessions (id, token_hash, label, created_at, expires_at, last_used_at, revoked_at)
+           VALUES (?, ?, ?, ?, ?, NULL, NULL)`,
+        )
+        .run(id, input.tokenHash, input.label, now, input.expiresAt);
+      return {
+        id,
+        label: input.label,
+        createdAt: now,
+        expiresAt: input.expiresAt,
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+    },
+
+    findActiveSessionByTokenHash: (tokenHash: string, nowIso: string): PairedSession | null => {
+      if (!this.hasTable('paired_sessions')) return null;
+      const r = this.db
+        .prepare(
+          `SELECT id, label, created_at, expires_at, last_used_at, revoked_at
+           FROM paired_sessions
+           WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
+        )
+        .get(tokenHash, nowIso) as
+        | {
+            id: string;
+            label: string;
+            created_at: string;
+            expires_at: string;
+            last_used_at: string | null;
+            revoked_at: string | null;
+          }
+        | undefined;
+      if (!r) return null;
+      return {
+        id: r.id,
+        label: r.label,
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+        lastUsedAt: r.last_used_at,
+        revokedAt: r.revoked_at,
+      };
+    },
+
+    touchSession: (id: string, nowIso: string): void => {
+      this.db.prepare('UPDATE paired_sessions SET last_used_at = ? WHERE id = ?').run(nowIso, id);
+    },
+
+    listSessions: (): PairedSession[] => {
+      if (!this.hasTable('paired_sessions')) return [];
+      const rows = this.db
+        .prepare(
+          `SELECT id, label, created_at, expires_at, last_used_at, revoked_at
+           FROM paired_sessions
+           ORDER BY created_at DESC`,
+        )
+        .all() as Array<{
+        id: string;
+        label: string;
+        created_at: string;
+        expires_at: string;
+        last_used_at: string | null;
+        revoked_at: string | null;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        label: r.label,
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+        lastUsedAt: r.last_used_at,
+        revokedAt: r.revoked_at,
+      }));
+    },
+
+    revokeSession: (id: string): boolean => {
+      if (!this.hasTable('paired_sessions')) return false;
+      const now = new Date().toISOString();
+      const info = this.db
+        .prepare('UPDATE paired_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+        .run(now, id);
+      return info.changes > 0;
+    },
+
+    purgeExpired: (nowIso: string): void => {
+      if (this.hasTable('pairing_codes')) {
+        this.db.prepare('DELETE FROM pairing_codes WHERE expires_at <= ?').run(nowIso);
+      }
+    },
+  };
+
+  // --- v1.6 SSH Tunnels ---
+  public readonly sshTunnels = {
+    list: (): SshTunnelConfig[] => {
+      if (!this.hasTable('ssh_tunnels')) return [];
+      const rows = this.db
+        .prepare('SELECT * FROM ssh_tunnels ORDER BY created_at ASC')
+        .all() as Array<{
+        id: string;
+        name: string;
+        ssh_host: string;
+        ssh_port: number;
+        ssh_user: string;
+        identity_file: string | null;
+        remote_port: number;
+        local_port: number;
+        auto_connect: number;
+        created_at: string;
+        updated_at: string;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        sshHost: r.ssh_host,
+        sshPort: r.ssh_port,
+        sshUser: r.ssh_user,
+        identityFile: r.identity_file,
+        remotePort: r.remote_port,
+        localPort: r.local_port,
+        autoConnect: r.auto_connect === 1,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    getById: (id: string): SshTunnelConfig | null => {
+      if (!this.hasTable('ssh_tunnels')) return null;
+      const r = this.db.prepare('SELECT * FROM ssh_tunnels WHERE id = ?').get(id) as
+        | {
+            id: string;
+            name: string;
+            ssh_host: string;
+            ssh_port: number;
+            ssh_user: string;
+            identity_file: string | null;
+            remote_port: number;
+            local_port: number;
+            auto_connect: number;
+            created_at: string;
+            updated_at: string;
+          }
+        | undefined;
+      if (!r) return null;
+      return {
+        id: r.id,
+        name: r.name,
+        sshHost: r.ssh_host,
+        sshPort: r.ssh_port,
+        sshUser: r.ssh_user,
+        identityFile: r.identity_file,
+        remotePort: r.remote_port,
+        localPort: r.local_port,
+        autoConnect: r.auto_connect === 1,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      };
+    },
+
+    create: (input: CreateSshTunnelInput): SshTunnelConfig => {
+      const id = input.id ?? generateId('ssh');
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO ssh_tunnels (
+            id, name, ssh_host, ssh_port, ssh_user, identity_file, remote_port, local_port, auto_connect, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.name,
+          input.sshHost,
+          input.sshPort ?? 22,
+          input.sshUser,
+          input.identityFile ?? null,
+          input.remotePort ?? 8799,
+          input.localPort ?? 18799,
+          input.autoConnect ? 1 : 0,
+          now,
+          now,
+        );
+      return this.sshTunnels.getById(id)!;
+    },
+
+    update: (id: string, patch: UpdateSshTunnelInput): SshTunnelConfig | null => {
+      const existing = this.sshTunnels.getById(id);
+      if (!existing) return null;
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `UPDATE ssh_tunnels SET
+            name = ?, ssh_host = ?, ssh_port = ?, ssh_user = ?, identity_file = ?,
+            remote_port = ?, local_port = ?, auto_connect = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          patch.name ?? existing.name,
+          patch.sshHost ?? existing.sshHost,
+          patch.sshPort ?? existing.sshPort,
+          patch.sshUser ?? existing.sshUser,
+          patch.identityFile !== undefined ? patch.identityFile : (existing.identityFile ?? null),
+          patch.remotePort ?? existing.remotePort,
+          patch.localPort ?? existing.localPort,
+          (patch.autoConnect ?? existing.autoConnect) ? 1 : 0,
+          now,
+          id,
+        );
+      return this.sshTunnels.getById(id);
+    },
+
+    delete: (id: string): boolean => {
+      if (!this.hasTable('ssh_tunnels')) return false;
+      const info = this.db.prepare('DELETE FROM ssh_tunnels WHERE id = ?').run(id);
+      return info.changes > 0;
     },
   };
 }

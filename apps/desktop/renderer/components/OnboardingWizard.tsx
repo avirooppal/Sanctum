@@ -160,9 +160,12 @@ export function OnboardingWizard({
         return;
       }
       try {
-        const [hwRes, modelsRes] = await Promise.all([
+        const [hwRes, modelsRes, discoverRes] = await Promise.all([
           window.sanctum.getHardwareInfo(),
           window.sanctum.listModels(),
+          window.sanctum.discoverRuntimes
+            ? window.sanctum.discoverRuntimes().catch(() => null)
+            : Promise.resolve(null),
         ]);
         if (cancelled) return;
         if (hwRes.ok) {
@@ -171,20 +174,38 @@ export function OnboardingWizard({
             setSelectedModelId(hwRes.data.recommendedModel);
           }
         }
-        if (modelsRes.ok && Array.isArray(modelsRes.data.models)) {
-          const list = modelsRes.data.models;
-          setModels(list);
-          if (list.length > 0) {
-            const preferred =
-              list.find(
-                (m) =>
-                  hwRes.ok &&
-                  hwRes.data.recommendedModel &&
-                  m.id.toLowerCase().includes(hwRes.data.recommendedModel.toLowerCase()),
-              ) ?? list[0]!;
-            setSelectedProviderId(preferred.providerId);
-            setSelectedModelId(preferred.id);
+        const mergedModels: ModelInfo[] =
+          modelsRes.ok && Array.isArray(modelsRes.data.models) ? [...modelsRes.data.models] : [];
+        if (discoverRes && discoverRes.ok && Array.isArray(discoverRes.data.discovered)) {
+          for (const rt of discoverRes.data.discovered) {
+            if (!rt.online) continue;
+            const prov: ProviderId =
+              rt.kind === 'ollama' ? 'ollama' : rt.kind === 'lmstudio' ? 'lmstudio' : 'openai-local';
+            for (const m of rt.models) {
+              if (!mergedModels.some((cur) => cur.id === m.id && cur.providerId === prov)) {
+                mergedModels.push({
+                  id: m.id,
+                  name: `${m.name} (${rt.name})`,
+                  providerId: prov,
+                  runtimeId: rt.id,
+                  runtimeKind: rt.kind,
+                  loaded: m.loaded,
+                });
+              }
+            }
           }
+        }
+        if (mergedModels.length > 0) {
+          setModels(mergedModels);
+          const preferred =
+            mergedModels.find(
+              (m) =>
+                hwRes.ok &&
+                hwRes.data.recommendedModel &&
+                m.id.toLowerCase().includes(hwRes.data.recommendedModel.toLowerCase()),
+            ) ?? mergedModels[0]!;
+          setSelectedProviderId(preferred.providerId);
+          setSelectedModelId(preferred.id);
         }
       } catch {
         // fallback defaults remain usable
@@ -370,8 +391,7 @@ export function OnboardingWizard({
               <div className="guide-row">
                 <HardDrive size={16} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>LM Studio:</strong> Start the local server in LM Studio on{' '}
-                  <code>127.0.0.1:1234</code>. Only loopback local addresses are allowed.
+                  <strong>Any local runtime:</strong> Ollama (<code>:11434</code>), LM Studio (<code>:1234</code>), llama.cpp (<code>:8080</code>), vLLM (<code>:8000</code>), KoboldCpp (<code>:5001</code>), or SSH-tunneled endpoints are auto-discovered locally.
                 </div>
               </div>
             </div>

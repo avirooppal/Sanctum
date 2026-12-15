@@ -724,10 +724,10 @@ describe('T-14 Adversarial: Workspace Slots Validation, Security, Migration & Ze
       );
       insertMsg.run('msg_room_1', 'thr_room_shared', 1, 'user', null, 'RoomMsg1', '2026-12-02T02:00:00.000Z');
 
-      // Apply migration 003 (+ 004)
+      // Apply migrations 003..006
       const applied = runMigrations(v11Db, CORE_MIGRATIONS);
-      expect(applied).toEqual(['003', '004', '005']);
-      expect(listAppliedMigrations(v11Db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005']);
+      expect(applied).toEqual(['003', '004', '005', '006']);
+      expect(listAppliedMigrations(v11Db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005', '006']);
     } finally {
       v11Db.close();
     }

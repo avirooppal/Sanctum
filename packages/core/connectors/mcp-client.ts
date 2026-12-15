@@ -117,6 +117,7 @@ class StdioMcpConnection {
   private rl: readline.Interface | null = null;
   private nextId = 1;
   private initialized = false;
+  private stderrTail = '';
   private readonly pending = new Map<
     number,
     {
@@ -157,6 +158,12 @@ class StdioMcpConnection {
 
     this.proc = child;
     this.initialized = false;
+    this.stderrTail = '';
+
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      this.stderrTail = `${this.stderrTail}${text}`.slice(-800);
+    });
 
     const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
     this.rl = rl;
@@ -197,9 +204,12 @@ class StdioMcpConnection {
     };
 
     child.on('error', (err) => failAll(`MCP stdio process error: ${err.message}`));
-    child.on('exit', (code, signal) =>
-      failAll(`MCP stdio process exited (code=${code ?? 'null'}, signal=${signal ?? 'null'})`),
-    );
+    child.on('exit', (code, signal) => {
+      const detail = this.stderrTail.trim();
+      failAll(
+        `MCP stdio process exited (code=${code ?? 'null'}, signal=${signal ?? 'null'})${detail ? `: ${detail}` : ''}`,
+      );
+    });
   }
 
   private sendRaw(payload: Record<string, unknown>): void {
@@ -226,10 +236,12 @@ class StdioMcpConnection {
         return;
       }
 
+      const effectiveTimeoutMs =
+        method === 'initialize' ? Math.max(this.timeoutMs, 60_000) : this.timeoutMs;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`MCP stdio request "${method}" timed out after ${this.timeoutMs}ms.`));
-      }, this.timeoutMs);
+        reject(new Error(`MCP stdio request "${method}" timed out after ${effectiveTimeoutMs}ms.`));
+      }, effectiveTimeoutMs);
 
       const onAbort = () => {
         if (this.pending.delete(id)) {
@@ -394,6 +406,10 @@ export class McpClientManager {
   private readonly isOfflineMode: () => boolean;
   private readonly callTimeoutMs: number;
   private readonly stdioConnections = new Map<string, StdioMcpConnection>();
+  private readonly httpSessions = new Map<
+    string,
+    { initialized: boolean; sessionId?: string }
+  >();
   private httpRpcId = 1;
 
   constructor(options: McpClientManagerOptions) {
@@ -438,6 +454,7 @@ export class McpClientManager {
       conn.close();
       this.stdioConnections.delete(integrationId);
     }
+    this.httpSessions.delete(integrationId);
     return this.repos.integrations.delete(integrationId);
   }
 
@@ -542,10 +559,11 @@ export class McpClientManager {
       );
     }
 
+    const allowLoopback = cfg.allowLoopback ?? isLoopback;
     const policy: BrowserPolicyConfig = {
       ...this.egressConfig,
       offlineMode: this.isOfflineMode() && !isLoopback,
-      ...(cfg.allowLoopback && isLoopback
+      ...(allowLoopback && isLoopback
         ? {
             allowedLocalhostPorts: [
               ...(this.egressConfig.allowedLocalhostPorts ?? []),
@@ -563,46 +581,161 @@ export class McpClientManager {
       );
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.callTimeoutMs);
-    const onExternalAbort = () => controller.abort();
-    signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const sendHttpRpc = async (
+      rpcMethod: string,
+      rpcParams?: Record<string, unknown>,
+      isNotification = false,
+    ): Promise<unknown> => {
+      const session = this.httpSessions.get(integration.id);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.callTimeoutMs);
+      const onExternalAbort = () => controller.abort();
+      signal?.addEventListener('abort', onExternalAbort, { once: true });
 
-    try {
-      const id = this.httpRpcId++;
-      const res = await this.fetchImpl(cfg.url, {
-        method: 'POST',
-        headers: {
+      try {
+        const headers: Record<string, string> = {
           'content-type': 'application/json',
           accept: 'application/json, text/event-stream',
           ...(cfg.headers ?? {}),
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id,
-          method,
-          ...(params !== undefined ? { params } : {}),
-        }),
-        signal: controller.signal,
-      });
+          ...(session?.sessionId ? { 'mcp-session-id': session.sessionId } : {}),
+        };
+        const payload = isNotification
+          ? {
+              jsonrpc: '2.0',
+              method: rpcMethod,
+              ...(rpcParams !== undefined ? { params: rpcParams } : {}),
+            }
+          : {
+              jsonrpc: '2.0',
+              id: this.httpRpcId++,
+              method: rpcMethod,
+              ...(rpcParams !== undefined ? { params: rpcParams } : {}),
+            };
 
-      if (!res.ok) {
-        throw new Error(`MCP HTTP server returned ${res.status} ${res.statusText}`);
+        const res = await this.fetchImpl(cfg.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        const returnedSessionId = res.headers.get('mcp-session-id');
+        if (returnedSessionId) {
+          this.httpSessions.set(integration.id, {
+            initialized: session?.initialized ?? rpcMethod === 'initialize',
+            sessionId: returnedSessionId,
+          });
+        }
+
+        if (isNotification) {
+          return undefined;
+        }
+
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw new Error(
+            `MCP HTTP server returned ${res.status} ${res.statusText}${errBody ? `: ${errBody.slice(0, 200)}` : ''}`,
+          );
+        }
+
+        const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+        const bodyText = await res.text();
+        if (!bodyText.trim()) {
+          return {};
+        }
+        const rpc: JsonRpcResponse = contentType.includes('text/event-stream')
+          ? parseSseJsonRpc(bodyText)
+          : (JSON.parse(bodyText) as JsonRpcResponse);
+
+        if (rpc.error) {
+          throw new Error(`MCP error ${rpc.error.code ?? -1}: ${rpc.error.message ?? 'unknown'}`);
+        }
+        return rpc.result;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onExternalAbort);
       }
+    };
 
-      const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-      const bodyText = await res.text();
-      const rpc: JsonRpcResponse = contentType.includes('text/event-stream')
-        ? parseSseJsonRpc(bodyText)
-        : (JSON.parse(bodyText) as JsonRpcResponse);
-
-      if (rpc.error) {
-        throw new Error(`MCP error ${rpc.error.code ?? -1}: ${rpc.error.message ?? 'unknown'}`);
+    const existingSession = this.httpSessions.get(integration.id);
+    if (!existingSession?.initialized && method !== 'initialize') {
+      try {
+        await sendHttpRpc('initialize', {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'sanctum-desktop', version: '0.1.0' },
+        });
+        const updated = this.httpSessions.get(integration.id);
+        this.httpSessions.set(integration.id, {
+          initialized: true,
+          sessionId: updated?.sessionId,
+        });
+        await sendHttpRpc('notifications/initialized', undefined, true).catch(() => {
+          // Some stateless MCP HTTP servers ignore notifications
+        });
+      } catch {
+        // Fallback for legacy stateless HTTP servers that do not implement initialize
+        this.httpSessions.set(integration.id, { initialized: true });
       }
-      return rpc.result;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onExternalAbort);
+    }
+
+    try {
+      return await sendHttpRpc(method, params);
+    } catch (err) {
+      // If session expired (404/400), clear cached session and retry once cleanly
+      const msg = err instanceof Error ? err.message : '';
+      if (this.httpSessions.has(integration.id) && /\b(404|400)\b/.test(msg)) {
+        this.httpSessions.delete(integration.id);
+        await sendHttpRpc('initialize', {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'sanctum-desktop', version: '0.1.0' },
+        }).catch(() => undefined);
+        const refreshed = this.httpSessions.get(integration.id);
+        this.httpSessions.set(integration.id, {
+          initialized: true,
+          sessionId: refreshed?.sessionId,
+        });
+        return sendHttpRpc(method, params);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Tests connectivity to a registered MCP server and returns its discovered tools.
+   * Used by Settings > Connect apps to verify stdio/HTTP MCP servers immediately.
+   */
+  public async testServer(
+    integrationId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; tools: McpToolDescriptor[]; error?: string }> {
+    const integration = this.repos.integrations.getById(integrationId);
+    if (!integration) {
+      return { ok: false, tools: [], error: `Integration "${integrationId}" not found.` };
+    }
+    if (integration.kind !== 'mcp_stdio' && integration.kind !== 'mcp_url') {
+      return { ok: false, tools: [], error: `Integration "${integration.name}" is not an MCP server.` };
+    }
+    try {
+      const result = (await this.rpcCall(integration, 'tools/list', {}, signal)) as
+        | { tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> }
+        | undefined;
+      const rawTools = Array.isArray(result?.tools) ? result.tools : [];
+      const tools: McpToolDescriptor[] = rawTools
+        .filter((t) => typeof t?.name === 'string')
+        .map((t) => ({
+          name: t.name,
+          description: t.description ?? `MCP tool ${t.name} from ${integration.name}`,
+          inputSchema: t.inputSchema ?? { type: 'object', properties: {} },
+        }));
+      return { ok: true, tools };
+    } catch (err) {
+      return {
+        ok: false,
+        tools: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
   }
 
@@ -658,5 +791,6 @@ export class McpClientManager {
       conn.close();
     }
     this.stdioConnections.clear();
+    this.httpSessions.clear();
   }
 }

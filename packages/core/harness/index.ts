@@ -47,3 +47,11 @@ export {
   type ChiefMeasuredModel,
   type DelegationManagerOptions,
 } from './delegation-manager.js';
+
+export {
+  RoomOrchestrator,
+  extractMentionedBots,
+  type CreateRoomInput,
+  type UpdateRoomInput,
+  type RoomDispatchResult,
+} from './room-orchestrator.js';

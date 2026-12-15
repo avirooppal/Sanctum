@@ -7,9 +7,6 @@ import type {
   BotMemory,
   BotSkill,
   ChatBackground,
-  CompanionName,
-  CompanionStatus,
-  ComputerSession,
   InstalledSkill,
   Integration,
   ModelInfo,
@@ -31,7 +28,6 @@ import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BotAvatar } from './BotAvatar.js';
 import { ActivityLogView } from './panel/ActivityLogView.js';
 import { BackupModelView } from './panel/BackupModelView.js';
-import { ComputerTab } from './panel/ComputerTab.js';
 import { InstructionsView } from './panel/InstructionsView.js';
 import { MemoryView } from './panel/MemoryView.js';
 import { ModelView } from './panel/ModelView.js';
@@ -43,6 +39,7 @@ import { SettingsTab } from './panel/SettingsTab.js';
 import { SkillsView } from './panel/SkillsView.js';
 import { ToolsView } from './panel/ToolsView.js';
 import { UsageView } from './panel/UsageView.js';
+import { VoiceView } from './panel/VoiceView.js';
 import { WorkingFolderView } from './panel/WorkingFolderView.js';
 
 interface RightPanelShellProps {
@@ -69,7 +66,7 @@ interface RightPanelShellProps {
   readonly onChiefChanged: (chiefBot: Bot, previousChiefBotId: string | null) => void;
 }
 
-type PanelTab = 'overview' | 'computer' | 'settings';
+type PanelTab = 'overview' | 'settings';
 
 function drillTitle(drill: Exclude<PanelDrillView, null>): string {
   switch (drill) {
@@ -97,6 +94,8 @@ function drillTitle(drill: Exclude<PanelDrillView, null>): string {
       return 'Backup model';
     case 'model':
       return 'Model';
+    case 'voice':
+      return 'Voice';
     case 'background':
       return 'Chat background';
   }
@@ -149,18 +148,9 @@ export function RightPanelShell({
   const [installedSkills, setInstalledSkills] = useState<InstalledSkill[]>([]);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [botIntegrations, setBotIntegrations] = useState<BotIntegration[]>([]);
-  const [companions, setCompanions] = useState<CompanionStatus[]>([]);
   const [usage, setUsage] = useState<UsageDaily[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
-
-  const [computerAvailable, setComputerAvailable] = useState(false);
-  const [computerSession, setComputerSession] = useState<ComputerSession | null>(null);
-  const [computerStatus, setComputerStatus] = useState<'running' | 'paused_for_human' | 'stopped'>(
-    'stopped',
-  );
-  const [computerBusy, setComputerBusy] = useState(false);
-  const [computerError, setComputerError] = useState<string | null>(null);
 
   const botId = bot?.id ?? null;
   const activeBotIdRef = useRef<string | null>(botId);
@@ -169,7 +159,6 @@ export function RightPanelShell({
   // Reset drill-down when switching bots
   useEffect(() => {
     setDrill(null);
-    setComputerError(null);
     setBotIntegrations([]);
   }, [botId]);
 
@@ -183,7 +172,6 @@ export function RightPanelShell({
         installedRes,
         usageRes,
         activityRes,
-        compRes,
         modelsRes,
       ] = await Promise.all([
         window.sanctum.listRoutines(targetBotId),
@@ -192,7 +180,6 @@ export function RightPanelShell({
         window.sanctum.listInstalledSkills(),
         window.sanctum.listUsage(targetBotId),
         window.sanctum.listActivity(targetBotId, 100),
-        window.sanctum.getComputerStatus(targetBotId),
         window.sanctum.listModels(),
       ]);
 
@@ -218,11 +205,6 @@ export function RightPanelShell({
       if (activityRes.ok && Array.isArray(activityRes.data.events)) {
         setActivity(activityRes.data.events);
       }
-      if (compRes.ok) {
-        setComputerAvailable(Boolean(compRes.data.available));
-        setComputerSession(compRes.data.session ?? null);
-        setComputerStatus(compRes.data.status ?? 'stopped');
-      }
       if (modelsRes.ok && Array.isArray(modelsRes.data.models)) {
         setModels(modelsRes.data.models);
       }
@@ -241,23 +223,13 @@ export function RightPanelShell({
     if (!open || !botId || !window.sanctum) return;
     let cancelled = false;
     if (drill === 'tools') {
-      void Promise.all([
-        window.sanctum.listIntegrations(botId),
-        window.sanctum.listCompanions(),
-        window.sanctum.listSkills(botId),
-      ]).then(([intRes, compRes, skillsRes]) => {
+      void window.sanctum.listIntegrations(botId).then((intRes) => {
         if (cancelled || activeBotIdRef.current !== botId) return;
         if (intRes.ok) {
           if (Array.isArray(intRes.data.integrations)) setIntegrations(intRes.data.integrations);
           if (Array.isArray(intRes.data.botIntegrations)) {
             setBotIntegrations(intRes.data.botIntegrations);
           }
-        }
-        if (compRes.ok && Array.isArray(compRes.data.companions)) {
-          setCompanions(compRes.data.companions);
-        }
-        if (skillsRes.ok && Array.isArray(skillsRes.data.skills)) {
-          setSkills(skillsRes.data.skills);
         }
       });
     } else if (drill === 'skills') {
@@ -281,20 +253,11 @@ export function RightPanelShell({
         if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok && Array.isArray(res.data.usage)) setUsage(res.data.usage);
       });
-    } else if (tab === 'computer' && drill === null) {
-      void window.sanctum.getComputerStatus(botId).then((res) => {
-        if (cancelled || activeBotIdRef.current !== botId) return;
-        if (res.ok) {
-          setComputerAvailable(Boolean(res.data.available));
-          setComputerSession(res.data.session ?? null);
-          setComputerStatus(res.data.status ?? 'stopped');
-        }
-      });
     }
     return () => {
       cancelled = true;
     };
-  }, [open, botId, drill, tab]);
+  }, [open, botId, drill]);
 
   if (!open || !bot) {
     return <aside className="bot-panel" aria-hidden="true" />;
@@ -427,28 +390,6 @@ export function RightPanelShell({
     }
   };
 
-  const handleStartCompanion = async (name: CompanionName) => {
-    const targetBotId = bot.id;
-    const res = await window.sanctum.startCompanion(name);
-    if (!res.ok) {
-      throw new Error(res.data.message || 'Could not start local service.');
-    }
-    if (res.data.companion) {
-      const updated = res.data.companion;
-      setCompanions((prev) => {
-        const exists = prev.some((c) => c.name === updated.name);
-        return exists
-          ? prev.map((c) => (c.name === updated.name ? updated : c))
-          : [...prev, updated];
-      });
-    }
-    const compRes = await window.sanctum.listCompanions();
-    if (activeBotIdRef.current !== targetBotId) return;
-    if (compRes.ok && Array.isArray(compRes.data.companions)) {
-      setCompanions(compRes.data.companions);
-    }
-  };
-
   const handleSaveWorkingFolder = async (
     mode: WorkingFolderMode,
     folderPath?: string | null,
@@ -480,76 +421,20 @@ export function RightPanelShell({
     }
   };
 
-  const handleSwitchModel = async (providerId: ProviderId, modelId: string) => {
-    const res = await window.sanctum.updateBot(bot.id, { providerId, modelId });
+  const handleSwitchModel = async (
+    providerId: ProviderId,
+    modelId: string,
+    runtimeId?: string | null,
+  ) => {
+    const res = await window.sanctum.updateBot(bot.id, {
+      providerId,
+      modelId,
+      ...(runtimeId !== undefined ? { runtimeId } : {}),
+    });
     if (!res.ok || !res.data.bot) {
       throw new Error(res.data.message || 'Could not switch model.');
     }
     onBotUpdated(res.data.bot);
-  };
-
-  const handleStartComputer = async () => {
-    setComputerBusy(true);
-    setComputerError(null);
-    try {
-      const res = await window.sanctum.startComputer(bot.id);
-      if (!res.ok || !res.data.session) {
-        setComputerError(res.data.message || 'Could not start computer.');
-        return;
-      }
-      setComputerSession(res.data.session);
-      setComputerStatus(res.data.session.status);
-    } finally {
-      setComputerBusy(false);
-    }
-  };
-
-  const handleTakeoverComputer = async () => {
-    setComputerBusy(true);
-    setComputerError(null);
-    try {
-      const res = await window.sanctum.takeoverComputer(bot.id);
-      if (!res.ok) {
-        setComputerError(res.data.message || 'Could not take control.');
-        return;
-      }
-      setComputerStatus('paused_for_human');
-      setComputerSession((prev) => (prev ? { ...prev, status: 'paused_for_human' } : prev));
-    } finally {
-      setComputerBusy(false);
-    }
-  };
-
-  const handleHandbackComputer = async () => {
-    setComputerBusy(true);
-    setComputerError(null);
-    try {
-      const res = await window.sanctum.handbackComputer(bot.id);
-      if (!res.ok) {
-        setComputerError(res.data.message || 'Could not hand control back.');
-        return;
-      }
-      setComputerStatus('running');
-      setComputerSession((prev) => (prev ? { ...prev, status: 'running' } : prev));
-    } finally {
-      setComputerBusy(false);
-    }
-  };
-
-  const handleStopComputer = async () => {
-    setComputerBusy(true);
-    setComputerError(null);
-    try {
-      const res = await window.sanctum.stopComputer(bot.id);
-      if (!res.ok) {
-        setComputerError(res.data.message || 'Could not stop computer.');
-        return;
-      }
-      setComputerStatus('stopped');
-      setComputerSession(null);
-    } finally {
-      setComputerBusy(false);
-    }
   };
 
   return (
@@ -627,7 +512,7 @@ export function RightPanelShell({
             </div>
 
             <div className="panel-tabs" role="tablist" aria-label="Bot sections">
-              {(['overview', 'computer', 'settings'] as const).map((t) => (
+              {(['overview', 'settings'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -637,7 +522,7 @@ export function RightPanelShell({
                   className={`panel-tab ${tab === t ? 'active' : ''}`}
                   onClick={() => setTab(t)}
                 >
-                  {t === 'overview' ? 'Overview' : t === 'computer' ? 'Computer' : 'Settings'}
+                  {t === 'overview' ? 'Overview' : 'Settings'}
                 </button>
               ))}
             </div>
@@ -653,21 +538,6 @@ export function RightPanelShell({
                 onToggleRoutine={(routine, enabled) => {
                   void handleUpdateRoutine(routine.id, { enabled });
                 }}
-              />
-            )}
-
-            {tab === 'computer' && (
-              <ComputerTab
-                bot={bot}
-                available={computerAvailable}
-                session={computerSession}
-                status={computerStatus}
-                busy={computerBusy}
-                error={computerError}
-                onStart={() => void handleStartComputer()}
-                onTakeover={() => void handleTakeoverComputer()}
-                onHandback={() => void handleHandbackComputer()}
-                onStop={() => void handleStopComputer()}
               />
             )}
 
@@ -705,11 +575,7 @@ export function RightPanelShell({
             botName={bot.name}
             integrations={integrations}
             botIntegrations={botIntegrations}
-            companions={companions}
-            skills={skills}
-            onToggleSkill={handleToggleSkill}
             onToggleIntegration={handleToggleIntegration}
-            onStartCompanion={handleStartCompanion}
           />
         )}
 
@@ -789,6 +655,8 @@ export function RightPanelShell({
         {drill === 'model' && (
           <ModelView bot={bot} models={models} onSwitchModel={handleSwitchModel} />
         )}
+
+        {drill === 'voice' && <VoiceView bot={bot} onBotUpdated={onBotUpdated} />}
 
         {drill === 'usage' && <UsageView usage={usage} />}
 

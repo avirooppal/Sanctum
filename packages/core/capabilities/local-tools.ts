@@ -5,8 +5,8 @@ import { MAX_MEMORY_CHARS, MemoryCategorySchema } from '@sanctum/contracts';
 import type { HarnessTool } from '../harness/index.js';
 import { StorageError, type StorageRepositories } from '../storage/index.js';
 import { generateUnifiedDiff, type CheckpointStore } from './checkpoints.js';
+import { extractDocumentText, isRichDocumentExtension } from './document-extract.js';
 import { isCanonicalPathInside, type HostFolderSandbox } from './folder-sandbox.js';
-import { extractPdfText } from './pdf-extract.js';
 import type { PlanModeManager } from './plan-mode.js';
 import type { RagVault } from './rag-vault.js';
 import { WindowsRecycleBinAdapter, type RecycleBinAdapter } from './recycle-bin.js';
@@ -79,13 +79,12 @@ const MemoryDeleteInputSchema = z.object({
   memoryId: z.string().min(1),
 });
 
-function isProbablyBinary(buf: Buffer): boolean {
-  const len = Math.min(buf.length, 4096);
-  for (let i = 0; i < len; i += 1) {
-    if (buf[i] === 0) return true;
-  }
-  return false;
-}
+const AskUserInputSchema = z.object({
+  question: z.string().min(1).max(2000),
+  choices: z.array(z.string().min(1).max(160)).max(6).optional(),
+  allowCustom: z.boolean().optional(),
+  selectedChoice: z.string().max(2000).optional(),
+});
 
 /**
  * Builds Sanctum's built-in local Superpower tools:
@@ -170,29 +169,19 @@ export function createLocalSuperpowerTools(
         const parsed = ReadFileInputSchema.parse(args);
         const canonicalPath = folderSandbox.resolveExistingFile(ctx.bot.id, parsed.path);
         const stat = fs.statSync(canonicalPath);
-        const isPdf = path.extname(canonicalPath).toLowerCase() === '.pdf';
-        if (!isPdf && stat.size > MAX_READ_BYTES) {
+        const isRichDoc = isRichDocumentExtension(canonicalPath);
+        const maxSize = isRichDoc ? MAX_PDF_READ_BYTES : MAX_READ_BYTES;
+        if (stat.size > maxSize) {
           throw new StorageError(
             'validation_error',
-            `File "${canonicalPath}" (${stat.size} bytes) exceeds ${MAX_READ_BYTES} byte read limit. Use startLine/endLine or search_files.`,
-          );
-        }
-        if (isPdf && stat.size > MAX_PDF_READ_BYTES) {
-          throw new StorageError(
-            'validation_error',
-            `PDF "${canonicalPath}" (${stat.size} bytes) exceeds ${MAX_PDF_READ_BYTES} byte read limit.`,
+            `File "${canonicalPath}" (${stat.size} bytes) exceeds ${maxSize} byte read limit. Use startLine/endLine or search_files.`,
           );
         }
 
-        let text: string;
-        if (isPdf) {
-          text = extractPdfText(fs.readFileSync(canonicalPath));
-        } else {
-          const buf = fs.readFileSync(canonicalPath);
-          if (isProbablyBinary(buf)) {
-            throw new StorageError('validation_error', `File "${canonicalPath}" appears to be binary.`);
-          }
-          text = buf.toString('utf8');
+        const buf = fs.readFileSync(canonicalPath);
+        const { extracted, text } = extractDocumentText(canonicalPath, buf);
+        if (!extracted) {
+          throw new StorageError('validation_error', `File "${canonicalPath}" appears to be binary.`);
         }
 
         const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -268,10 +257,12 @@ export function createLocalSuperpowerTools(
 
             try {
               const st = fs.statSync(real);
-              if (st.size > MAX_READ_BYTES) continue;
+              const rich = isRichDocumentExtension(real);
+              if (st.size > (rich ? MAX_PDF_READ_BYTES : MAX_READ_BYTES)) continue;
               const buf = fs.readFileSync(real);
-              if (isProbablyBinary(buf)) continue;
-              const lines = buf.toString('utf8').replace(/\r\n?/g, '\n').split('\n');
+              const { extracted, text } = extractDocumentText(real, buf);
+              if (!extracted) continue;
+              const lines = text.replace(/\r\n?/g, '\n').split('\n');
               for (let idx = 0; idx < lines.length; idx += 1) {
                 if (lines[idx]!.toLowerCase().includes(needle)) {
                   matches.push({
@@ -546,6 +537,44 @@ export function createLocalSuperpowerTools(
         }
         const deleted = repos.memories.delete(parsed.memoryId);
         return JSON.stringify({ ok: deleted, memoryId: parsed.memoryId });
+      },
+    },
+    {
+      name: 'ask_user',
+      description:
+        'Ask the user a focused question with optional one-tap choices. Pauses the run until the user answers.',
+      riskClass: 'question',
+      zodSchema: AskUserInputSchema as unknown as z.ZodType<Record<string, unknown>>,
+      parameters: {
+        type: 'object',
+        required: ['question'],
+        properties: {
+          question: { type: 'string', description: 'Clear question for the user.' },
+          choices: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional 2-6 short one-tap answer choices.',
+          },
+          allowCustom: {
+            type: 'boolean',
+            description: 'Whether the user may enter a custom answer (defaults to true).',
+          },
+        },
+      },
+      summarize: (args) => String(args.question ?? 'Question for user').slice(0, 140),
+      execute: async (args) => {
+        const parsed = AskUserInputSchema.parse(args);
+        const answer =
+          typeof parsed.selectedChoice === 'string' && parsed.selectedChoice.trim().length > 0
+            ? parsed.selectedChoice.trim()
+            : parsed.choices && parsed.choices.length > 0
+              ? parsed.choices[0]!
+              : 'Confirmed';
+        return JSON.stringify({
+          ok: true,
+          question: parsed.question,
+          answer,
+        });
       },
     },
   ];

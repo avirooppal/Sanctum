@@ -1,19 +1,25 @@
-import { Crown, Moon, Pencil, Plus, Plug, Search, Settings, Square, Sun, Trash2 } from 'lucide-react';
-import type { Bot } from '@sanctum/contracts';
+import { Crown, Moon, Pencil, Plus, Search, Settings, Square, Sun, Trash2, Users } from 'lucide-react';
+import type { Bot, RoomSummary } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BotAvatar } from './BotAvatar.js';
 
 interface ContactSidebarProps {
   readonly bots: readonly Bot[];
+  readonly rooms?: readonly RoomSummary[];
   readonly selectedBotId: string | null;
+  readonly selectedRoomId?: string | null;
   readonly botPreviews: Readonly<Record<string, string>>;
   readonly theme: ThemeMode;
   readonly hasActiveRuns: boolean;
   readonly onOpenSearch: () => void;
   readonly onSelectBot: (botId: string) => void;
+  readonly onSelectRoom?: (roomId: string) => void;
   readonly onOpenCreateBot: () => void;
+  readonly onOpenCreateRoom?: () => void;
   readonly onEditBot: (bot: Bot) => void;
+  readonly onEditRoom?: (room: RoomSummary) => void;
+  readonly onDeleteRoom?: (room: RoomSummary) => void;
   readonly onRequestDeleteBot: (bot: Bot) => void;
   readonly onOpenSettings: (tab: SettingsTabId) => void;
   readonly onToggleTheme: () => void;
@@ -38,14 +44,20 @@ function getPreviewLine(bot: Bot, lastPreview?: string): string {
 
 export function ContactSidebar({
   bots,
+  rooms = [],
   selectedBotId,
+  selectedRoomId = null,
   botPreviews,
   theme,
   hasActiveRuns,
   onOpenSearch,
   onSelectBot,
+  onSelectRoom,
   onOpenCreateBot,
+  onOpenCreateRoom,
   onEditBot,
+  onEditRoom,
+  onDeleteRoom,
   onRequestDeleteBot,
   onOpenSettings,
   onToggleTheme,
@@ -85,9 +97,7 @@ export function ContactSidebar({
       <div className="sidebar-list" role="listbox" aria-label="Your bots">
         <div className="group-label">Bots</div>
         {bots.length === 0 ? (
-          <div className="empty-state" style={{ padding: '20px 10px' }}>
-            <div className="empty-state-sub">No bots yet. Create your first bot.</div>
-          </div>
+          <div className="sidebar-empty-hint">No bots yet. Create your first bot.</div>
         ) : (
           [...bots]
             .sort((a, b) => {
@@ -96,7 +106,7 @@ export function ContactSidebar({
               return bChief - aChief;
             })
             .map((bot) => {
-            const isSelected = bot.id === selectedBotId;
+            const isSelected = !selectedRoomId && bot.id === selectedBotId;
             const statusClass =
               bot.status === 'needs_you'
                 ? 'needs-you'
@@ -174,6 +184,82 @@ export function ContactSidebar({
             );
           })
         )}
+
+        <div className="sidebar-section-header">
+          <div className="group-label">Rooms</div>
+          {onOpenCreateRoom && (
+            <button
+              type="button"
+              className="icon-mini"
+              data-testid="new-room-btn"
+              aria-label="New multi-bot room"
+              title="New multi-bot room"
+              disabled={bots.length < 2}
+              onClick={onOpenCreateRoom}
+            >
+              <Plus size={13} strokeWidth={1.8} />
+            </button>
+          )}
+        </div>
+
+        {rooms.length === 0 ? (
+          <div className="sidebar-empty-hint">
+            {bots.length < 2
+              ? 'Create 2+ bots to start a room.'
+              : 'Put bots in a room to collaborate.'}
+          </div>
+        ) : (
+          rooms.map((room) => {
+            const isRoomSelected = selectedRoomId === room.id;
+            return (
+              <div key={room.id} className="contact-row-wrap">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isRoomSelected}
+                  data-testid={`room-row-${room.id}`}
+                  className={`contact-row ${isRoomSelected ? 'active' : ''}`.trim()}
+                  onClick={() => onSelectRoom?.(room.id)}
+                >
+                  <span className="room-avatar-badge" aria-hidden="true">
+                    <Users size={15} strokeWidth={1.8} />
+                  </span>
+                  <div className="contact-meta">
+                    <div className="contact-name-row">
+                      <span className="contact-name">{room.title}</span>
+                      <span className="room-count-pill">{room.participantBotIds.length}</span>
+                    </div>
+                    <div className="contact-preview">
+                      {room.lastMessagePreview || `${room.participantBotIds.length} bots`}
+                    </div>
+                  </div>
+                </button>
+                <div className="contact-row-actions">
+                  {onEditRoom && (
+                    <button
+                      type="button"
+                      className="icon-mini contact-action-btn"
+                      aria-label={`Edit ${room.title}`}
+                      onClick={() => onEditRoom(room)}
+                    >
+                      <Pencil size={13} strokeWidth={1.7} />
+                    </button>
+                  )}
+                  {onDeleteRoom && (
+                    <button
+                      type="button"
+                      className="icon-mini icon-mini-danger contact-action-btn"
+                      aria-label={`Delete ${room.title}`}
+                      onClick={() => onDeleteRoom(room)}
+                    >
+                      <Trash2 size={13} strokeWidth={1.7} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
 
       <div className="sidebar-footer">
@@ -196,8 +282,8 @@ export function ContactSidebar({
           type="button"
           className={hasActiveRuns ? 'icon-circle icon-circle-danger' : 'icon-circle'}
           data-testid="global-stop-btn"
-          aria-label="Stop all bots (Ctrl+Alt+S)"
-          title="Stop all bots (Ctrl+Alt+S)"
+          aria-label="Stop all bots (Ctrl+. / Ctrl+Alt+S)"
+          title="Stop all bots (Ctrl+. / Ctrl+Alt+S)"
           onClick={onGlobalStop}
           style={hasActiveRuns ? { background: 'var(--status-danger-bg)' } : undefined}
         >
@@ -210,20 +296,9 @@ export function ContactSidebar({
           data-testid="open-settings-btn"
           aria-label="Open Settings"
           title="Settings"
-          onClick={() => onOpenSettings('apps')}
+          onClick={() => onOpenSettings('runtimes')}
         >
           <Settings size={16} strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          className="footer-pill"
-          data-testid="connect-apps-btn"
-          title="Connect apps & MCP servers"
-          onClick={() => onOpenSettings('apps')}
-        >
-          <span>Connect apps</span>
-          <Plug size={15} strokeWidth={1.6} />
         </button>
       </div>
     </aside>

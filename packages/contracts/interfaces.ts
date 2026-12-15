@@ -6,6 +6,9 @@ export interface ModelInfo {
   id: string;
   name: string;
   providerId: ProviderId;
+  runtimeId?: string;
+  runtimeKind?: string;
+  loaded?: boolean;
   sizeBytes?: number;
   parameterSize?: string;
   quantization?: string;

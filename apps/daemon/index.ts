@@ -12,3 +12,9 @@ export {
   type DaemonServerAddress,
   type RequestChannel,
 } from './server.js';
+
+export {
+  SanctumMcpServer,
+  DEFAULT_MCP_DISCOVERY_PORTS,
+  type SanctumMcpServerOptions,
+} from './mcp-server.js';

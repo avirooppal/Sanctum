@@ -173,6 +173,14 @@ function registerIpcHandlers(): void {
     );
   });
 
+  ipcMain.handle('sanctum:test-integration', async (_event, integrationId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/integrations/${encodeURIComponent(integrationId)}/test`,
+      {},
+    );
+  });
+
   ipcMain.handle(
     'sanctum:set-bot-integration',
     async (
@@ -1068,6 +1076,25 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     return { canceled: result.canceled || !folderPath, folderPath };
   });
 
+  ipcMain.handle('sanctum:pick-files', async (_event, botIds?: string[]) => {
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'] })
+        : await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true, files: [] };
+    }
+    const res = await requireDaemon().pipeRequest('POST', '/v1/attachments/prepare', {
+      botIds: Array.isArray(botIds) ? botIds : [],
+      filePaths: result.filePaths.slice(0, 5),
+    });
+    const files =
+      res.ok && res.data && Array.isArray((res.data as { files?: unknown }).files)
+        ? (res.data as { files: unknown[] }).files
+        : [];
+    return { canceled: files.length === 0, files };
+  });
+
   ipcMain.handle('sanctum:get-web-tools-settings', async () => {
     return requireDaemon().httpRequest('GET', '/v1/settings/web-tools');
   });
@@ -1124,6 +1151,116 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
       }
     }
     return { ok: true };
+  });
+
+  // --- Universal Local Runtimes ---
+  ipcMain.handle('sanctum:list-runtimes', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/runtimes');
+  });
+
+  ipcMain.handle('sanctum:discover-runtimes', async () => {
+    return requireDaemon().httpRequest('POST', '/v1/runtimes/discover', {});
+  });
+
+  ipcMain.handle('sanctum:upsert-runtime', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('PUT', '/v1/runtimes', payload);
+  });
+
+  ipcMain.handle('sanctum:delete-runtime', async (_event, runtimeId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/runtimes/${encodeURIComponent(runtimeId)}`);
+  });
+
+  // --- Multi-Bot Rooms ---
+  ipcMain.handle('sanctum:list-rooms', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/rooms');
+  });
+
+  ipcMain.handle('sanctum:create-room', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/rooms', payload);
+  });
+
+  ipcMain.handle(
+    'sanctum:update-room',
+    async (_event, roomId: string, patch: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/rooms/${encodeURIComponent(roomId)}`,
+        patch,
+      );
+    },
+  );
+
+  ipcMain.handle('sanctum:delete-room', async (_event, roomId: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/rooms/${encodeURIComponent(roomId)}`);
+  });
+
+  ipcMain.handle(
+    'sanctum:send-room-message',
+    async (_event, roomId: string, contentMd: string) => {
+      return requireDaemon().httpRequest(
+        'POST',
+        `/v1/rooms/${encodeURIComponent(roomId)}/messages`,
+        { contentMd },
+      );
+    },
+  );
+
+  // --- Client Pairing & SSH-Only Remote Tunnels ---
+  ipcMain.handle('sanctum:create-pairing-code', async (_event, label?: string) => {
+    return requireDaemon().pipeRequest('POST', '/v1/auth/pair-code', {
+      ...(label ? { label } : {}),
+    });
+  });
+
+  ipcMain.handle('sanctum:list-paired-sessions', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/auth/sessions');
+  });
+
+  ipcMain.handle('sanctum:revoke-paired-session', async (_event, sessionId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/auth/sessions/${encodeURIComponent(sessionId)}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:list-ssh-tunnels', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/ssh-tunnels');
+  });
+
+  ipcMain.handle('sanctum:create-ssh-tunnel', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('POST', '/v1/ssh-tunnels', payload);
+  });
+
+  ipcMain.handle('sanctum:delete-ssh-tunnel', async (_event, tunnelId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/ssh-tunnels/${encodeURIComponent(tunnelId)}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:connect-ssh-tunnel', async (_event, tunnelId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/ssh-tunnels/${encodeURIComponent(tunnelId)}/connect`,
+    );
+  });
+
+  ipcMain.handle('sanctum:disconnect-ssh-tunnel', async (_event, tunnelId: string) => {
+    return requireDaemon().pipeRequest(
+      'POST',
+      `/v1/ssh-tunnels/${encodeURIComponent(tunnelId)}/disconnect`,
+    );
+  });
+
+  ipcMain.handle('sanctum:get-computer-frame', async (_event, botId: string) => {
+    const res = await requireDaemon().httpBinaryRequest(
+      `/v1/bots/${encodeURIComponent(botId)}/computer/frame`,
+    );
+    if (!res.ok) return { ok: false, dataUrl: null };
+    return {
+      ok: true,
+      dataUrl: `data:${res.mimeType};base64,${res.buffer.toString('base64')}`,
+    };
   });
 }
 
@@ -1337,16 +1474,18 @@ if (!hasLock) {
       tray.init();
     }
 
-    // 5. Global Stop hotkey (Ctrl+Alt+S)
-    try {
-      const registered = globalShortcut.register('CommandOrControl+Alt+S', () => {
-        void triggerGlobalStop();
-      });
-      if (!registered && !isTestMode) {
-        console.warn('[Sanctum] Global shortcut Ctrl+Alt+S could not be registered.');
+    // 5. Global Stop hotkeys (Ctrl+Alt+S and Ctrl+.)
+    for (const accelerator of ['CommandOrControl+Alt+S', 'CommandOrControl+.']) {
+      try {
+        const registered = globalShortcut.register(accelerator, () => {
+          void triggerGlobalStop();
+        });
+        if (!registered && !isTestMode) {
+          console.warn(`[Sanctum] Global shortcut ${accelerator} could not be registered.`);
+        }
+      } catch {
+        // Non-fatal if OS rejects global shortcut registration
       }
-    } catch {
-      // Non-fatal if OS rejects global shortcut registration
     }
 
     // 6. Windows Startup login item registration (packaged per-user builds only)

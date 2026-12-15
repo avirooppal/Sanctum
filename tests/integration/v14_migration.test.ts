@@ -181,8 +181,8 @@ describe('T-22: v1.4 Data Model, Contracts & Non-Destructive Migration 005', () 
     expect(bakMigrations).toEqual(['001', '002', '003', '004']);
     bakDb.close();
 
-    // 2. Migration 005 applied, deprecated tables dropped
-    expect(listAppliedMigrations(db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005']);
+    // 2. Migration 005+ applied, deprecated tables dropped
+    expect(listAppliedMigrations(db).map((m) => m.id)).toEqual(['001', '002', '003', '004', '005', '006']);
     const droppedTables = db
       .prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('bot_superpowers', 'bot_folder_grants')",

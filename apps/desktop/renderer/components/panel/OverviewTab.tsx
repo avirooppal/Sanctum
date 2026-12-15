@@ -24,6 +24,7 @@ export type PanelDrillView =
   | 'working-folder'
   | 'backup-model'
   | 'model'
+  | 'voice'
   | 'background';
 
 export function formatAutonomyLabel(level: AutonomyLevel): string {

@@ -8,21 +8,28 @@ import type {
   BotIntegration,
   BotMemory,
   BotSkill,
+  BotVoiceProvider,
   ChatBackground,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  DiscoveredRuntime,
   InstalledSkill,
   Integration,
   IntegrationKind,
   IntegrationProvider,
+  LocalRuntime,
+  LocalRuntimeKind,
   MemoryCategory,
   MemoryProvenance,
   Message,
   ModelInfo,
   NewBotDefaults,
+  PairedSession,
+  PairingCodeInfo,
   ProtocolEvent,
   ProviderId,
+  RoomSummary,
   Routine,
   RoutineTriggerType,
   Run,
@@ -30,6 +37,8 @@ import type {
   SecretKind,
   SecretMetadata,
   SendPolicy,
+  SshTunnelConfig,
+  SshTunnelStatus,
   Thread,
   ToolInvocation,
   UsageDaily,
@@ -153,6 +162,12 @@ export interface CreateBotInput {
   readonly allowSendAsUser?: boolean;
   readonly computerEnabled?: boolean;
   readonly backupModelId?: string | null;
+  readonly runtimeId?: string | null;
+  readonly voiceEnabled?: boolean;
+  readonly voiceProvider?: BotVoiceProvider;
+  readonly voiceId?: string | null;
+  readonly voiceTtsUrl?: string | null;
+  readonly voiceSttUrl?: string | null;
 }
 
 export interface SkillScriptFile {
@@ -331,7 +346,16 @@ export interface UpdateCheckResult {
   readonly message: string;
 }
 
-export type SettingsTabId = 'apps' | 'bots' | 'appearance' | 'secrets' | 'move_in' | 'backup' | 'privacy';
+export type SettingsTabId =
+  | 'runtimes'
+  | 'apps'
+  | 'bots'
+  | 'appearance'
+  | 'secrets'
+  | 'remote'
+  | 'move_in'
+  | 'backup'
+  | 'privacy';
 
 export interface UpdateThreadInput {
   readonly title?: string;
@@ -392,6 +416,17 @@ export interface SanctumBridgeApi {
   readonly deleteIntegration: (
     integrationId: string,
   ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly testIntegration: (
+    integrationId: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      tools?: Array<{ name: string; description?: string }>;
+      hasSecret?: boolean;
+      error?: string;
+      message?: string;
+    }>
+  >;
   readonly setBotIntegration: (
     botId: string,
     integrationId: string,
@@ -777,6 +812,18 @@ export interface SanctumBridgeApi {
     enabled: boolean,
   ) => Promise<DaemonIpcResponse<{ skill?: BotSkill; botSkill?: BotSkill; message?: string }>>;
   readonly pickFolder: () => Promise<{ canceled: boolean; folderPath: string | null }>;
+  readonly pickFiles: (botIds?: readonly string[]) => Promise<{
+    canceled: boolean;
+    files: Array<{
+      readonly name: string;
+      readonly path: string;
+      readonly workspaceRelPath?: string | null;
+      readonly sizeBytes: number;
+      readonly isText: boolean;
+      readonly textExcerpt: string | null;
+      readonly truncated: boolean;
+    }>;
+  }>;
   readonly getWebToolsSettings: () => Promise<
     DaemonIpcResponse<{
       searxngUrl?: string;
@@ -821,6 +868,84 @@ export interface SanctumBridgeApi {
   readonly onGlobalStop: (listener: (result: GlobalStopResult) => void) => () => void;
   readonly onOverlayState: (listener: (state: OverlayStateSnapshot) => void) => () => void;
   readonly onSelectBot: (listener: (payload: { botId: string }) => void) => () => void;
+  readonly listRuntimes: () => Promise<
+    DaemonIpcResponse<{ runtimes?: LocalRuntime[]; message?: string }>
+  >;
+  readonly discoverRuntimes: () => Promise<
+    DaemonIpcResponse<{
+      discovered?: DiscoveredRuntime[];
+      runtimes?: LocalRuntime[];
+      message?: string;
+    }>
+  >;
+  readonly upsertRuntime: (payload: {
+    id?: string;
+    name: string;
+    kind: LocalRuntimeKind;
+    baseUrl: string;
+    enabled?: boolean;
+    defaultModelId?: string | null;
+  }) => Promise<DaemonIpcResponse<{ runtime?: LocalRuntime; message?: string }>>;
+  readonly deleteRuntime: (
+    runtimeId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly listRooms: () => Promise<
+    DaemonIpcResponse<{ rooms?: RoomSummary[]; message?: string }>
+  >;
+  readonly createRoom: (payload: {
+    title: string;
+    participantBotIds: string[];
+  }) => Promise<DaemonIpcResponse<{ room?: RoomSummary; message?: string }>>;
+  readonly updateRoom: (
+    roomId: string,
+    patch: { title?: string; participantBotIds?: string[] },
+  ) => Promise<DaemonIpcResponse<{ room?: RoomSummary; message?: string }>>;
+  readonly deleteRoom: (
+    roomId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly sendRoomMessage: (
+    roomId: string,
+    contentMd: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; runs?: Run[]; error?: string }>>;
+  readonly createPairingCode: (
+    label?: string,
+  ) => Promise<DaemonIpcResponse<{ pairing?: PairingCodeInfo; message?: string }>>;
+  readonly listPairedSessions: () => Promise<
+    DaemonIpcResponse<{ sessions?: PairedSession[]; message?: string }>
+  >;
+  readonly revokePairedSession: (
+    sessionId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly listSshTunnels: () => Promise<
+    DaemonIpcResponse<{
+      tunnels?: SshTunnelConfig[];
+      statuses?: SshTunnelStatus[];
+      commands?: Record<string, string>;
+      message?: string;
+    }>
+  >;
+  readonly createSshTunnel: (payload: {
+    name: string;
+    sshHost: string;
+    sshPort?: number;
+    sshUser: string;
+    identityFile?: string | null;
+    remotePort?: number;
+    localPort?: number;
+    autoConnect?: boolean;
+  }) => Promise<DaemonIpcResponse<{ tunnel?: SshTunnelConfig; command?: string; message?: string }>>;
+  readonly deleteSshTunnel: (
+    tunnelId: string,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; message?: string }>>;
+  readonly connectSshTunnel: (
+    tunnelId: string,
+  ) => Promise<DaemonIpcResponse<{ status?: SshTunnelStatus; message?: string }>>;
+  readonly disconnectSshTunnel: (
+    tunnelId: string,
+  ) => Promise<DaemonIpcResponse<{ status?: SshTunnelStatus; message?: string }>>;
+  readonly getComputerFrame: (
+    botId: string,
+  ) => Promise<{ ok: boolean; dataUrl: string | null }>;
 }
 
 declare global {

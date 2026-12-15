@@ -6,11 +6,13 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
   AutonomyLevelSchema,
+  BotVoiceProviderSchema,
   ChatBackgroundSchema,
   COMPANION_NAMES,
   CompanionNameSchema,
   IntegrationKindSchema,
   IntegrationProviderSchema,
+  LocalRuntimeKindSchema,
   MemoryCategorySchema,
   MemoryProvenanceSchema,
   NewBotDefaultsSchema,
@@ -19,6 +21,7 @@ import {
   RoutineTriggerTypeSchema,
   SecretKindSchema,
   SendPolicySchema,
+  SshTunnelConfigSchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
   UninstallGroupIdSchema,
@@ -34,10 +37,16 @@ import {
   type ProtocolEvent,
   type UninstallGroupId,
 } from '@sanctum/contracts';
-import type { CompanionManager } from '@sanctum/core/computer';
+import {
+  formatSshCliCommand,
+  type CompanionManager,
+  type LocalBrowserRuntime,
+  type SshTunnelManager,
+} from '@sanctum/core/computer';
 import {
   CHIEF_MEASURED_MODELS,
   DEFAULT_CHIEF_MIN_PARAMS_B,
+  RoomOrchestrator,
   type AgentHarness,
 } from '@sanctum/core/harness';
 import {
@@ -47,6 +56,8 @@ import {
   SkillInstaller,
   SkillInstallerError,
   estimateSkillPromptTokens,
+  extractDocumentText,
+  isRichDocumentExtension,
   type SkillPreview,
 } from '@sanctum/core/capabilities';
 import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
@@ -56,9 +67,14 @@ import {
   parseMoveInExport,
   type MoveInPreview,
 } from '@sanctum/core/importers';
-import { assertLoopbackUrl, LoopbackValidationError } from '@sanctum/core/providers';
+import {
+  assertLoopbackUrl,
+  discoverLocalRuntimes,
+  LocalRuntimeRegistry,
+  LoopbackValidationError,
+} from '@sanctum/core/providers';
 import type { RoutineEngine } from '@sanctum/core/routines';
-import { SecretVaultError, type SecretsVault } from '@sanctum/core/security';
+import { PairingManager, SecretVaultError, type SecretsVault } from '@sanctum/core/security';
 import {
   BackupError,
   MAX_BACKGROUND_IMAGE_BYTES,
@@ -97,6 +113,12 @@ export interface DaemonServerOptions {
   readonly bearerToken?: string;
   readonly installLedger?: InstallLedger;
   readonly inventoryScanner?: InventoryScanner;
+  readonly pairingManager?: PairingManager;
+  readonly runtimeRegistry?: LocalRuntimeRegistry;
+  readonly roomOrchestrator?: RoomOrchestrator;
+  readonly sshTunnelManager?: SshTunnelManager;
+  readonly localBrowserRuntime?: LocalBrowserRuntime;
+  readonly webhookUrl?: string | null;
 }
 
 export interface DaemonServerAddress {
@@ -268,6 +290,12 @@ export class DaemonServer {
   private readonly requestedHttpPort: number;
   private readonly pipePath: string;
   private readonly bearerToken: string;
+  private readonly pairingManager: PairingManager;
+  private readonly runtimeRegistry: LocalRuntimeRegistry;
+  private readonly roomOrchestrator: RoomOrchestrator;
+  private readonly sshTunnelManager?: SshTunnelManager;
+  private readonly localBrowserRuntime?: LocalBrowserRuntime;
+  private readonly webhookUrl: string | null;
 
   private httpServer: http.Server | null = null;
   private pipeServer: http.Server | null = null;
@@ -295,6 +323,12 @@ export class DaemonServer {
     this.requestedHttpPort = options.httpPort ?? 0;
     this.pipePath = options.pipePath ?? defaultPipePath();
     this.bearerToken = options.bearerToken ?? crypto.randomBytes(32).toString('hex');
+    this.pairingManager = options.pairingManager ?? new PairingManager({ repos: options.harness.repos });
+    this.runtimeRegistry = options.runtimeRegistry ?? new LocalRuntimeRegistry();
+    this.roomOrchestrator = options.roomOrchestrator ?? new RoomOrchestrator(options.harness);
+    this.sshTunnelManager = options.sshTunnelManager;
+    this.localBrowserRuntime = options.localBrowserRuntime;
+    this.webhookUrl = options.webhookUrl ?? null;
   }
 
   public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
@@ -412,6 +446,10 @@ export class DaemonServer {
     channel: RequestChannel,
   ): Promise<void> {
     try {
+      const method = (req.method ?? 'GET').toUpperCase();
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const pathname = url.pathname;
+
       // 1. Stream-channel security checks (Host, Origin, Bearer)
       if (channel === 'http_stream') {
         if (!isAllowedLoopbackHostHeader(req.headers.host)) {
@@ -422,27 +460,277 @@ export class DaemonServer {
           sendError(res, 403, 'forbidden', 'Non-loopback Origin header rejected.');
           return;
         }
-        const auth = req.headers.authorization ?? '';
-        const expected = `Bearer ${this.bearerToken}`;
-        if (!timingSafeStringEqual(auth, expected)) {
-          sendError(res, 401, 'unauthorized', 'Valid Bearer token required.');
-          return;
+        const isPublicPairExchange = method === 'POST' && pathname === '/v1/auth/pair';
+        if (!isPublicPairExchange) {
+          const auth = req.headers.authorization ?? '';
+          const expected = `Bearer ${this.bearerToken}`;
+          const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+          const validPrimary = timingSafeStringEqual(auth, expected);
+          const validPaired = !validPrimary && token ? this.pairingManager.validateToken(token) !== null : false;
+          if (!validPrimary && !validPaired) {
+            sendError(res, 401, 'unauthorized', 'Valid Bearer token required.');
+            return;
+          }
         }
       }
-
-      const method = (req.method ?? 'GET').toUpperCase();
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      const pathname = url.pathname;
 
       // --- Health ---
       if (method === 'GET' && pathname === '/v1/health') {
         sendJson(res, 200, {
           ok: true,
+          app: 'sanctum',
           protocolVersion: PROTOCOL_VERSION,
           channel,
           offlineMode: this.harness.isOfflineMode(),
+          webhookUrl: this.webhookUrl,
+          runtimesCount: this.harness.repos.localRuntimes.list().length,
         });
         return;
+      }
+
+      // --- Universal Local Runtimes ---
+      if (method === 'GET' && pathname === '/v1/runtimes') {
+        sendJson(res, 200, { runtimes: this.harness.repos.localRuntimes.list() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/runtimes/discover') {
+        const registered = this.harness.repos.localRuntimes.list();
+        const sshTunnels = this.sshTunnelManager
+          ? this.harness.repos.sshTunnels
+              .list()
+              .filter((t) => this.sshTunnelManager!.getStatus(t).state === 'connected')
+              .map((t) => ({ name: t.name, localPort: t.localPort }))
+          : [];
+        const discovered = await discoverLocalRuntimes({
+          customRuntimes: registered,
+          sshTunnelLocalPorts: sshTunnels,
+        });
+        sendJson(res, 200, { discovered, runtimes: registered });
+        return;
+      }
+
+      if (method === 'PUT' && pathname === '/v1/runtimes') {
+        if (!requireTrustedChannel(channel, res, 'runtimes.upsert')) return;
+        const body = await readJsonBody(req);
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+        const kindParsed = LocalRuntimeKindSchema.safeParse(body.kind ?? 'openai-compatible');
+        if (!name || !baseUrl || !kindParsed.success) {
+          sendError(res, 400, 'validation_error', 'Valid runtime name, kind, and loopback baseUrl are required.');
+          return;
+        }
+        assertLoopbackUrl(baseUrl);
+        const saved = this.harness.repos.localRuntimes.upsert({
+          id: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined,
+          name,
+          kind: kindParsed.data,
+          baseUrl,
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : true,
+          isAutoDiscovered: body.isAutoDiscovered === true,
+          defaultModelId: typeof body.defaultModelId === 'string' ? body.defaultModelId : null,
+        });
+        this.runtimeRegistry.sync(this.harness.repos.localRuntimes.list());
+        sendJson(res, 200, { runtime: saved });
+        return;
+      }
+
+      const runtimeDeleteMatch = pathname.match(/^\/v1\/runtimes\/([^/]+)$/);
+      if (method === 'DELETE' && runtimeDeleteMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'runtimes.delete')) return;
+        const runtimeId = decodeURIComponent(runtimeDeleteMatch[1]);
+        const deleted = this.harness.repos.localRuntimes.delete(runtimeId);
+        if (!deleted) {
+          sendError(res, 404, 'not_found', `Runtime ${runtimeId} not found.`);
+          return;
+        }
+        this.runtimeRegistry.sync(this.harness.repos.localRuntimes.list());
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // --- Client Pairing (5-min single-use codes -> 30-day sessions) ---
+      if (method === 'POST' && pathname === '/v1/auth/pair-code') {
+        if (!requireTrustedChannel(channel, res, 'auth.pair_code')) return;
+        const body = await readJsonBody(req);
+        const label = typeof body.label === 'string' ? body.label : 'Paired client';
+        const info = this.pairingManager.generateCode(label);
+        sendJson(res, 201, { pairing: info });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/auth/pair') {
+        const body = await readJsonBody(req);
+        const code = typeof body.code === 'string' ? body.code : '';
+        const label = typeof body.label === 'string' ? body.label : undefined;
+        const clientKey = req.socket.remoteAddress || 'loopback';
+        const result = this.pairingManager.exchangeCode(code, label, clientKey);
+        if (!result.ok) {
+          const status =
+            result.code === 'pairing_rate_limited'
+              ? 429
+              : result.code === 'validation_error'
+                ? 400
+                : 401;
+          sendError(res, status, result.code, result.message);
+          return;
+        }
+        sendJson(res, 200, { token: result.token, session: result.session });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/v1/auth/sessions') {
+        sendJson(res, 200, { sessions: this.pairingManager.listSessions() });
+        return;
+      }
+
+      const sessionDeleteMatch = pathname.match(/^\/v1\/auth\/sessions\/([^/]+)$/);
+      if (method === 'DELETE' && sessionDeleteMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'auth.session_revoke')) return;
+        const sessionId = decodeURIComponent(sessionDeleteMatch[1]);
+        const revoked = this.pairingManager.revokeSession(sessionId);
+        if (!revoked) {
+          sendError(res, 404, 'not_found', `Session ${sessionId} not found or already revoked.`);
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // --- SSH-Only Remote Server Tunnels ---
+      if (method === 'GET' && pathname === '/v1/ssh-tunnels') {
+        const tunnels = this.harness.repos.sshTunnels.list();
+        const statuses = this.sshTunnelManager
+          ? this.sshTunnelManager.listStatuses(tunnels)
+          : tunnels.map((t) => ({
+              id: t.id,
+              state: 'disconnected' as const,
+              pid: null,
+              localUrl: `http://127.0.0.1:${t.localPort}`,
+              remoteHealthy: false,
+              error: null,
+              updatedAt: t.updatedAt,
+            }));
+        const commands = Object.fromEntries(tunnels.map((t) => [t.id, formatSshCliCommand(t)]));
+        sendJson(res, 200, { tunnels, statuses, commands });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/ssh-tunnels') {
+        if (!requireTrustedChannel(channel, res, 'ssh_tunnels.create')) return;
+        const body = await readJsonBody(req);
+        const parsed = SshTunnelConfigSchema.omit({
+          id: true,
+          createdAt: true,
+          updatedAt: true,
+        }).safeParse(body);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Valid SSH tunnel host, user, and ports are required.');
+          return;
+        }
+        const tunnel = this.harness.repos.sshTunnels.create(parsed.data);
+        sendJson(res, 201, { tunnel, command: formatSshCliCommand(tunnel) });
+        return;
+      }
+
+      const sshTunnelActionMatch = pathname.match(
+        /^\/v1\/ssh-tunnels\/([^/]+)\/(connect|disconnect)$/,
+      );
+      if (method === 'POST' && sshTunnelActionMatch?.[1] && sshTunnelActionMatch?.[2]) {
+        if (!requireTrustedChannel(channel, res, `ssh_tunnels.${sshTunnelActionMatch[2]}`)) return;
+        const tunnelId = decodeURIComponent(sshTunnelActionMatch[1]);
+        const config = this.harness.repos.sshTunnels.getById(tunnelId);
+        if (!config) {
+          sendError(res, 404, 'not_found', `SSH tunnel ${tunnelId} not found.`);
+          return;
+        }
+        if (!this.sshTunnelManager) {
+          sendError(res, 503, 'provider_unavailable', 'SSH tunnel manager is not configured.');
+          return;
+        }
+        const status =
+          sshTunnelActionMatch[2] === 'connect'
+            ? await this.sshTunnelManager.connect(config)
+            : this.sshTunnelManager.disconnect(config.id);
+        sendJson(res, 200, { status });
+        return;
+      }
+
+      const sshTunnelItemMatch = pathname.match(/^\/v1\/ssh-tunnels\/([^/]+)$/);
+      if (method === 'DELETE' && sshTunnelItemMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'ssh_tunnels.delete')) return;
+        const tunnelId = decodeURIComponent(sshTunnelItemMatch[1]);
+        this.sshTunnelManager?.disconnect(tunnelId);
+        const deleted = this.harness.repos.sshTunnels.delete(tunnelId);
+        if (!deleted) {
+          sendError(res, 404, 'not_found', `SSH tunnel ${tunnelId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // --- Multi-Bot Rooms ---
+      if (method === 'GET' && pathname === '/v1/rooms') {
+        sendJson(res, 200, { rooms: this.roomOrchestrator.listRooms() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/rooms') {
+        if (!requireTrustedChannel(channel, res, 'rooms.create')) return;
+        const body = await readJsonBody(req);
+        const title = typeof body.title === 'string' ? body.title : '';
+        const participantBotIds = Array.isArray(body.participantBotIds)
+          ? body.participantBotIds.filter((x): x is string => typeof x === 'string')
+          : [];
+        const room = this.roomOrchestrator.createRoom({ title, participantBotIds });
+        sendJson(res, 201, { room });
+        return;
+      }
+
+      const roomMessagesMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/messages$/);
+      if (method === 'POST' && roomMessagesMatch?.[1]) {
+        const roomId = decodeURIComponent(roomMessagesMatch[1]);
+        const body = await readJsonBody(req);
+        const contentMd = typeof body.contentMd === 'string' ? body.contentMd : '';
+        const result = await this.roomOrchestrator.dispatchRoomMessage(roomId, contentMd);
+        sendJson(res, 202, { message: result.userMessage, runs: result.runs });
+        return;
+      }
+
+      const roomItemMatch = pathname.match(/^\/v1\/rooms\/([^/]+)$/);
+      if (roomItemMatch?.[1]) {
+        const roomId = decodeURIComponent(roomItemMatch[1]);
+        if (method === 'PATCH') {
+          if (!requireTrustedChannel(channel, res, 'rooms.update')) return;
+          const body = await readJsonBody(req);
+          const updated = this.roomOrchestrator.updateRoom(roomId, {
+            ...(typeof body.title === 'string' ? { title: body.title } : {}),
+            ...(Array.isArray(body.participantBotIds)
+              ? {
+                  participantBotIds: body.participantBotIds.filter(
+                    (x): x is string => typeof x === 'string',
+                  ),
+                }
+              : {}),
+          });
+          if (!updated) {
+            sendError(res, 404, 'not_found', `Room ${roomId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { room: updated });
+          return;
+        }
+        if (method === 'DELETE') {
+          if (!requireTrustedChannel(channel, res, 'rooms.delete')) return;
+          const deleted = await this.roomOrchestrator.deleteRoom(roomId);
+          if (!deleted) {
+            sendError(res, 404, 'not_found', `Room ${roomId} not found.`);
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
       }
 
       // --- Uninstall Inventory (Trusted Channel ONLY; read-only) ---
@@ -829,6 +1117,23 @@ export class DaemonServer {
       }
 
       // --- Bot Computer (Live View & Takeover) ---
+      const computerFrameMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/computer\/frame$/);
+      if (method === 'GET' && computerFrameMatch?.[1]) {
+        const botId = decodeURIComponent(computerFrameMatch[1]);
+        const png = this.localBrowserRuntime?.getLatestFrame(botId) ?? null;
+        if (!png) {
+          sendError(res, 404, 'not_found', 'No live frame captured for this bot yet.');
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': png.length,
+          'cache-control': 'no-store',
+        });
+        res.end(png);
+        return;
+      }
+
       const computerGetMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/computer$/);
       if (method === 'GET' && computerGetMatch?.[1]) {
         const botId = decodeURIComponent(computerGetMatch[1]);
@@ -1143,6 +1448,103 @@ export class DaemonServer {
         }
       }
 
+      // --- Chat File Attachments (stage into bot working folder + extract text/PDF) ---
+      if (method === 'POST' && pathname === '/v1/attachments/prepare') {
+        if (!requireTrustedChannel(channel, res, 'attachments.prepare')) return;
+        const body = await readJsonBody(req);
+        const rawPaths = Array.isArray(body.filePaths)
+          ? body.filePaths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).slice(0, 5)
+          : [];
+        const botIds = Array.isArray(body.botIds)
+          ? body.botIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          : [];
+
+        const MAX_TEXT_CHARS = 32 * 1024;
+        const MAX_EXTRACT_BYTES = 10 * 1024 * 1024;
+        const MAX_TEXT_READ_BYTES = 512 * 1024;
+        const MAX_STAGE_BYTES = 25 * 1024 * 1024;
+
+        const prepared: Array<{
+          name: string;
+          path: string;
+          workspaceRelPath: string | null;
+          sizeBytes: number;
+          isText: boolean;
+          textExcerpt: string | null;
+          truncated: boolean;
+        }> = [];
+
+        for (const filePath of rawPaths) {
+          try {
+            const stat = fs.statSync(filePath);
+            if (!stat.isFile()) continue;
+            const origName = path.basename(filePath);
+            const safeName =
+              Array.from(origName, (ch) =>
+                ch.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(ch) ? '_' : ch,
+              )
+                .join('')
+                .trim() || 'attachment';
+
+            // Stage a copy into each target bot's granted workspace root so read_file / edit_file / delete_file work
+            let workspaceRelPath: string | null = null;
+            let stagedPath = filePath;
+            if (stat.size <= MAX_STAGE_BYTES) {
+              for (const botId of botIds) {
+                const roots = this.harness.getBotWorkspaceRoots(botId);
+                const rootDir = roots[0];
+                if (!rootDir) continue;
+                try {
+                  const attachDir = path.join(rootDir, 'attachments');
+                  fs.mkdirSync(attachDir, { recursive: true });
+                  const dest = path.join(attachDir, safeName);
+                  fs.copyFileSync(filePath, dest);
+                  workspaceRelPath = `attachments/${safeName}`;
+                  stagedPath = dest;
+                } catch {
+                  // Non-fatal: still return extracted text if available
+                }
+              }
+            }
+
+            let isText = false;
+            let textExcerpt: string | null = null;
+            let truncated = false;
+
+            const richDoc = isRichDocumentExtension(origName);
+            const maxRead = richDoc ? MAX_EXTRACT_BYTES : MAX_TEXT_READ_BYTES;
+            if (stat.size <= maxRead) {
+              try {
+                const buf = fs.readFileSync(filePath);
+                const result = extractDocumentText(origName, buf);
+                if (result.extracted && result.text.trim().length > 0) {
+                  isText = true;
+                  truncated = result.text.length > MAX_TEXT_CHARS;
+                  textExcerpt = truncated ? result.text.slice(0, MAX_TEXT_CHARS) : result.text;
+                }
+              } catch {
+                // Keep metadata + workspace copy even if extraction fails
+              }
+            }
+
+            prepared.push({
+              name: origName,
+              path: stagedPath,
+              workspaceRelPath,
+              sizeBytes: stat.size,
+              isText,
+              textExcerpt,
+              truncated,
+            });
+          } catch {
+            // Skip unreadable files
+          }
+        }
+
+        sendJson(res, 200, { files: prepared });
+        return;
+      }
+
       // --- Integrations & Per-Bot Opt-In ---
       if (method === 'GET' && pathname === '/v1/integrations') {
         const botId = url.searchParams.get('botId');
@@ -1185,6 +1587,38 @@ export class DaemonServer {
           enabled: body.enabled !== false,
         });
         sendJson(res, 201, { integration });
+        return;
+      }
+
+      const integrationTestMatch = pathname.match(/^\/v1\/integrations\/([^/]+)\/test$/);
+      if (method === 'POST' && integrationTestMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'integrations.test')) return;
+        const integrationId = decodeURIComponent(integrationTestMatch[1]);
+        const integration = this.harness.repos.integrations.getById(integrationId);
+        if (!integration) {
+          sendError(res, 404, 'not_found', `Integration ${integrationId} not found.`);
+          return;
+        }
+        if (integration.kind === 'builtin_app') {
+          const toolNames =
+            integration.provider === 'github'
+              ? ['github_list_issues', 'github_get_issue', 'github_search_repos', 'github_create_issue', 'github_add_comment']
+              : integration.provider === 'linear'
+                ? ['linear_list_issues', 'linear_get_issue', 'linear_create_issue', 'linear_update_issue']
+                : ['gmail_list_messages', 'gmail_get_message', 'gmail_search_messages', 'gmail_create_draft'];
+          sendJson(res, 200, {
+            ok: true,
+            tools: toolNames.map((name) => ({ name, description: '' })),
+            hasSecret: Boolean(integration.secretId),
+          });
+          return;
+        }
+        if (!this.mcpManager) {
+          sendError(res, 503, 'provider_unavailable', 'MCP manager is not available.');
+          return;
+        }
+        const result = await this.mcpManager.testServer(integrationId);
+        sendJson(res, 200, result);
         return;
       }
 
@@ -1671,6 +2105,7 @@ export class DaemonServer {
           sendPolicy: sendPolicyParsed.data,
           sendDailyLimit,
           backupModelId,
+          runtimeId: typeof body.runtimeId === 'string' && body.runtimeId.trim() ? body.runtimeId.trim() : null,
         });
         sendJson(res, 201, { bot });
         return;
@@ -2111,6 +2546,16 @@ export class DaemonServer {
               : undefined;
           const providerId =
             body.providerId !== undefined ? ProviderIdSchema.parse(body.providerId) : undefined;
+          const voiceProvider =
+            body.voiceProvider !== undefined
+              ? BotVoiceProviderSchema.parse(body.voiceProvider)
+              : undefined;
+          if (typeof body.voiceTtsUrl === 'string' && body.voiceTtsUrl.trim()) {
+            assertLoopbackUrl(body.voiceTtsUrl.trim());
+          }
+          if (typeof body.voiceSttUrl === 'string' && body.voiceSttUrl.trim()) {
+            assertLoopbackUrl(body.voiceSttUrl.trim());
+          }
 
           const updated = this.harness.updateBot(botId, {
             ...(typeof body.name === 'string' ? { name: body.name } : {}),
@@ -2121,6 +2566,35 @@ export class DaemonServer {
               : {}),
             ...(providerId ? { providerId } : {}),
             ...(typeof body.modelId === 'string' ? { modelId: body.modelId } : {}),
+            ...(body.runtimeId !== undefined
+              ? {
+                  runtimeId:
+                    typeof body.runtimeId === 'string' && body.runtimeId.trim()
+                      ? body.runtimeId.trim()
+                      : null,
+                }
+              : {}),
+            ...(typeof body.voiceEnabled === 'boolean' ? { voiceEnabled: body.voiceEnabled } : {}),
+            ...(voiceProvider ? { voiceProvider } : {}),
+            ...(body.voiceId !== undefined
+              ? { voiceId: typeof body.voiceId === 'string' ? body.voiceId : null }
+              : {}),
+            ...(body.voiceTtsUrl !== undefined
+              ? {
+                  voiceTtsUrl:
+                    typeof body.voiceTtsUrl === 'string' && body.voiceTtsUrl.trim()
+                      ? body.voiceTtsUrl.trim()
+                      : null,
+                }
+              : {}),
+            ...(body.voiceSttUrl !== undefined
+              ? {
+                  voiceSttUrl:
+                    typeof body.voiceSttUrl === 'string' && body.voiceSttUrl.trim()
+                      ? body.voiceSttUrl.trim()
+                      : null,
+                }
+              : {}),
             ...(autonomy ? { autonomyLevel: autonomy } : {}),
             ...(typeof body.allowSendAsUser === 'boolean'
               ? { allowSendAsUser: body.allowSendAsUser }

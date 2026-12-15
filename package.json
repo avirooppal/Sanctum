@@ -1,8 +1,12 @@
 {
   "name": "sanctum-desktop",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "bin": {
+    "sanctum": "./apps/daemon/dist/sanctum-cli.js"
+  },
   "workspaces": [
     "packages/contracts",
     "packages/core",
@@ -12,6 +16,9 @@
   ],
   "scripts": {
     "build": "tsc -b && npm --workspace=apps/desktop run build:preload && npm --workspace=apps/desktop run build:renderer",
+    "sanctum:serve": "node apps/daemon/dist/sanctum-cli.js serve",
+    "sanctum:mcp": "node apps/daemon/dist/sanctum-cli.js mcp",
+    "sanctum:pair": "node apps/daemon/dist/sanctum-cli.js pair",
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "lint": "eslint . && node scripts/check-boundaries.mjs",
     "test": "vitest run",

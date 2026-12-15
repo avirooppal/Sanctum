@@ -1,10 +1,14 @@
 {
   "name": "@sanctum/daemon",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "sanctum": "./dist/sanctum-cli.js"
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit"

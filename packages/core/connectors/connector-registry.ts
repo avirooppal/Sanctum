@@ -106,12 +106,26 @@ export class ConnectorRegistry {
         (integration.kind === 'mcp_stdio' || integration.kind === 'mcp_url') &&
         this.mcpManager
       ) {
-        const mcpTools = await this.mcpManager.listToolsForBot(botId, integration.id, signal);
+        let mcpTools: Awaited<ReturnType<McpClientManager['listToolsForBot']>> = [];
+        try {
+          mcpTools = await this.mcpManager.listToolsForBot(botId, integration.id, signal);
+        } catch {
+          // Isolate broken/unreachable MCP servers so the bot can still respond with other tools.
+          continue;
+        }
         const mcpManager = this.mcpManager;
+        const serverSlug =
+          integration.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 20) || integration.id.slice(0, 8);
         for (const descriptor of mcpTools) {
           if (resolved.length >= budget) break;
+          const cleanTool = descriptor.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const toolName = `mcp_${serverSlug}_${cleanTool}`.slice(0, 64);
           resolved.push({
-            name: `mcp_${integration.id}_${descriptor.name}`,
+            name: toolName,
             powerId: 'apps_mcp',
             integrationId: integration.id,
             description: descriptor.description,

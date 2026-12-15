@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DaemonServer } from './server.js';
 import { openDatabase, StorageRepositories } from '@sanctum/core/storage';
-import { LmStudioProvider, OllamaProvider } from '@sanctum/core/providers';
-import { AgentHarness, ToolInfrastructureError } from '@sanctum/core/harness';
+import { LmStudioProvider, LocalRuntimeRegistry, OllamaProvider } from '@sanctum/core/providers';
+import { AgentHarness, RoomOrchestrator, ToolInfrastructureError } from '@sanctum/core/harness';
 import {
   BuiltinLocalReader,
   CheckpointStore,
@@ -28,12 +28,15 @@ import {
   CompanionManager,
   detectContainerRuntime,
   DockerWslRuntime,
+  LocalBrowserRuntime,
   PodmanWslRuntime,
+  SshTunnelManager,
 } from '@sanctum/core/computer';
 import {
   AuditLog,
   BlindSecretInjector,
   EgressProxy,
+  PairingManager,
   SecretScrubber,
   SecretsVault,
   WindowsDpapiCipher,
@@ -42,6 +45,7 @@ import {
   createListRoutinesTool,
   createRoutineTool,
   RoutineEngine,
+  RoutineWebhookServer,
 } from '@sanctum/core/routines';
 import { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import {
@@ -149,6 +153,11 @@ async function main(): Promise<void> {
   const egressProxyRef: { current: EgressProxy | undefined } = { current: undefined };
 
   const repos = new StorageRepositories(db);
+  const runtimeRegistry = new LocalRuntimeRegistry();
+  runtimeRegistry.sync(repos.localRuntimes.list());
+  const pairingManager = new PairingManager({ repos });
+  const sshTunnelManager = new SshTunnelManager();
+  const localBrowserRuntime = new LocalBrowserRuntime({ dataDir });
   const folderSandbox = new HostFolderSandbox(repos, { dataDir });
   const checkpointStore = new CheckpointStore(dataDir);
   const planModeManager = new PlanModeManager(dataDir);
@@ -219,6 +228,7 @@ async function main(): Promise<void> {
   const harness = new AgentHarness({
     db,
     providers,
+    runtimeRegistry,
     auditLog,
     containerRuntime: containerRuntimeRef.current,
     secretScrubber,
@@ -272,15 +282,41 @@ async function main(): Promise<void> {
     db,
     harness,
   });
+  const roomOrchestrator = new RoomOrchestrator(harness);
+
+  let webhookServer: RoutineWebhookServer | null = null;
+  let webhookUrl: string | null = null;
+  const rawWebhookPort = Number(process.env.SANCTUM_WEBHOOK_PORT ?? '0');
+  if (Number.isInteger(rawWebhookPort) && rawWebhookPort >= 0 && rawWebhookPort <= 65535) {
+    try {
+      webhookServer = new RoutineWebhookServer(routineEngine);
+      const whAddr = await webhookServer.start(rawWebhookPort);
+      webhookUrl = whAddr.url;
+    } catch {
+      webhookServer = null;
+    }
+  }
 
   harness.registerTool(createRoutineTool(routineEngine, { powerId: 'routines' }));
   harness.registerTool(createListRoutinesTool(routineEngine, { powerId: 'routines' }));
-  for (const tool of [...sandboxAndBrowserTools, webSearchTool, ...webReadTools]) {
+  // Register non-computer-use tools (sandbox_run, web_search, web_read, web_crawl).
+  // Browser/desktop computer-use tools are intentionally excluded.
+  const nonComputerSandboxTools = sandboxAndBrowserTools.filter(
+    (t) => t.powerId !== 'browser_control' && !t.name.startsWith('browser_') && t.name !== 'fill_secret',
+  );
+  for (const tool of [...nonComputerSandboxTools, webSearchTool, ...webReadTools]) {
     harness.registerTool(tool);
   }
 
   const bearerToken = crypto.randomBytes(32).toString('hex');
-  const pipePath = `\\\\.\\pipe\\sanctum-desktop-${process.pid}`;
+  const pipePath =
+    process.platform === 'win32'
+      ? `\\\\.\\pipe\\sanctum-desktop-${process.pid}`
+      : path.join(os.tmpdir(), `sanctum-desktop-${process.pid}.sock`);
+
+  const rawHttpPort = Number(process.env.SANCTUM_PORT ?? '0');
+  const httpPort =
+    Number.isInteger(rawHttpPort) && rawHttpPort >= 0 && rawHttpPort <= 65535 ? rawHttpPort : 0;
 
   const skillInstaller = new SkillInstaller({
     repos,
@@ -291,7 +327,7 @@ async function main(): Promise<void> {
     harness,
     bearerToken,
     pipePath,
-    httpPort: 0,
+    httpPort,
     containerRuntime: containerRuntimeRef.current,
     companionManager,
     routineEngine,
@@ -301,6 +337,12 @@ async function main(): Promise<void> {
     skillInstaller,
     dataDir,
     installLedger,
+    pairingManager,
+    runtimeRegistry,
+    roomOrchestrator,
+    sshTunnelManager,
+    localBrowserRuntime,
+    webhookUrl,
   });
 
   const addr = await server.start();
@@ -308,6 +350,7 @@ async function main(): Promise<void> {
     pid: process.pid,
     pipePath: addr.pipePath,
     httpUrl: addr.httpUrl,
+    webhookUrl,
     bearerToken: addr.bearerToken,
     startedAt: new Date().toISOString(),
   };
@@ -378,6 +421,11 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     shuttingDown = true;
+    sshTunnelManager.disconnectAll();
+    await localBrowserRuntime.closeAll().catch(() => undefined);
+    if (webhookServer) {
+      await webhookServer.stop().catch(() => undefined);
+    }
     try {
       mcpManager.closeAll();
     } catch {

@@ -3,10 +3,12 @@ import {
   ArrowRightLeft,
   ArrowUp,
   PanelLeft,
+  Paperclip,
   Pencil,
   Plus,
   Square,
   Trash2,
+  Users,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -18,6 +20,7 @@ import type {
   Message,
   ProtocolEvent,
   ProviderId,
+  RoomSummary,
   RunStatus,
   SearchResult,
   SourceCitation,
@@ -29,6 +32,7 @@ import { BotAvatar } from './components/BotAvatar.js';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
 import { CreateBotModal } from './components/CreateBotModal.js';
+import { CreateRoomModal } from './components/CreateRoomModal.js';
 import { MarkdownMessage } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
@@ -128,10 +132,71 @@ function mergeHydratedInvocations(
   return Array.from(byCallId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+interface PendingAttachment {
+  readonly name: string;
+  readonly path: string;
+  readonly workspaceRelPath?: string | null;
+  readonly sizeBytes: number;
+  readonly isText: boolean;
+  readonly textExcerpt: string | null;
+  readonly truncated: boolean;
+}
+
+function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function buildMessageWithAttachments(text: string, files: ReadonlyArray<PendingAttachment>): string {
+  if (files.length === 0) return text;
+  const blocks = files.map((file) => {
+    const location = file.workspaceRelPath ?? file.path;
+    const header = `Attached file: \`${file.name}\` (${formatAttachmentSize(file.sizeBytes)}) — \`${location}\``;
+    if (file.isText && file.textExcerpt !== null) {
+      const fence = file.textExcerpt.includes('```') ? '~~~~' : '```';
+      const suffix = file.truncated ? '\n... (truncated)' : '';
+      return `${header}\n${fence}\n${file.textExcerpt}${suffix}\n${fence}`;
+    }
+    return header;
+  });
+  return text ? `${text}\n\n${blocks.join('\n\n')}` : blocks.join('\n\n');
+}
+
+interface SlashCommandSpec {
+  readonly command: string;
+  readonly usage: string;
+  readonly description: string;
+}
+
+const SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
+  { command: '/search', usage: '/search <query>', description: 'Search the internet for your query' },
+  { command: '/read', usage: '/read <url>', description: 'Read and summarize a webpage' },
+  { command: '/files', usage: '/files <query>', description: 'Search files in this workspace' },
+  { command: '/memory', usage: '/memory <note>', description: 'Save a note to bot memory' },
+  { command: '/help', usage: '/help', description: 'Show available slash commands' },
+];
+
+function getMatchingSlashCommands(value: string): readonly SlashCommandSpec[] {
+  if (!value.startsWith('/')) return [];
+  if (/\s/.test(value)) return [];
+  const query = value.toLowerCase();
+  return SLASH_COMMANDS.filter((item) => item.command.startsWith(query));
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [bots, setBots] = useState<Bot[]>([]);
+  const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<RoomSummary | null>(null);
+  const [roomDraft, setRoomDraft] = useState('');
+  const [roomSending, setRoomSending] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [roomPendingFiles, setRoomPendingFiles] = useState<PendingAttachment[]>([]);
+  const [slashIndex, setSlashIndex] = useState(0);
   const [threadsByBot, setThreadsByBot] = useState<Record<string, Thread[]>>({});
   const [activeSlotByBot, setActiveSlotByBot] = useState<Record<string, number>>({});
   const [messagesByThread, setMessagesByThread] = useState<Record<string, Message[]>>({});
@@ -202,6 +267,11 @@ export function App() {
   const scrollBySlotRef = useRef<Record<string, { top: number; atBottom: boolean }>>({});
   const pendingScrollRestoreKeyRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedRoom = useMemo(
+    () => rooms.find((r) => r.id === selectedRoomId) ?? null,
+    [rooms, selectedRoomId],
+  );
 
   const selectedBot = useMemo(
     () => bots.find((b) => b.id === selectedBotId) ?? null,
@@ -581,12 +651,16 @@ export function App() {
       return;
     }
     try {
-      const [res, healthRes, bgRes, allThreadsRes] = await Promise.all([
+      const [res, healthRes, bgRes, allThreadsRes, roomsRes] = await Promise.all([
         window.sanctum.listBots(),
         window.sanctum.getHealth(),
         window.sanctum.getGlobalBackground(),
         window.sanctum.listThreads(),
+        window.sanctum.listRooms ? window.sanctum.listRooms() : Promise.resolve({ ok: false, data: {} }),
       ]);
+      if (roomsRes.ok && Array.isArray((roomsRes.data as { rooms?: RoomSummary[] }).rooms)) {
+        setRooms((roomsRes.data as { rooms: RoomSummary[] }).rooms);
+      }
       if (healthRes.ok && typeof healthRes.data.offlineMode === 'boolean') {
         setOfflineMode(healthRes.data.offlineMode);
       }
@@ -1266,11 +1340,85 @@ export function App() {
     [snapshotScrollFor, clearUnreadThread, subscribeThreadSafe],
   );
 
-  // Global keyboard shortcuts (Ctrl+1..5, Ctrl+B, Ctrl+K, Ctrl+Alt+S, Esc)
+  const handleSelectRoom = useCallback(
+    async (roomId: string) => {
+      setSelectedRoomId(roomId);
+      setPanelOpen(false);
+      if (!window.sanctum) return;
+      void subscribeThreadSafe(roomId);
+      const msgRes = await window.sanctum.listMessages(roomId);
+      if (msgRes.ok && Array.isArray(msgRes.data.messages)) {
+        setMessagesByThread((prev) => ({ ...prev, [roomId]: msgRes.data.messages! }));
+      }
+    },
+    [subscribeThreadSafe],
+  );
+
+  const handlePickFiles = async (target: 'bot' | 'room') => {
+    if (!window.sanctum) return;
+    const botIds =
+      target === 'room'
+        ? selectedRoom?.participantBotIds ?? []
+        : selectedBot
+          ? [selectedBot.id]
+          : [];
+    const res = await window.sanctum.pickFiles(botIds);
+    if (res.canceled || res.files.length === 0) return;
+    const setter = target === 'room' ? setRoomPendingFiles : setPendingFiles;
+    setter((prev) => {
+      const seen = new Set(prev.map((f) => f.path));
+      const merged = [...prev];
+      for (const file of res.files) {
+        if (!seen.has(file.path) && merged.length < 5) {
+          seen.add(file.path);
+          merged.push(file);
+        }
+      }
+      return merged;
+    });
+  };
+
+  const handleSendRoomMessage = async () => {
+    if (!selectedRoom || !window.sanctum) return;
+    const text = roomDraft.trim();
+    const filesToSend = roomPendingFiles;
+    if ((!text && filesToSend.length === 0) || roomSending) return;
+    const payload = buildMessageWithAttachments(text, filesToSend);
+    setRoomSending(true);
+    setRoomDraft('');
+    setRoomPendingFiles([]);
+    try {
+      const res = await window.sanctum.sendRoomMessage(selectedRoom.id, payload);
+      if (!res.ok) {
+        setErrorBanner(res.data.error ?? 'Could not send room message.');
+        setRoomDraft(text);
+        setRoomPendingFiles(filesToSend);
+      }
+      const roomsRes = await window.sanctum.listRooms();
+      if (roomsRes.ok && Array.isArray(roomsRes.data.rooms)) {
+        setRooms(roomsRes.data.rooms);
+      }
+    } finally {
+      setRoomSending(false);
+    }
+  };
+
+  const handleDeleteRoom = async (room: RoomSummary) => {
+    if (!window.sanctum) return;
+    const res = await window.sanctum.deleteRoom(room.id);
+    if (res.ok) {
+      setRooms((prev) => prev.filter((r) => r.id !== room.id));
+      if (selectedRoomId === room.id) {
+        setSelectedRoomId(null);
+      }
+    }
+  };
+
+  // Global keyboard shortcuts (Ctrl+1..5, Ctrl+B, Ctrl+K, Ctrl+. / Ctrl+Alt+S, Esc)
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.altKey && e.key.toLowerCase() === 's') {
+      if ((mod && e.altKey && e.key.toLowerCase() === 's') || (mod && !e.altKey && e.key === '.')) {
         e.preventDefault();
         void handleGlobalStop();
         return;
@@ -1320,6 +1468,9 @@ export function App() {
         } else if (replaceSlotModal) {
           setReplaceSlotModal(null);
           pendingJumpRef.current = null;
+        } else if (editingRoom || roomModalOpen) {
+          setEditingRoom(null);
+          setRoomModalOpen(false);
         } else if (editingBot) {
           setEditingBot(null);
         } else if (createModalOpen) {
@@ -1346,6 +1497,8 @@ export function App() {
     replaceSlotModal,
     settingsOpen,
     transferModalOpen,
+    editingRoom,
+    roomModalOpen,
     editingBot,
     createModalOpen,
     onboardingOpen,
@@ -1875,7 +2028,9 @@ export function App() {
 
   const handleSendMessage = async () => {
     const text = draft.trim();
-    if (!text || !selectedBot || !window.sanctum || sending) return;
+    const filesToSend = pendingFiles;
+    if ((!text && filesToSend.length === 0) || !selectedBot || !window.sanctum || sending) return;
+    const payload = buildMessageWithAttachments(text, filesToSend);
     const botId = selectedBot.id;
     const slot = activeSlotByBotRef.current[botId] ?? selectedBot.activeWorkspaceSlot ?? 1;
 
@@ -1888,13 +2043,15 @@ export function App() {
     setErrorBanner(null);
     setSystemBanner(null);
     setDraftForSlot(botId, slot, '');
+    setPendingFiles([]);
 
     let targetThreadId = activeThreadId;
     if (!targetThreadId) {
       setSending(true);
       try {
+        const titleSeed = text || filesToSend[0]?.name || `Workspace ${slot}`;
         const createdRes = await window.sanctum.createThread({
-          title: summarizePlain(text).slice(0, 32) || `Workspace ${slot}`,
+          title: summarizePlain(titleSeed).slice(0, 32) || `Workspace ${slot}`,
           primaryBotId: botId,
           kind: 'direct',
           workspaceSlot: slot,
@@ -1903,6 +2060,7 @@ export function App() {
         if (!createdRes.ok || !createdRes.data.thread) {
           setErrorBanner('Could not start chat in this workspace slot.');
           setDraftForSlot(botId, slot, text);
+          setPendingFiles(filesToSend);
           setSending(false);
           return;
         }
@@ -1920,6 +2078,7 @@ export function App() {
       } catch {
         setErrorBanner('Could not reach the local daemon.');
         setDraftForSlot(botId, slot, text);
+        setPendingFiles(filesToSend);
         setSending(false);
         return;
       }
@@ -1929,10 +2088,11 @@ export function App() {
     setSendingThreadId(targetThreadId);
     try {
       const idempotencyKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await window.sanctum.sendMessage(targetThreadId, text, idempotencyKey);
+      const res = await window.sanctum.sendMessage(targetThreadId, payload, idempotencyKey);
       if (!res.ok) {
         setErrorBanner('Message could not be sent.');
         setDraftForSlot(botId, slot, text);
+        setPendingFiles(filesToSend);
         return;
       }
       if (res.data.message) {
@@ -1951,13 +2111,50 @@ export function App() {
     } catch {
       setErrorBanner('Could not reach the local daemon.');
       setDraftForSlot(botId, slot, text);
+      setPendingFiles(filesToSend);
     } finally {
       setSending(false);
       setSendingThreadId(null);
     }
   };
 
+  const slashMatches = useMemo(() => getMatchingSlashCommands(draft), [draft]);
+  const roomSlashMatches = useMemo(() => getMatchingSlashCommands(roomDraft), [roomDraft]);
+
+  const applySlashCommand = (cmd: SlashCommandSpec, target: 'bot' | 'room') => {
+    const nextValue = cmd.command === '/help' ? '/help' : `${cmd.command} `;
+    if (target === 'room') {
+      setRoomDraft(nextValue);
+    } else if (selectedBot) {
+      setDraftForSlot(selectedBot.id, activeSlot, nextValue);
+    }
+    setSlashIndex(0);
+  };
+
   const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMatches.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((prev) => (prev + 1) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((prev) => (prev - 1 + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        const chosen = slashMatches[slashIndex % slashMatches.length];
+        if (chosen) applySlashCommand(chosen, 'bot');
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (selectedBot) setDraftForSlot(selectedBot.id, activeSlot, '');
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSendMessage();
@@ -2046,14 +2243,23 @@ export function App() {
     <div className={shellClasses}>
       <ContactSidebar
         bots={bots}
+        rooms={rooms}
         selectedBotId={selectedBotId}
+        selectedRoomId={selectedRoomId}
         botPreviews={botPreviews}
         theme={theme}
         hasActiveRuns={hasActiveRuns}
         onOpenSearch={() => setSearchOpen(true)}
-        onSelectBot={handleSelectBot}
+        onSelectBot={(botId) => {
+          setSelectedRoomId(null);
+          handleSelectBot(botId);
+        }}
+        onSelectRoom={(roomId) => void handleSelectRoom(roomId)}
         onOpenCreateBot={() => setCreateModalOpen(true)}
+        onOpenCreateRoom={() => setRoomModalOpen(true)}
         onEditBot={(bot) => setEditingBot(bot)}
+        onEditRoom={(room) => setEditingRoom(room)}
+        onDeleteRoom={(room) => void handleDeleteRoom(room)}
         onRequestDeleteBot={handleRequestDeleteBot}
         onOpenSettings={(tab) => {
           setSettingsTab(tab);
@@ -2064,6 +2270,253 @@ export function App() {
       />
 
       <main className="chat-pane" aria-label="Conversation">
+        {selectedRoom ? (
+          <>
+            <div className="chat-header-bar">
+              {sidebarCollapsed && (
+                <div className="chat-header-left">
+                  <button
+                    type="button"
+                    className="icon-circle"
+                    aria-label="Show sidebar"
+                    title="Show sidebar (Ctrl+B)"
+                    onClick={() => setSidebarCollapsed(false)}
+                  >
+                    <PanelLeft size={16} strokeWidth={1.6} />
+                  </button>
+                </div>
+              )}
+              <div className="chat-header-pill" data-testid="room-header-pill">
+                <Users size={16} strokeWidth={1.7} />
+                <span>{selectedRoom.title}</span>
+                <span className="room-count-pill">{selectedRoom.participantBotIds.length} bots</span>
+              </div>
+              <div className="room-header-members">
+                {selectedRoom.participantBotIds
+                  .map((id) => bots.find((b) => b.id === id))
+                  .filter((b): b is Bot => Boolean(b))
+                  .map((b) => (
+                    <span key={b.id} className="room-member-chip" title={b.name}>
+                      <BotAvatar bot={b} theme={theme} size={20} />
+                      <span>{b.name}</span>
+                    </span>
+                  ))}
+                <button
+                  type="button"
+                  className="btn btn-neutral btn-xs"
+                  onClick={() => setEditingRoom(selectedRoom)}
+                >
+                  Edit members
+                </button>
+              </div>
+            </div>
+
+            <div className="chat-stage">
+              <div className="chat-scroll" data-testid="room-chat-stream">
+                <div className="chat-col">
+                  {(messagesByThread[selectedRoom.id] ?? []).length === 0 && (
+                    <div className="empty-state" style={{ paddingTop: 56 }}>
+                      <Users size={36} strokeWidth={1.5} />
+                      <div className="empty-state-title">{selectedRoom.title}</div>
+                      <div className="empty-state-sub">
+                        Mention @BotName to target one bot, or send a prompt for the team to collaborate.
+                      </div>
+                    </div>
+                  )}
+
+                  {(messagesByThread[selectedRoom.id] ?? []).map((msg) => {
+                    if (msg.senderType === 'user') {
+                      return (
+                        <div key={msg.id} className="msg-user-wrap">
+                          <div className="msg-user">{msg.contentMd}</div>
+                        </div>
+                      );
+                    }
+                    const senderBot = bots.find((b) => b.id === msg.senderBotId);
+                    return (
+                      <div key={msg.id} className="msg-bot">
+                        {senderBot && (
+                          <div className="room-sender-badge">
+                            <BotAvatar bot={senderBot} theme={theme} size={18} />
+                            <span>{senderBot.name}</span>
+                          </div>
+                        )}
+                        <MarkdownMessage content={msg.contentMd} />
+                      </div>
+                    );
+                  })}
+
+                  {streamingByThread[selectedRoom.id] && (
+                    <div className="msg-bot">
+                      <MarkdownMessage content={streamingByThread[selectedRoom.id]!} />
+                    </div>
+                  )}
+
+                  {activeRunByThread[selectedRoom.id] && !streamingByThread[selectedRoom.id] && (
+                    <div className="typing-bubble" aria-label="Room bots working">
+                      <span className="typing-dots" aria-hidden="true">
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                        <span className="typing-dot" />
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedRoom.participantBotIds
+                    .flatMap((bid) => approvalsByBot[bid] ?? [])
+                    .filter((a) => approvalThreadById[a.id] === selectedRoom.id || a.status === 'pending')
+                    .map((approval) => (
+                      <ApprovalCard
+                        key={approval.id}
+                        approval={approval}
+                        tainted={taintedRunIds.has(approval.runId)}
+                        onResolve={handleResolveApproval}
+                      />
+                    ))}
+
+                  <div ref={chatEndRef} />
+                </div>
+              </div>
+
+              <div className="composer-wrap">
+                <div className="room-mention-bar">
+                  {selectedRoom.participantBotIds
+                    .map((id) => bots.find((b) => b.id === id))
+                    .filter((b): b is Bot => Boolean(b))
+                    .map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className="room-mention-chip"
+                        onClick={() =>
+                          setRoomDraft((prev) =>
+                            prev.trim().length > 0 ? `${prev.trimEnd()} @${b.name} ` : `@${b.name} `,
+                          )
+                        }
+                      >
+                        @{b.name}
+                      </button>
+                    ))}
+                </div>
+                {roomSlashMatches.length > 0 && (
+                  <div className="slash-menu" role="listbox" aria-label="Slash commands" data-testid="room-slash-menu">
+                    {roomSlashMatches.map((item, idx) => (
+                      <button
+                        key={item.command}
+                        type="button"
+                        role="option"
+                        aria-selected={idx === slashIndex % roomSlashMatches.length}
+                        className={`slash-menu-item ${idx === slashIndex % roomSlashMatches.length ? 'active' : ''}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          applySlashCommand(item, 'room');
+                        }}
+                      >
+                        <span className="slash-menu-cmd">{item.usage}</span>
+                        <span className="slash-menu-desc">{item.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {roomPendingFiles.length > 0 && (
+                  <div className="composer-attachments" data-testid="room-composer-attachments">
+                    {roomPendingFiles.map((file) => (
+                      <span key={file.path} className="composer-attachment-chip">
+                        <Paperclip size={12} strokeWidth={1.8} aria-hidden="true" />
+                        <span className="composer-attachment-name" title={file.path}>
+                          {file.name}
+                        </span>
+                        <span className="composer-attachment-size">
+                          {formatAttachmentSize(file.sizeBytes)}
+                        </span>
+                        <button
+                          type="button"
+                          className="composer-attachment-remove"
+                          aria-label={`Remove ${file.name}`}
+                          onClick={() =>
+                            setRoomPendingFiles((prev) => prev.filter((f) => f.path !== file.path))
+                          }
+                        >
+                          <X size={12} strokeWidth={2} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="composer">
+                  <button
+                    type="button"
+                    className="composer-attach-btn"
+                    data-testid="room-composer-attach-btn"
+                    aria-label="Attach files"
+                    title="Attach files (up to 5)"
+                    disabled={roomSending || roomPendingFiles.length >= 5}
+                    onClick={() => void handlePickFiles('room')}
+                  >
+                    <Paperclip size={16} strokeWidth={1.7} />
+                  </button>
+                  <textarea
+                    rows={1}
+                    className="composer-input"
+                    data-testid="room-composer-input"
+                    placeholder={`Message ${selectedRoom.title} (@BotName or /search)`}
+                    value={roomDraft}
+                    onChange={(e) => {
+                      setRoomDraft(e.target.value);
+                      setSlashIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (roomSlashMatches.length > 0) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setSlashIndex((prev) => (prev + 1) % roomSlashMatches.length);
+                          return;
+                        }
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setSlashIndex((prev) => (prev - 1 + roomSlashMatches.length) % roomSlashMatches.length);
+                          return;
+                        }
+                        if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                          e.preventDefault();
+                          const chosen = roomSlashMatches[slashIndex % roomSlashMatches.length];
+                          if (chosen) applySlashCommand(chosen, 'room');
+                          return;
+                        }
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSendRoomMessage();
+                      }
+                    }}
+                  />
+                  {activeRunByThread[selectedRoom.id] ? (
+                    <button
+                      type="button"
+                      className="send-circle stop-mode"
+                      aria-label="Stop room runs"
+                      onClick={() => void handleGlobalStop()}
+                    >
+                      <Square size={14} strokeWidth={2} fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="send-circle"
+                      data-testid="room-composer-send-btn"
+                      aria-label="Send room message"
+                      disabled={(!roomDraft.trim() && roomPendingFiles.length === 0) || roomSending}
+                      onClick={() => void handleSendRoomMessage()}
+                    >
+                      <ArrowUp size={17} strokeWidth={2} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
         {!selectedBot && <div className="window-drag-strip" aria-hidden="true" />}
         {selectedBot && (
           <div className="chat-header-bar">
@@ -2496,14 +2949,74 @@ export function App() {
             </div>
 
             <div className="composer-wrap">
+              {slashMatches.length > 0 && (
+                <div className="slash-menu" role="listbox" aria-label="Slash commands" data-testid="slash-menu">
+                  {slashMatches.map((item, idx) => (
+                    <button
+                      key={item.command}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === slashIndex % slashMatches.length}
+                      data-testid={`slash-option-${item.command.slice(1)}`}
+                      className={`slash-menu-item ${idx === slashIndex % slashMatches.length ? 'active' : ''}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySlashCommand(item, 'bot');
+                      }}
+                    >
+                      <span className="slash-menu-cmd">{item.usage}</span>
+                      <span className="slash-menu-desc">{item.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {pendingFiles.length > 0 && (
+                <div className="composer-attachments" data-testid="composer-attachments">
+                  {pendingFiles.map((file) => (
+                    <span key={file.path} className="composer-attachment-chip">
+                      <Paperclip size={12} strokeWidth={1.8} aria-hidden="true" />
+                      <span className="composer-attachment-name" title={file.path}>
+                        {file.name}
+                      </span>
+                      <span className="composer-attachment-size">
+                        {formatAttachmentSize(file.sizeBytes)}
+                      </span>
+                      <button
+                        type="button"
+                        className="composer-attachment-remove"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() =>
+                          setPendingFiles((prev) => prev.filter((f) => f.path !== file.path))
+                        }
+                      >
+                        <X size={12} strokeWidth={2} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="composer">
+                <button
+                  type="button"
+                  className="composer-attach-btn"
+                  data-testid="composer-attach-btn"
+                  aria-label="Attach files"
+                  title="Attach files (up to 5)"
+                  disabled={sending || pendingFiles.length >= 5}
+                  onClick={() => void handlePickFiles('bot')}
+                >
+                  <Paperclip size={16} strokeWidth={1.7} />
+                </button>
                 <textarea
                   rows={1}
                   className="composer-input"
                   data-testid="composer-input"
-                  placeholder={`Message ${selectedBot.name}`}
+                  placeholder={`Message ${selectedBot.name} (type / for commands)`}
                   value={draft}
-                  onChange={(e) => setDraftForSlot(selectedBot.id, activeSlot, e.target.value)}
+                  onChange={(e) => {
+                    setDraftForSlot(selectedBot.id, activeSlot, e.target.value);
+                    setSlashIndex(0);
+                  }}
                   onKeyDown={handleComposerKeyDown}
                   aria-label={`Message ${selectedBot.name}`}
                 />
@@ -2524,7 +3037,7 @@ export function App() {
                     className="send-circle"
                     data-testid="composer-send-btn"
                     aria-label="Send message"
-                    disabled={!draft.trim() || sending}
+                    disabled={(!draft.trim() && pendingFiles.length === 0) || sending}
                     onClick={() => void handleSendMessage()}
                   >
                     <ArrowUp size={17} strokeWidth={2} />
@@ -2533,6 +3046,8 @@ export function App() {
               </div>
             </div>
           </div>
+        )}
+          </>
         )}
       </main>
 
@@ -2721,6 +3236,25 @@ export function App() {
             setSystemBanner('All local data erased.');
           }}
           onOpenOnboarding={() => setOnboardingOpen(true)}
+        />
+      )}
+
+      {(roomModalOpen || editingRoom) && (
+        <CreateRoomModal
+          bots={bots}
+          theme={theme}
+          existingRoom={editingRoom}
+          onClose={() => {
+            setRoomModalOpen(false);
+            setEditingRoom(null);
+          }}
+          onSaved={(savedRoom) => {
+            setRooms((prev) => {
+              const exists = prev.some((r) => r.id === savedRoom.id);
+              return exists ? prev.map((r) => (r.id === savedRoom.id ? savedRoom : r)) : [savedRoom, ...prev];
+            });
+            void handleSelectRoom(savedRoom.id);
+          }}
         />
       )}
 

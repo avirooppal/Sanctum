@@ -125,6 +125,7 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(approval.argsJson);
   const [editError, setEditError] = useState<string | null>(null);
+  const [customText, setCustomText] = useState('');
 
   if (approval.status !== 'pending') {
     const label =
@@ -211,6 +212,33 @@ export function ApprovalCard({ approval, tainted = false, onResolve }: ApprovalC
             </button>
           ))}
         </div>
+        {argsObj.allowCustom !== false && (
+          <div className="approval-custom-choice">
+            <input
+              type="text"
+              className="field-input"
+              placeholder="Or type a custom answer..."
+              value={customText}
+              disabled={busy}
+              data-testid="approval-custom-choice-input"
+              onChange={(e) => setCustomText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !customText.trim()}
+              data-testid="approval-custom-choice-send"
+              onClick={() =>
+                void handleDecision('edited_approved', {
+                  ...argsObj,
+                  selectedChoice: customText.trim(),
+                })
+              }
+            >
+              Send
+            </button>
+          </div>
+        )}
       </div>
     );
   }

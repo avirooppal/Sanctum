@@ -61,6 +61,7 @@ import {
   type UntrustedContentKind,
 } from '../security/index.js';
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
+import type { LocalRuntimeRegistry } from '../providers/index.js';
 import { parseAndValidateToolCall } from './tool-call-parser.js';
 import { isToolInfrastructureError } from './tool-errors.js';
 import { CHIEF_OF_STAFF_INSTRUCTIONS, DelegationManager } from './delegation-manager.js';
@@ -146,6 +147,7 @@ export interface AgentHarnessOptions {
   readonly toolTimeoutMs?: number;
   readonly delegationTimeoutMs?: number;
   readonly onOfflineModeChanged?: (enabled: boolean) => void;
+  readonly runtimeRegistry?: LocalRuntimeRegistry;
 }
 
 interface PendingApprovalWaiter {
@@ -190,6 +192,7 @@ export class AgentHarness {
   private folderSandbox?: HostFolderSandbox;
   private superpowerAvailabilityProvider?: SuperpowerAvailabilityProvider;
   private onOfflineModeChanged?: (enabled: boolean) => void;
+  private readonly runtimeRegistry?: LocalRuntimeRegistry;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -245,6 +248,7 @@ export class AgentHarness {
     this.folderSandbox = options.folderSandbox;
     this.superpowerAvailabilityProvider = options.superpowerAvailabilityProvider;
     this.onOfflineModeChanged = options.onOfflineModeChanged;
+    this.runtimeRegistry = options.runtimeRegistry;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -786,6 +790,10 @@ export class AgentHarness {
 
   // --- Offline Setting ---
 
+  public getBotWorkspaceRoots(botId: string): string[] {
+    return this.folderSandbox ? this.folderSandbox.getGrantedRoots(botId) : [];
+  }
+
   public isOfflineMode(): boolean {
     return this.repos.settings.getBoolean('offline_mode', false);
   }
@@ -797,6 +805,33 @@ export class AgentHarness {
   }
 
   // --- Send Message + Start Run ---
+
+  public appendAndEmitUserMessage(threadId: string, contentMd: string): Message {
+    const scrubbed = this.scrubText(contentMd);
+    const message = this.repos.messages.append({
+      threadId,
+      senderType: 'user',
+      contentMd: scrubbed,
+    });
+    this.emitThreadEvent(threadId, {
+      type: 'message_created',
+      threadId,
+      message,
+    });
+    return message;
+  }
+
+  public async triggerBotTurnOnThread(
+    botId: string,
+    threadId: string,
+    queryText: string,
+    triggerKind: TriggerKind = 'handoff',
+    initialTainted = false,
+  ): Promise<RunHandle> {
+    return this.startRun(botId, threadId, this.scrubText(queryText), triggerKind, {
+      initialTainted,
+    });
+  }
 
   public async sendUserMessage(
     threadId: string,
@@ -1059,7 +1094,7 @@ export class AgentHarness {
     return true;
   }
 
-  private async stopActiveRunsForThread(threadId: string): Promise<void> {
+  public async stopActiveRunsForThread(threadId: string): Promise<void> {
     const promises: Promise<unknown>[] = [];
     for (const active of this.activeRuns.values()) {
       if (active.threadId === threadId) {
@@ -1406,10 +1441,10 @@ export class AgentHarness {
     }
 
     const allKnownTools = new Map<string, HarnessTool>();
-    for (const tool of this.tools.values()) {
-      allKnownTools.set(tool.name, tool);
-    }
+    const prioritizedTools: HarnessTool[] = [];
 
+    // Prioritize explicitly enabled MCP servers & connected apps first so they
+    // are never sliced off by the local-model maxTools (<= 10) budget.
     if (this.connectorRegistry) {
       const connectorTools = await this.connectorRegistry.resolveToolsForBot(
         botId,
@@ -1419,7 +1454,15 @@ export class AgentHarness {
       for (const tool of connectorTools) {
         if (!allKnownTools.has(tool.name)) {
           allKnownTools.set(tool.name, tool);
+          prioritizedTools.push(tool);
         }
+      }
+    }
+
+    for (const tool of this.tools.values()) {
+      if (!allKnownTools.has(tool.name)) {
+        allKnownTools.set(tool.name, tool);
+        prioritizedTools.push(tool);
       }
     }
 
@@ -1428,6 +1471,7 @@ export class AgentHarness {
       for (const tool of dynTools) {
         if (!allKnownTools.has(tool.name)) {
           allKnownTools.set(tool.name, tool);
+          prioritizedTools.push(tool);
         }
       }
     }
@@ -1469,12 +1513,11 @@ export class AgentHarness {
         },
       };
       allKnownTools.set(readSkillTool.name, readSkillTool);
+      prioritizedTools.unshift(readSkillTool);
     }
 
-    const enabledTools = [...allKnownTools.values()];
-
     return {
-      activeTools: enabledTools.slice(0, maxTools),
+      activeTools: prioritizedTools.slice(0, maxTools),
       allKnownTools,
     };
   }
@@ -1548,7 +1591,9 @@ export class AgentHarness {
         return this.repos.runs.updateStatus(runId, 'failed', 'Bot not found.')!;
       }
 
-      const provider = this.providers.get(bot.providerId);
+      const provider =
+        this.runtimeRegistry?.resolveForBot(bot, Object.fromEntries(this.providers)) ??
+        this.providers.get(bot.providerId);
       if (!provider) {
         this.repos.bots.update(botId, { status: 'failed' });
         return this.repos.runs.updateStatus(
@@ -1670,11 +1715,173 @@ export class AgentHarness {
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
       const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
+      const peerNameCache = new Map<string, string>();
       for (const msg of history) {
         if (msg.senderType === 'user') {
           messages.push({ role: 'user', content: msg.contentMd });
         } else if (msg.senderType === 'bot') {
-          messages.push({ role: 'assistant', content: msg.contentMd });
+          if (msg.senderBotId && msg.senderBotId !== botId) {
+            let peerName = peerNameCache.get(msg.senderBotId);
+            if (!peerName) {
+              peerName = this.repos.bots.getById(msg.senderBotId)?.name ?? msg.senderBotId;
+              peerNameCache.set(msg.senderBotId, peerName);
+            }
+            messages.push({
+              role: 'user',
+              content: wrapUntrustedContent('bot_message', peerName, msg.contentMd),
+            });
+          } else {
+            messages.push({ role: 'assistant', content: msg.contentMd });
+          }
+        }
+      }
+
+      // Deterministic slash command activation (/search, /read, /files, /memory, /help)
+      const trimmedQuery = queryText.trim();
+      const slashMatch = /^\/(search|web|read|files|memory|help)(?:\s+([\s\S]+))?$/i.exec(trimmedQuery);
+      if (slashMatch) {
+        const cmd = slashMatch[1]!.toLowerCase();
+        const cmdArg = (slashMatch[2] ?? '').trim();
+
+        const runSlashTool = async (
+          tool: HarnessTool,
+          toolArgs: Record<string, unknown>,
+          hint: string,
+        ) => {
+          const callId = `slash_${crypto.randomUUID().slice(0, 12)}`;
+          const summary = tool.summarize ? tool.summarize(toolArgs) : `Called ${tool.name}`;
+          const inv = this.repos.toolInvocations.create({
+            runId,
+            threadId,
+            botId,
+            callId,
+            toolName: tool.name,
+            powerId: tool.powerId ?? 'web_search',
+            summary,
+            status: 'running',
+            detailJson: JSON.stringify({ args: toolArgs }),
+          });
+          this.emitThreadEvent(threadId, {
+            type: 'tool_call_started',
+            threadId,
+            botId,
+            runId,
+            callId,
+            toolName: tool.name,
+            ...(tool.powerId ? { powerId: tool.powerId } : {}),
+            summary,
+          });
+          try {
+            const rawOut = await tool.execute(toolArgs, {
+              bot,
+              threadId,
+              runId,
+              callId,
+              signal: runSignal,
+            });
+            const scrubbedOut = this.scrubText(rawOut);
+            if (tool.untrustedOutput) {
+              this.repos.runs.markTainted(runId);
+            }
+            this.repos.toolInvocations.complete(inv.id, {
+              status: 'completed',
+              detailJson: JSON.stringify({ args: toolArgs, output: scrubbedOut.slice(0, 12_000) }),
+            });
+            this.emitThreadEvent(threadId, {
+              type: 'tool_call_finished',
+              threadId,
+              botId,
+              runId,
+              callId,
+              toolName: tool.name,
+              ...(tool.powerId ? { powerId: tool.powerId } : {}),
+              ok: true,
+              status: 'completed',
+              summary,
+            });
+            const wrapped = tool.untrustedOutput
+              ? wrapUntrustedContent(tool.untrustedOutput, tool.name, scrubbedOut)
+              : scrubbedOut;
+            messages.push({
+              role: 'user',
+              content: `[Slash command /${cmd} executed ${tool.name}]\n${wrapped}\n\n${hint}`,
+            });
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            this.repos.toolInvocations.complete(inv.id, {
+              status: 'failed',
+              detailJson: JSON.stringify({ args: toolArgs, error: errMsg }),
+            });
+            this.emitThreadEvent(threadId, {
+              type: 'tool_call_finished',
+              threadId,
+              botId,
+              runId,
+              callId,
+              toolName: tool.name,
+              ...(tool.powerId ? { powerId: tool.powerId } : {}),
+              ok: false,
+              status: 'failed',
+              summary,
+            });
+            messages.push({
+              role: 'user',
+              content: `[Slash command /${cmd} failed (${tool.name}): ${errMsg}]\nExplain the failure concisely to the user without making up results.`,
+            });
+          }
+        };
+
+        if ((cmd === 'search' || cmd === 'web') && cmdArg) {
+          const mcpSearchTool = [...allKnownTools.values()].find(
+            (t) => t.name.startsWith('mcp_') && /search/i.test(t.name),
+          );
+          const searchTool = mcpSearchTool ?? allKnownTools.get('web_search');
+          if (searchTool) {
+            await runSlashTool(
+              searchTool,
+              { query: cmdArg },
+              `Answer the user's query "${cmdArg}" concisely using the live search results above and include source links.`,
+            );
+          } else {
+            messages.push({
+              role: 'user',
+              content:
+                '[Slash command /search] No web search tool is currently available. Tell the user they can connect an MCP search server (such as open-websearch) in Settings > Connect apps.',
+            });
+          }
+        } else if (cmd === 'read' && cmdArg) {
+          const readTool = allKnownTools.get('web_read');
+          if (readTool) {
+            await runSlashTool(
+              readTool,
+              { url: cmdArg },
+              `Summarize the key information from ${cmdArg} concisely.`,
+            );
+          }
+        } else if (cmd === 'files') {
+          const filesTool = cmdArg ? allKnownTools.get('search_files') : allKnownTools.get('list_dir');
+          if (filesTool) {
+            await runSlashTool(
+              filesTool,
+              cmdArg ? { query: cmdArg } : {},
+              'Summarize the matching files concisely for the user.',
+            );
+          }
+        } else if (cmd === 'memory' && cmdArg) {
+          const memTool = allKnownTools.get('memory_save');
+          if (memTool) {
+            await runSlashTool(
+              memTool,
+              { category: 'fact', content: cmdArg },
+              'Confirm concisely that the note was saved to memory.',
+            );
+          }
+        } else if (cmd === 'help') {
+          messages.push({
+            role: 'user',
+            content:
+              'List Sanctum slash commands concisely: /search <query> (search the internet), /read <url> (read a webpage), /files [query] (search/list workspace files), /memory <note> (save to memory), /help (show commands).',
+          });
         }
       }
 
@@ -2041,6 +2248,9 @@ export class AgentHarness {
               { botId, runId },
             );
 
+            pauseRunTimer();
+            const approvalPromise = this.waitForApproval(approval.id, runId, runSignal);
+
             this.emitThreadEvent(threadId, {
               type: 'approval_requested',
               threadId,
@@ -2071,8 +2281,7 @@ export class AgentHarness {
               status: 'needs_you',
             });
 
-            pauseRunTimer();
-            const resolution = await this.waitForApproval(approval.id, runId, runSignal);
+            const resolution = await approvalPromise;
             resumeRunTimerAfterApproval: {
               if (!runSignal.aborted && resolution.decision !== 'aborted') {
                 startRunTimer();

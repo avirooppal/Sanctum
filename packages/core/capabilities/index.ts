@@ -48,6 +48,13 @@ export {
 } from './recycle-bin.js';
 
 export { extractPdfText } from './pdf-extract.js';
+export {
+  extractDocumentText,
+  isRichDocumentExtension,
+  isProbablyBinaryBuffer,
+  RICH_DOCUMENT_EXTENSIONS,
+  type DocumentExtractResult,
+} from './document-extract.js';
 
 export {
   createLocalSuperpowerTools,
@@ -112,3 +119,10 @@ export {
   type SkillScriptFile,
   type SkillUpdateCheckResult,
 } from './skill-installer.js';
+
+export {
+  BUILTIN_SKILLS,
+  listBuiltinSkills,
+  getBuiltinSkillById,
+  type BuiltinSkillDefinition,
+} from './builtin-skills.js';

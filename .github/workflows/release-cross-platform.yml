@@ -3,6 +3,8 @@ name: Build & Test Native Apps (macOS, Linux, Windows)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
 
@@ -30,6 +32,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          lfs: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -51,6 +55,8 @@ jobs:
           npm run eval:mock
 
       - name: Package Native Installer (${{ matrix.platform }})
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: ${{ matrix.package_cmd }}
 
       - name: Upload Native Installer Artifacts

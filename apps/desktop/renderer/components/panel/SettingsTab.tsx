@@ -201,6 +201,27 @@ export function SettingsTab({
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>
           </button>
+
+          <button
+            type="button"
+            className="panel-row clickable"
+            data-testid="settings-voice-row"
+            onClick={() => onDrill('voice')}
+          >
+            <div className="panel-row-main">
+              <div className="row-title">Voice</div>
+            </div>
+            <div className="row-trailing">
+              <span className="row-sub">
+                {bot.voiceEnabled
+                  ? bot.voiceProvider === 'local_tts'
+                    ? 'Local TTS'
+                    : 'Browser speech'
+                  : 'Off'}
+              </span>
+              <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+            </div>
+          </button>
         </div>
       </div>
 
@@ -218,7 +239,7 @@ export function SettingsTab({
               <div className="row-title">Tools</div>
             </div>
             <div className="row-trailing">
-              <span className="row-sub">Apps &amp; services</span>
+              <span className="row-sub">Apps &amp; MCP</span>
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>
           </button>

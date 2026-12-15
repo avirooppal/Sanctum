@@ -5,6 +5,7 @@ import { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_
 import { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
 import { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
 import { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settings_chief_skills.js';
+import { V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION } from './migrations/006_v16_parity_runtimes_rooms_pairing_voice.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
@@ -12,6 +13,7 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   V12_WORKSPACE_SLOTS_MIGRATION,
   V13_SUPERPOWERS_MIGRATION,
   V14_SETTINGS_CHIEF_SKILLS_MIGRATION,
+  V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

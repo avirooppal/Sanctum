@@ -11,6 +11,7 @@ export { V11_TABS_BACKGROUNDS_RERUN_MIGRATION } from './migrations/002_v11_tabs_
 export { V12_WORKSPACE_SLOTS_MIGRATION } from './migrations/003_v12_workspace_slots.js';
 export { V13_SUPERPOWERS_MIGRATION } from './migrations/004_v13_superpowers.js';
 export { V14_SETTINGS_CHIEF_SKILLS_MIGRATION } from './migrations/005_v14_settings_chief_skills.js';
+export { V16_PARITY_RUNTIMES_ROOMS_PAIRING_VOICE_MIGRATION } from './migrations/006_v16_parity_runtimes_rooms_pairing_voice.js';
 export { eraseAllData, type EraseAllDataResult } from './erase.js';
 export {
   StorageRepositories,
@@ -20,6 +21,9 @@ export {
   estimateTokens,
   type CreateBotInput,
   type UpdateBotInput,
+  type UpsertLocalRuntimeInput,
+  type CreateSshTunnelInput,
+  type UpdateSshTunnelInput,
   type TransferBotResult,
   type DeleteAllConversationsResult,
   type CreateThreadInput,

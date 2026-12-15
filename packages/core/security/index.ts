@@ -113,3 +113,11 @@ export {
   type BlindFillResult,
   type BlindSecretInjectorOptions,
 } from './blind-fill.js';
+
+export {
+  PairingManager,
+  normalizePairingCode,
+  formatPairingCode,
+  type PairingManagerOptions,
+  type ExchangeCodeResult,
+} from './pairing.js';

@@ -25,3 +25,16 @@ export {
   DEFAULT_LMSTUDIO_BASE_URL,
   type LmStudioProviderOptions,
 } from './lmstudio-provider.js';
+export {
+  UniversalLocalProvider,
+  buildStructuredToolPrompt,
+  extractStructuredJsonToolCalls,
+  type UniversalLocalProviderOptions,
+} from './universal-local-provider.js';
+export {
+  DEFAULT_LOCAL_PROBE_TARGETS,
+  discoverLocalRuntimes,
+  LocalRuntimeRegistry,
+  type ProbeTarget,
+  type DiscoverLocalRuntimesOptions,
+} from './runtime-discovery.js';

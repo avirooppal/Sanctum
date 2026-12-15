@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Archive, Bot as BotIcon, Download, Image, KeyRound, Plug, Shield, X } from 'lucide-react';
+import { Archive, Bot as BotIcon, Cpu, Download, Image, KeyRound, Plug, Shield, X } from 'lucide-react';
 import type { Bot, ChatBackground, ProviderId } from '@sanctum/contracts';
 import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BackgroundSettingsPanel } from './BackgroundSettingsPanel.js';
 import { BackupTab } from './settings/BackupTab.js';
 import { BotsDefaultsTab } from './settings/BotsDefaultsTab.js';
 import { ConnectAppsTab } from './settings/ConnectAppsTab.js';
+import { LocalRuntimesTab } from './settings/LocalRuntimesTab.js';
 import { MoveInTab } from './settings/MoveInTab.js';
 import { PrivacyUpdatesTab } from './settings/PrivacyUpdatesTab.js';
 import { SecretsTab } from './settings/SecretsTab.js';
@@ -34,6 +35,7 @@ const NAV_ITEMS: ReadonlyArray<{
   readonly title: string;
   readonly icon: typeof Plug;
 }> = [
+  { id: 'runtimes', label: 'Runtimes & Remote', title: 'Runtimes & Remote', icon: Cpu },
   { id: 'apps', label: 'Connect apps', title: 'Connect apps & MCP', icon: Plug },
   { id: 'bots', label: 'Bots', title: 'Defaults for new bots', icon: BotIcon },
   { id: 'appearance', label: 'Chat background', title: 'Chat background', icon: Image },
@@ -113,6 +115,7 @@ export function SettingsModal({
           </header>
 
           <div className="settings-main-body">
+            {(activeTab === 'runtimes' || activeTab === 'remote') && <LocalRuntimesTab />}
             {activeTab === 'apps' && <ConnectAppsTab bots={bots} />}
             {activeTab === 'bots' && <BotsDefaultsTab />}
             {activeTab === 'appearance' && (

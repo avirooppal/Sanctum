@@ -45,3 +45,22 @@ export {
   SEARXNG_CONTAINER_NAME,
   type CompanionManagerOptions,
 } from './companion-manager.js';
+
+export {
+  SshTunnelManager,
+  validateSshTunnelInput,
+  buildSshForwardArgs,
+  formatSshCliCommand,
+  type SshSpawnFn,
+  type SshTunnelManagerOptions,
+} from './ssh-tunnel-manager.js';
+
+export {
+  LocalBrowserRuntime,
+  type LocalBrowserRuntimeOptions,
+} from './local-browser-runtime.js';
+
+export {
+  LocalDesktopDriver,
+  type LocalDesktopCaptureResult,
+} from './windows-desktop-driver.js';

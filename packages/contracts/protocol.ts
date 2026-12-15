@@ -31,6 +31,7 @@ export const ErrorCodeSchema = z.enum([
   'memory_cap_exceeded',
   'skill_cap_exceeded',
   'run_stopped',
+  'pairing_rate_limited',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
