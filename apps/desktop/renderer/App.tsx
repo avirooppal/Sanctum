@@ -2779,8 +2779,53 @@ export function App() {
                     <BotAvatar bot={selectedBot} theme={theme} size={48} />
                     <div className="empty-state-title">{selectedBot.name}</div>
                     <div className="empty-state-sub">
-                      {selectedBot.job || 'Send a message below to get started.'}
+                      {getRoleProfile(selectedBot.roleId ?? 'custom')?.ui.emptyState ||
+                        selectedBot.job ||
+                        'Send a message below to get started.'}
                     </div>
+                    {selectedBot.roleId === 'assistant' && (
+                      <div className="role-quick-chips" data-testid="sage-quick-chips">
+                        {['Rewrite this clearly: ', 'Explain simply: ', 'Brainstorm ideas for '].map(
+                          (prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              className="role-quick-chip"
+                              onClick={() => setDraftForSlot(selectedBot.id, activeSlot, prompt)}
+                            >
+                              {prompt.replace(/[: ]+$/, '')}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    )}
+                    {selectedBot.roleId === 'inbox_helper' && (
+                      <div className="role-quick-chips" data-testid="dawn-quick-chips">
+                        <button
+                          type="button"
+                          className="role-quick-chip"
+                          onClick={() =>
+                            setDraftForSlot(selectedBot.id, activeSlot, 'Run my morning inbox digest')
+                          }
+                        >
+                          Run morning digest
+                        </button>
+                      </div>
+                    )}
+                    {selectedBot.roleId === 'coding_buddy' && (
+                      <div className="role-quick-chips" data-testid="forge-quick-chips">
+                        <button
+                          type="button"
+                          className="role-quick-chip"
+                          onClick={() => {
+                            setCodeMode('review');
+                            setDraftForSlot(selectedBot.id, activeSlot, 'Review my changes');
+                          }}
+                        >
+                          Review my changes
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 

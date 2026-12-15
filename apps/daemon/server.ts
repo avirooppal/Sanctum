@@ -2592,8 +2592,22 @@ export class DaemonServer {
           if (typeof body.voiceSttUrl === 'string' && body.voiceSttUrl.trim()) {
             assertLoopbackUrl(body.voiceSttUrl.trim());
           }
+          let parsedRoleSettings: ReturnType<typeof RoleSettingsSchema.parse> | null | undefined;
+          if (body.roleSettings !== undefined) {
+            if (body.roleSettings === null) {
+              parsedRoleSettings = null;
+            } else {
+              const rs = RoleSettingsSchema.safeParse(body.roleSettings);
+              if (!rs.success) {
+                sendError(res, 400, 'validation_error', 'Invalid roleSettings.');
+                return;
+              }
+              parsedRoleSettings = rs.data;
+            }
+          }
 
           const updated = this.harness.updateBot(botId, {
+            ...(parsedRoleSettings !== undefined ? { roleSettings: parsedRoleSettings } : {}),
             ...(typeof body.name === 'string' ? { name: body.name } : {}),
             ...(typeof body.job === 'string' ? { job: body.job } : {}),
             ...(typeof body.instructions === 'string' ? { instructions: body.instructions } : {}),

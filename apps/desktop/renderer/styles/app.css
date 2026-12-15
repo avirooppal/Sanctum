@@ -4753,6 +4753,9 @@ select:focus-visible {
   gap: 8px;
   margin-bottom: 6px;
   padding: 0 4px;
+  pointer-events: auto;
+  position: relative;
+  z-index: 4;
 }
 
 .role-composer-label {
