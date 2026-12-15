@@ -76,15 +76,17 @@ test('T-44 Role UI E2E: Role Picker, Scout depth toggle, Role personality save, 
     await page.getByRole('button', { name: 'Create bot' }).click();
     await expect(page.getByTestId('bot-modal')).toBeHidden();
 
-    // Verify Scout badge & Research composer depth toggle
-    await expect(page.getByTestId('role-badge-researcher').first()).toBeVisible();
+    // Verify Scout has NO role pill in sidebar/header, and HAS Research composer depth toggle
+    await expect(page.getByTestId('role-badge-researcher')).toHaveCount(0);
     await expect(page.getByTestId('research-composer-bar')).toBeVisible();
     await page.getByTestId('research-depth-deep').click();
     await expect(page.getByTestId('research-depth-deep')).toHaveAttribute('aria-checked', 'true');
 
-    // Open Right Bot Panel -> Settings -> Role personality -> save
+    // Open Right Bot Panel -> Settings -> verify Bio card with role badge -> Role personality -> save
     await page.getByTestId('chat-header-pill').click();
     await page.getByTestId('panel-tab-settings').click();
+    await expect(page.getByTestId('settings-bot-bio')).toBeVisible();
+    await expect(page.getByTestId('role-badge-researcher')).toBeVisible();
     await expect(page.getByTestId('settings-role-settings-row')).toBeVisible();
     await page.getByTestId('settings-role-settings-row').click();
     await expect(page.getByTestId('role-settings-view')).toBeVisible();
@@ -97,15 +99,15 @@ test('T-44 Role UI E2E: Role Picker, Scout depth toggle, Role personality save, 
     const scout = botsAfterSave.find((b) => b.roleId === 'researcher');
     expect(scout?.roleSettings?.verbosity, JSON.stringify(botsAfterSave)).toBe('terse');
 
-    // 2. Verify Forge shows working folder input & Sage creates with quick chips
+    // 2. Verify Forge shows working folder input, back to roles, then Sage creates with quick chips
     await page.getByTestId('new-bot-btn').click();
     await page.getByTestId('role-choice-coding_buddy').click();
     await expect(page.getByTestId('create-bot-working-folder')).toBeVisible();
 
+    await page.getByRole('button', { name: 'Back to roles' }).click();
     await page.getByTestId('role-choice-assistant').click();
     await expect(page.getByTestId('create-bot-name')).toHaveValue('Sage');
     await page.getByRole('button', { name: 'Create bot' }).click();
-    await expect(page.getByTestId('role-badge-assistant').first()).toBeVisible();
     await expect(page.getByTestId('sage-quick-chips')).toBeVisible();
   } finally {
     if (electronApp) await electronApp.close();

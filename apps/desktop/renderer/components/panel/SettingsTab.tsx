@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ChevronRight, Copy, ShieldOff, Trash2 } from 'lucide-react';
-import type { Bot, BotMemory, BotSkill, Thread } from '@sanctum/contracts';
+import { getRoleProfile, type Bot, type BotMemory, type BotSkill, type Thread } from '@sanctum/contracts';
 import { parseBotBackground } from '../../utils/chat-background.js';
-import { formatRoleLabel } from '../RoleBadge.js';
+import { formatRoleLabel, RoleBadge } from '../RoleBadge.js';
 import { TOOL_SKILL_IDS } from './builtinTools.js';
 import { formatAutonomyLabel, type PanelDrillView } from './OverviewTab.js';
 
@@ -103,6 +103,19 @@ export function SettingsTab({
 
   return (
     <div className="panel-stack" data-testid="panel-settings">
+      {/* Bio card */}
+      <div className="bot-settings-bio" data-testid="settings-bot-bio">
+        <div className="bot-settings-bio-head">
+          <span className="bot-settings-bio-label">Bio</span>
+          <RoleBadge roleId={bot.roleId} />
+        </div>
+        <div className="bot-settings-bio-text">
+          {bot.job.trim() ||
+            getRoleProfile(bot.roleId ?? 'custom')?.job ||
+            'Personal desktop assistant'}
+        </div>
+      </div>
+
       {/* Group 1: This bot */}
       <div data-testid="settings-group-this-bot">
         <div className="panel-section-label">This bot</div>

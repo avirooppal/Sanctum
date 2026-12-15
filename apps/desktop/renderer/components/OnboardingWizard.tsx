@@ -6,7 +6,6 @@ import {
   Cpu,
   FolderInput,
   GitPullRequest,
-  HardDrive,
   ListChecks,
   Mail,
   MessageCircle,
@@ -305,26 +304,20 @@ export function OnboardingWizard({
       aria-labelledby="onboarding-title"
       data-testid="onboarding-wizard"
     >
-      <div className="onboarding-card">
-        <div className="onboarding-hero">
-          <img src={logoUrl} alt="Sanctum" className="onboarding-logo" />
-          <div>
-            <h2 id="onboarding-title" className="modal-title">
-              Welcome to Sanctum
-            </h2>
-            <div className="settings-row-sub">
-              Private local bots on your PC — Step {step} of {TOTAL_STEPS}
-            </div>
-          </div>
-          <div className="onboarding-step-dots" aria-hidden="true">
-            {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((idx) => (
-              <span
-                key={idx}
-                className={`onboarding-step-dot ${
-                  idx === step ? 'active' : idx < step ? 'done' : ''
-                }`}
-              />
-            ))}
+      <div className="onboarding-card onboarding-card-minimal">
+        <div className="onboarding-progress-track" aria-hidden="true">
+          <div
+            className="onboarding-progress-fill"
+            style={{ width: `${(step / TOTAL_STEPS) * 100}%` }}
+          />
+        </div>
+
+        <div className="onboarding-top-bar">
+          <div className="onboarding-top-brand">
+            <img src={logoUrl} alt="Sanctum" className="onboarding-logo-sm" />
+            <span className="onboarding-step-label">
+              Step {step} of {TOTAL_STEPS}
+            </span>
           </div>
           {allowDismiss && (
             <button
@@ -339,10 +332,14 @@ export function OnboardingWizard({
         </div>
 
         {step === 1 && (
-          <div className="settings-section" data-testid="onboarding-step-1">
-            <div className="settings-row-title">Your PC &amp; Local Runtime</div>
-            <div className="settings-row-sub">
-              Sanctum runs 100% locally on your hardware with zero cloud accounts or telemetry.
+          <div className="onboarding-step-body" data-testid="onboarding-step-1">
+            <div className="onboarding-hero">
+              <h2 id="onboarding-title" className="onboarding-hero-title">
+                Welcome to Sanctum
+              </h2>
+              <p className="onboarding-hero-sub">
+                Private AI helpers that run entirely on your computer. Zero cloud, zero telemetry.
+              </p>
             </div>
 
             {hardwareLoading ? (
@@ -351,27 +348,27 @@ export function OnboardingWizard({
                 <div className="skeleton-bar" style={{ width: '80%' }} />
               </div>
             ) : (
-              <div className="spec-grid">
-                <div className="spec-tile">
+              <div className="onboarding-spec-strip">
+                <div className="onboarding-spec-cell">
                   <span className="spec-label">Processor</span>
                   <span className="spec-value" data-testid="hw-cpu-cores">
                     {hardware ? `${hardware.cpuCores} CPU cores` : 'Detected locally'}
                   </span>
                 </div>
-                <div className="spec-tile">
+                <div className="onboarding-spec-cell">
                   <span className="spec-label">Memory</span>
                   <span className="spec-value" data-testid="hw-ram-gb">
                     {hardware ? `${hardware.totalRamGb} GB RAM` : '16 GB baseline'}
                   </span>
                 </div>
-                <div className="spec-tile">
-                  <span className="spec-label">Hardware tier</span>
+                <div className="onboarding-spec-cell">
+                  <span className="spec-label">Tier</span>
                   <span className="spec-value" data-testid="hw-tier">
                     {tierLabel}
                   </span>
                 </div>
-                <div className="spec-tile">
-                  <span className="spec-label">Bot computers (WSL2 / Podman / Docker)</span>
+                <div className="onboarding-spec-cell">
+                  <span className="spec-label">Sandbox</span>
                   <span className="spec-value" data-testid="hw-container-status">
                     {hardware?.containerRuntimeAvailable ? 'Ready' : 'Not detected yet'}
                   </span>
@@ -379,21 +376,12 @@ export function OnboardingWizard({
               </div>
             )}
 
-            <div className="guide-list">
-              <div className="guide-row">
-                <Cpu size={16} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <strong>Ollama (recommended):</strong> Install Ollama for Windows, then run{' '}
-                  <code>ollama pull {hardware?.recommendedModel ?? 'qwen3:4b'}</code>. Sanctum
-                  auto-connects on <code>127.0.0.1:11434</code>.
-                </div>
-              </div>
-              <div className="guide-row">
-                <HardDrive size={16} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <strong>Any local runtime:</strong> Ollama (<code>:11434</code>), LM Studio (<code>:1234</code>), llama.cpp (<code>:8080</code>), vLLM (<code>:8000</code>), KoboldCpp (<code>:5001</code>), or SSH-tunneled endpoints are auto-discovered locally.
-                </div>
-              </div>
+            <div className="onboarding-runtime-hint">
+              <Cpu size={14} strokeWidth={1.6} aria-hidden="true" />
+              <span>
+                Connects automatically to local Ollama, LM Studio, or llama.cpp — try{' '}
+                <code>ollama pull {hardware?.recommendedModel ?? 'qwen3:4b'}</code>.
+              </span>
             </div>
 
             <div className="modal-footer">
@@ -403,7 +391,7 @@ export function OnboardingWizard({
                 data-testid="onboarding-next-btn"
                 onClick={() => setStep(2)}
               >
-                <span>Next: Pick a model</span>
+                <span>Continue</span>
                 <ArrowRight size={15} strokeWidth={1.8} />
               </button>
             </div>

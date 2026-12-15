@@ -29,7 +29,6 @@ import type {
 } from '@sanctum/contracts';
 import { ApprovalCard } from './components/ApprovalCard.js';
 import { BotAvatar } from './components/BotAvatar.js';
-import { RoleBadge } from './components/RoleBadge.js';
 import { getRoleProfile, type CodeMode, type ResearchDepth } from '@sanctum/contracts';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
@@ -2568,7 +2567,6 @@ export function App() {
             >
               <BotAvatar bot={selectedBot} theme={theme} size={24} />
               <span>{selectedBot.name}</span>
-              <RoleBadge roleId={selectedBot.roleId} />
               {selectedBot.status === 'working' && (
                 <>
                   <span className="status-dot working" aria-label="Working" />

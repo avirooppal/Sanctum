@@ -159,6 +159,7 @@ test('T-08 Core UI: theme switch, create bot, rich markdown, Named Pipe approval
 
     // 2. Create a new bot via UI (routed over Named Pipe)
     await page.getByTestId('new-bot-btn').click();
+    await page.getByTestId('role-choice-custom').click();
     await page.getByTestId('create-bot-name').fill('Nova');
     await page.getByTestId('create-bot-job').fill('Tracks competitor prices');
     await page.getByTestId('create-bot-submit').click();

@@ -3,7 +3,6 @@ import type { Bot, RoomSummary } from '@sanctum/contracts';
 import logoUrl from '../assets/logo.jpg';
 import type { SettingsTabId, ThemeMode } from '../types.js';
 import { BotAvatar } from './BotAvatar.js';
-import { RoleBadge } from './RoleBadge.js';
 
 interface ContactSidebarProps {
   readonly bots: readonly Bot[];
@@ -132,7 +131,6 @@ export function ContactSidebar({
                   <div className="contact-meta">
                     <div className="contact-name-row">
                       <span className="contact-name">{bot.name}</span>
-                      <RoleBadge roleId={bot.roleId} />
                       {bot.isChiefOfStaff && (
                         <span
                           className="chief-badge"
