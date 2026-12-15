@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { getRoleProfile, type Bot, type RoleSettings } from '@sanctum/contracts';
+import { RoleBadge } from '../RoleBadge.js';
 import { PanelSwitch } from './PanelSwitch.js';
 
 interface RoleSettingsViewProps {
@@ -91,15 +92,21 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
     }
   };
 
+  const formalityPct = `${(formality / 4) * 100}%`;
+
   return (
     <div className="panel-section" data-testid="role-settings-view">
-      <div className="panel-info-note">
-        <strong>{profile.displayName}</strong> ({profile.roleId.replace('_', ' ')}) · Tone: {profile.personality.tone}
+      <div className="role-summary-card">
+        <div className="role-summary-head">
+          <span className="role-summary-name">{bot.name}</span>
+          <RoleBadge roleId={bot.roleId} />
+        </div>
+        <div className="role-summary-tone">Tone: {profile.personality.tone}</div>
       </div>
 
       <div className="form-field">
         <span className="form-label">Verbosity</span>
-        <div className="role-segmented" role="radiogroup" aria-label="Verbosity">
+        <div className="role-segmented role-segmented-full" role="radiogroup" aria-label="Verbosity">
           {VERBOSITY_OPTIONS.map((opt) => (
             <button
               key={opt.value}
@@ -116,9 +123,12 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
       </div>
 
       <div className="form-field">
-        <label htmlFor="role-formality-slider" className="form-label">
-          Formality: {FORMALITY_LABELS[formality] ?? 'Neutral'}
-        </label>
+        <div className="role-slider-head">
+          <label htmlFor="role-formality-slider" className="form-label">
+            Formality
+          </label>
+          <span className="role-slider-value">{FORMALITY_LABELS[formality] ?? 'Neutral'}</span>
+        </div>
         <input
           id="role-formality-slider"
           type="range"
@@ -126,14 +136,20 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
           max={4}
           step={1}
           value={formality}
+          style={{ '--range-pct': formalityPct } as CSSProperties}
           onChange={(e) => setFormality(Number(e.target.value))}
           className="role-range"
         />
+        <div className="role-slider-ticks" aria-hidden="true">
+          <span>Casual</span>
+          <span>Neutral</span>
+          <span>Formal</span>
+        </div>
       </div>
 
       <div className="form-field">
         <span className="form-label">Initiative</span>
-        <div className="role-segmented" role="radiogroup" aria-label="Initiative">
+        <div className="role-segmented role-segmented-full" role="radiogroup" aria-label="Initiative">
           <button
             type="button"
             role="radio"
@@ -156,16 +172,18 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
       </div>
 
       {bot.roleId === 'assistant' && (
-        <div className="panel-row-between">
-          <div>
-            <div className="panel-row-title">Look things up</div>
-            <div className="panel-row-sub">Allow local web search with inline links.</div>
+        <div className="panel-card">
+          <div className="panel-row">
+            <div className="panel-row-main">
+              <div className="row-title">Look things up</div>
+              <div className="row-sub">Allow local web search with inline links.</div>
+            </div>
+            <PanelSwitch
+              checked={allowWebLookup}
+              ariaLabel="Allow web lookup"
+              onChange={setAllowWebLookup}
+            />
           </div>
-          <PanelSwitch
-            checked={allowWebLookup}
-            ariaLabel="Allow web lookup"
-            onChange={setAllowWebLookup}
-          />
         </div>
       )}
 
@@ -173,7 +191,7 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
         <>
           <div className="form-field">
             <label htmlFor="inbox-vip-input" className="form-label">
-              VIP senders (comma-separated emails or domains)
+              VIP senders
             </label>
             <input
               id="inbox-vip-input"
@@ -185,7 +203,7 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
           </div>
           <div className="form-field">
             <label htmlFor="inbox-muted-input" className="form-label">
-              Muted senders (excluded from Needs you)
+              Muted senders
             </label>
             <input
               id="inbox-muted-input"
@@ -204,7 +222,7 @@ export function RoleSettingsView({ bot, onSave }: RoleSettingsViewProps) {
         </div>
       )}
 
-      <div className="panel-actions-row">
+      <div className="role-settings-actions">
         <button
           type="button"
           className="btn btn-primary"

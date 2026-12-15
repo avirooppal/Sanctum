@@ -76,16 +76,17 @@ export interface ResearchPipelineResult {
 }
 
 export const RESEARCH_BUDGETS: Record<ResearchDepth, ResearchJobBudgetLimits> = {
-  quick: { maxQueries: 4, maxSources: 6, maxFollowUpRounds: 0, maxChunksPerSource: 2 },
-  deep: { maxQueries: 24, maxSources: 30, maxFollowUpRounds: 2, maxChunksPerSource: 3 },
+  quick: { maxQueries: 2, maxSources: 3, maxFollowUpRounds: 0, maxChunksPerSource: 1 },
+  deep: { maxQueries: 12, maxSources: 10, maxFollowUpRounds: 2, maxChunksPerSource: 2 },
 };
 type ResearchJobBudgetLimits = Pick<
   ResearchJobBudget,
   'maxQueries' | 'maxSources' | 'maxFollowUpRounds' | 'maxChunksPerSource'
 >;
 
-const CHUNK_CHARS = 3200; // ~800 tokens
-const MAX_SOURCE_CHARS = 120_000;
+const CHUNK_CHARS = 2200; // ~550 tokens (fast on 4B CPU models)
+const MAX_SOURCE_CHARS = 80_000;
+const PER_PAGE_READ_TIMEOUT_MS = 15_000;
 const MAX_JSON_REPAIRS = 2;
 const STAGE_ORDER: readonly ResearchStage[] = [
   'scope',
@@ -357,7 +358,7 @@ export class ResearchPipeline {
       this.check();
       const raw = await this.d.complete(`[stage:${stageTag}]\n${persona}\n${NO_TOOLS}\n${system}`, prompt, {
         temperature,
-        maxTokens: 900,
+        maxTokens: 450,
         signal: this.d.signal,
       });
       try {
@@ -376,10 +377,12 @@ export class ResearchPipeline {
   private async planStage(jobId: string): Promise<void> {
     const job = this.d.repos.research.getJob(jobId)!;
     const { question, depth, mustCover } = job.brief;
-    const max = depth === 'quick' ? 2 : 8;
+    const max = depth === 'quick' ? 2 : 6;
     const parsed = await this.completeJson(
       'plan',
-      `Decompose the research question into ${depth === 'quick' ? '1-2' : '3-8'} concrete, non-overlapping sub-questions. Reply JSON: {"subQuestions": ["..."]}`,
+      `Decompose the research question into ${depth === 'quick' ? '1-2' : '3-6'} concrete, factual sub-questions that directly answer the topic. ` +
+        'NEVER ask meta-questions about what the user meant. If a timeframe like "100 years" is unspecified, assume the most recent 100 years / modern era. ' +
+        'Reply JSON: {"subQuestions": ["..."]}',
       `Question: ${question}${mustCover.length ? `\nMust cover: ${mustCover.join('; ')}` : ''}`,
       z.object({ subQuestions: z.array(z.string().min(3).max(300)).min(1) }),
     );
@@ -523,14 +526,25 @@ export class ResearchPipeline {
   private async readOne(jobId: string, cand: ResearchCandidate): Promise<void> {
     const job = this.d.repos.research.getJob(jobId)!;
     let page: { url: string; title?: string; markdown: string };
+    const pageAc = new AbortController();
+    const onParentAbort = () => pageAc.abort();
+    this.d.signal.addEventListener('abort', onParentAbort, { once: true });
+    const pageTimer = setTimeout(() => pageAc.abort(), PER_PAGE_READ_TIMEOUT_MS);
     try {
-      page = await this.d.services.read(cand.url, { signal: this.d.signal });
+      page = await this.d.services.read(cand.url, { signal: pageAc.signal });
     } catch (err) {
       if (this.d.signal.aborted) throw new StageAbort();
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = pageAc.signal.aborted
+        ? `Timed out reading ${cand.url} after ${PER_PAGE_READ_TIMEOUT_MS / 1000}s`
+        : err instanceof Error
+          ? err.message
+          : String(err);
       if (/offline/i.test(msg)) throw err;
       this.bump(jobId, (b) => ({ ...b, warnings: [...b.warnings, `Could not read ${cand.url}: ${msg.slice(0, 120)}`] }));
       return;
+    } finally {
+      clearTimeout(pageTimer);
+      this.d.signal.removeEventListener('abort', onParentAbort);
     }
     const text = page.markdown.slice(0, MAX_SOURCE_CHARS);
     if (text.trim().length < 80) return;

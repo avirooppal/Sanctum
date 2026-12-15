@@ -5032,3 +5032,295 @@ select:focus-visible {
     transition: none;
   }
 }
+
+/* =====================================================================
+   Global Panel UI Polish: Icons, Sliders, Segmented Controls, Scrollbars
+   ===================================================================== */
+.panel-row > svg {
+  flex-shrink: 0;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.panel-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.panel-info-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.panel-empty {
+  padding: 14px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-control);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.panel-error {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panel-list-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-list-item > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+.panel-list-item:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.panel-list-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.panel-row-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.panel-row-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.role-summary-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.role-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.role-summary-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.role-summary-tone {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.role-segmented-full {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  width: 100%;
+  border-radius: var(--radius-row);
+  padding: 3px;
+}
+
+.role-segmented-full .role-seg-btn {
+  padding: 6px 10px;
+  border-radius: 9px;
+  text-align: center;
+  transition: background-color 120ms var(--ease-ui), color 120ms var(--ease-ui);
+}
+
+.role-segmented-full .role-seg-btn.active {
+  border: 1px solid var(--border-hairline);
+}
+
+.role-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.role-slider-value {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* Custom flat range slider (Light + Dark parity, zero clunky native white track) */
+.role-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--bot-accent) 0%,
+    var(--bot-accent) var(--range-pct, 50%),
+    var(--border-control) var(--range-pct, 50%),
+    var(--border-control) 100%
+  );
+  outline: none;
+  margin: 8px 0 4px;
+  cursor: pointer;
+}
+
+.role-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bot-accent);
+  border: 2px solid var(--bg-canvas);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-ui);
+}
+
+.role-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.role-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--bot-accent);
+  outline-offset: 2px;
+}
+
+.role-slider-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.role-settings-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.role-settings-actions .btn {
+  justify-content: center;
+}
+
+/* Clean minimal scrollbars across panels & modals (removes classic Windows scrollbar arrows) */
+.bot-panel,
+.panel-body,
+.modal-card-scroll,
+.sidebar-list,
+.chat-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
+}
+
+.bot-panel::-webkit-scrollbar,
+.panel-body::-webkit-scrollbar,
+.modal-card-scroll::-webkit-scrollbar,
+.sidebar-list::-webkit-scrollbar,
+.chat-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.bot-panel::-webkit-scrollbar-track,
+.panel-body::-webkit-scrollbar-track,
+.modal-card-scroll::-webkit-scrollbar-track,
+.sidebar-list::-webkit-scrollbar-track,
+.chat-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.bot-panel::-webkit-scrollbar-thumb,
+.panel-body::-webkit-scrollbar-thumb,
+.modal-card-scroll::-webkit-scrollbar-thumb,
+.sidebar-list::-webkit-scrollbar-thumb,
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: var(--radius-pill);
+}
+
+.bot-panel:hover::-webkit-scrollbar-thumb,
+.panel-body:hover::-webkit-scrollbar-thumb,
+.modal-card-scroll:hover::-webkit-scrollbar-thumb,
+.sidebar-list:hover::-webkit-scrollbar-thumb,
+.chat-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--border-control);
+}
+
+.bot-panel::-webkit-scrollbar-button,
+.panel-body::-webkit-scrollbar-button,
+.modal-card-scroll::-webkit-scrollbar-button,
+.sidebar-list::-webkit-scrollbar-button,
+.chat-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.panel-reassurance {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.panel-reassurance > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--status-success);
+}
