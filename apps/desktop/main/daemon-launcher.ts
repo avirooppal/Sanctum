@@ -99,13 +99,20 @@ export async function ensureLocalDaemon(desktopRoot: string): Promise<LaunchedDa
     }
   }
 
-  // 2. Spawn local Node daemon process
+  // 2. Spawn local Node daemon process.
+  // In packaged builds, prefer the bundled ABI-matched `node.exe` staged next to
+  // `cli.js` so Sanctum runs standalone on any PC with zero system Node.js dependency.
   const cliPath = resolveDaemonCliPath(desktopRoot);
   if (!cliPath) {
     throw new Error('Could not locate Sanctum background daemon entrypoint (apps/daemon/dist/cli.js).');
   }
 
-  const child = spawn('node', [cliPath], {
+  const bundledNode = path.join(
+    path.dirname(cliPath),
+    process.platform === 'win32' ? 'node.exe' : 'node',
+  );
+  const nodeBin = fs.existsSync(bundledNode) ? bundledNode : 'node';
+  const child = spawn(nodeBin, [cliPath], {
     cwd: path.dirname(cliPath),
     env: {
       ...process.env,

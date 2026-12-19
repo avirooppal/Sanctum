@@ -203,6 +203,45 @@ export class CompanionManager {
     return res.exitCode === 0;
   }
 
+  private resolveLocalBin(name: string): string | null {
+    const userProfile = process.env.USERPROFILE ?? process.env.HOME ?? '';
+    const localAppData = process.env.LOCALAPPDATA ?? path.join(userProfile, 'AppData', 'Local');
+    const ext = this.platform === 'win32' ? '.exe' : '';
+    const candidates = [
+      path.join(userProfile, '.local', 'bin', `${name}${ext}`),
+      path.join(userProfile, '.cargo', 'bin', `${name}${ext}`),
+      path.join(localAppData, 'hermes', 'bin', `${name}${ext}`),
+    ];
+    for (const c of candidates) {
+      if (c && this.fileExists(c)) return c;
+    }
+    return null;
+  }
+
+  private async ensureUvBinary(): Promise<string | null> {
+    if (await this.commandAvailable('uv', ['--version'])) return 'uv';
+    const existing = this.resolveLocalBin('uv');
+    if (existing && (await this.commandAvailable(existing, ['--version']))) return existing;
+
+    if (this.platform === 'win32') {
+      await this.execFn(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          'irm https://astral.sh/uv/install.ps1 | iex',
+        ],
+        { timeoutMs: 120_000 },
+      ).catch(() => undefined);
+    }
+    if (await this.commandAvailable('uv', ['--version'])) return 'uv';
+    const installed = this.resolveLocalBin('uv');
+    if (installed && (await this.commandAvailable(installed, ['--version']))) return installed;
+    return null;
+  }
+
   private async ensureSonge(): Promise<CompanionStatus> {
     if (await this.isSongeHealthy()) {
       return {
@@ -213,13 +252,15 @@ export class CompanionManager {
       };
     }
 
-    let hasSonge = await this.commandAvailable('songe', ['--help']);
-    const hasUv = await this.commandAvailable('uv', ['--version']);
+    let songeBin: string | null = (await this.commandAvailable('songe', ['--help']))
+      ? 'songe'
+      : this.resolveLocalBin('songe');
+    const uvBin = await this.ensureUvBinary();
 
     // Zero-touch first-run provisioning: install Songe automatically via uv when missing.
-    if (!hasSonge && hasUv) {
+    if (!songeBin && uvBin) {
       const installRes = await this.execFn(
-        'uv',
+        uvBin,
         ['tool', 'install', '--python', '3.11', 'songe'],
         { timeoutMs: 240_000 },
       ).catch((err) => ({
@@ -228,26 +269,28 @@ export class CompanionManager {
         exitCode: 1,
       }));
       if (installRes.exitCode === 0) {
-        hasSonge = await this.commandAvailable('songe', ['--help']);
+        songeBin = (await this.commandAvailable('songe', ['--help']))
+          ? 'songe'
+          : this.resolveLocalBin('songe');
       }
     }
 
-    if (hasSonge) {
+    if (songeBin) {
       const songeLocalDir = path.join(
         process.env.LOCALAPPDATA ?? path.join(process.env.USERPROFILE ?? '', 'AppData', 'Local'),
         'songe',
       );
       if (!fs.existsSync(path.join(songeLocalDir, 'config.json'))) {
         await this.execFn(
-          'songe',
+          songeBin,
           ['init', '--yes', '--upstream', 'ollama', '--upstream-url', 'http://127.0.0.1:11434'],
           { timeoutMs: 60_000 },
         ).catch(() => undefined);
       }
     }
 
-    const bin = hasSonge ? 'songe' : hasUv ? 'uvx' : null;
-    const args = hasSonge ? ['serve'] : hasUv ? ['--python', '3.11', 'songe', 'serve'] : [];
+    const bin = songeBin ?? (uvBin ? (this.resolveLocalBin('uvx') ?? 'uvx') : null);
+    const args = songeBin ? ['serve'] : uvBin ? ['--python', '3.11', 'songe', 'serve'] : [];
 
     if (!bin) {
       return {
@@ -255,7 +298,7 @@ export class CompanionManager {
         status: 'unavailable',
         url: this.getSongeUrl(),
         detail:
-          'Could not auto-install Songe (uv not found). Install uv or run `uv tool install --python 3.11 songe`.',
+          'Could not auto-install Songe (uv bootstrap failed). Check internet access on first run.',
       };
     }
 
@@ -336,17 +379,17 @@ export class CompanionManager {
 
     let hasNsn = await this.commandAvailable(pythonCmd, ['-c', 'import nsn']);
 
-    // Zero-touch first-run provisioning: create isolated Sanctum venv & install NSN automatically.
+    // Zero-touch first-run provisioning: bootstrap uv + Python 3.11 venv & install NSN automatically.
     if (!hasNsn) {
       fs.mkdirSync(path.dirname(venvDir), { recursive: true });
-      const hasUv = await this.commandAvailable('uv', ['--version']);
+      const uvBin = await this.ensureUvBinary();
       const venvCreated = this.fileExists(venvPython)
         ? true
         : (
             await this.execFn(
-              hasUv ? 'uv' : 'python',
-              hasUv ? ['venv', venvDir] : ['-m', 'venv', venvDir],
-              { timeoutMs: 90_000 },
+              uvBin ?? 'python',
+              uvBin ? ['venv', '--python', '3.11', venvDir] : ['-m', 'venv', venvDir],
+              { timeoutMs: 120_000 },
             ).catch(() => ({ stdout: '', stderr: '', exitCode: 1 }))
           ).exitCode === 0;
 
@@ -354,8 +397,8 @@ export class CompanionManager {
         pythonCmd = venvPython;
         const pkgSpec = 'git+https://github.com/avirooppal/NeuroSleepNet.git';
         const installRes = await this.execFn(
-          hasUv ? 'uv' : pythonCmd,
-          hasUv
+          uvBin ?? pythonCmd,
+          uvBin
             ? ['pip', 'install', '--python', venvPython, pkgSpec]
             : ['-m', 'pip', 'install', pkgSpec],
           { timeoutMs: 240_000 },
