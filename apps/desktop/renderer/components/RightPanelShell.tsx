@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Clock, Pencil, X } from 'lucide-react';
 import type {
   ActivityEvent,
+  RunTrace,
   Bot,
   BotIntegration,
   BotMemory,
@@ -156,6 +157,7 @@ export function RightPanelShell({
   const [botIntegrations, setBotIntegrations] = useState<BotIntegration[]>([]);
   const [usage, setUsage] = useState<UsageDaily[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
+  const [traces, setTraces] = useState<RunTrace[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
 
   const botId = bot?.id ?? null;
@@ -254,6 +256,12 @@ export function RightPanelShell({
         if (cancelled || activeBotIdRef.current !== botId) return;
         if (res.ok && Array.isArray(res.data.events)) setActivity(res.data.events);
       });
+      if (window.sanctum.listTraces) {
+        void window.sanctum.listTraces(botId, 100).then((res) => {
+          if (cancelled || activeBotIdRef.current !== botId) return;
+          if (res.ok && Array.isArray(res.data.traces)) setTraces(res.data.traces);
+        });
+      }
     } else if (drill === 'usage') {
       void window.sanctum.listUsage(botId).then((res) => {
         if (cancelled || activeBotIdRef.current !== botId) return;
@@ -624,8 +632,10 @@ export function RightPanelShell({
 
         {drill === 'memory' && (
           <MemoryView
+            bot={bot}
             memories={memories}
             memoryEnabled={memoryEnabled}
+            onBotUpdated={onBotUpdated}
             onToggleMemoryEnabled={handleToggleMemoryEnabled}
             onCreate={handleCreateMemory}
             onUpdate={handleUpdateMemory}
@@ -666,7 +676,7 @@ export function RightPanelShell({
 
         {drill === 'usage' && <UsageView usage={usage} />}
 
-        {drill === 'activity' && <ActivityLogView events={activity} />}
+        {drill === 'activity' && <ActivityLogView events={activity} traces={traces} />}
 
         {drill === 'role-settings' && (
           <RoleSettingsView

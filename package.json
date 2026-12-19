@@ -27,6 +27,7 @@
     "test:live-ollama": "node scripts/test-live-ollama.mjs",
     "test:e2e": "playwright test",
     "eval:mock": "tsc -b && node tests/evals/run-eval.ts && node tests/evals/research-eval.ts && node tests/evals/inbox-eval.ts && node tests/evals/coding-eval.ts && node tests/evals/assistant-eval.ts",
+    "eval:harness-live": "node scripts/eval-harness-live.mjs",
     "verify:container": "node scripts/verify-container.mjs",
     "verify:live-tools": "node scripts/verify-live-tools.mjs",
     "verify:chief-live": "node scripts/verify-chief-live.mjs",

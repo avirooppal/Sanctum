@@ -240,11 +240,21 @@ describe('coding buddy pipeline via harness (spec/09 §6.7)', () => {
       });
       const thread = harness.repos.threads.create({ title: 'Fix add', primaryBotId: forge.id });
       const events: ProtocolEvent[] = [];
-      harness.addThreadEventListener(thread.id, (e) => events.push(e));
+      const seenDiffApprovals: string[] = [];
+      harness.addThreadEventListener(thread.id, (e) => {
+        events.push(e);
+        if (e.type === 'approval_requested' && e.approval.toolName === 'edit_file') {
+          seenDiffApprovals.push(e.approval.summaryText);
+          void harness.resolveApproval(e.approval.id, 'approved');
+        }
+      });
 
-      // 1. Without allowlist: `npm test` must NOT execute automatically
+      // 1. Without allowlist: `npm test` must NOT execute automatically, and diff approval is required before writing
       const run1 = await (await harness.startRun(forge.id, thread.id, 'Fix add() bug', 'chat')).done;
       expect(run1.status).toBe('completed');
+      expect(seenDiffApprovals.length).toBeGreaterThanOrEqual(1);
+      expect(seenDiffApprovals[0]).toContain('-  return a - b;');
+      expect(seenDiffApprovals[0]).toContain('+  return a + b;');
       expect(ranCommands).toHaveLength(0);
       const msg1 = harness.repos.messages.listByThread(thread.id).filter((m) => m.senderType === 'bot').at(-1)!;
       expect(msg1.contentMd).toContain('Approval required');

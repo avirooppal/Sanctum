@@ -360,7 +360,7 @@ describe('Harness: ToolCallParser & ModelTiering', () => {
     ).toEqual({ tier: 'minimal', maxSteps: 10, maxTools: 6 });
 
     expect(
-      selectModelTier({ tools: true, vision: false, thinking: true, contextLength: 32768, sizeBytes: 2.6e9 }),
+      selectModelTier({ tools: true, vision: false, thinking: true, contextLength: 16384, sizeBytes: 2.6e9 }),
     ).toEqual({ tier: 'standard', maxSteps: 16, maxTools: 8 });
 
     const full = selectModelTier({

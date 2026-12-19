@@ -162,7 +162,7 @@ export function normalizeWs(text: string): string {
 
 /** Deterministic verbatim check used by extraction and the final cite-check. */
 export function isVerbatimQuote(quote: string, sourceText: string): boolean {
-  const q = normalizeWs(quote);
+  const q = normalizeWs(quote).replace(/^["""''`([]+|["""''`).,;:\]]+$/g, '').trim();
   return q.length >= 12 && normalizeWs(sourceText).includes(q);
 }
 

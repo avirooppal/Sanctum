@@ -201,9 +201,13 @@ export function SettingsTab({
             </div>
             <div className="row-trailing">
               <span className="row-sub">
-                {memories.length > 0
-                  ? `${memories.length} ${memories.length === 1 ? 'note' : 'notes'}`
-                  : 'Nothing yet'}
+                {bot.memoryLayer === 'songe'
+                  ? 'Songe'
+                  : bot.memoryLayer === 'neurosleepnet'
+                    ? 'NeuroSleepNet'
+                    : memories.length > 0
+                      ? `${memories.length} ${memories.length === 1 ? 'note' : 'notes'}`
+                      : 'Nothing yet'}
               </span>
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>
@@ -252,27 +256,6 @@ export function SettingsTab({
             </div>
             <div className="row-trailing">
               <span className="row-sub">{bgSummary}</span>
-              <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className="panel-row clickable"
-            data-testid="settings-voice-row"
-            onClick={() => onDrill('voice')}
-          >
-            <div className="panel-row-main">
-              <div className="row-title">Voice</div>
-            </div>
-            <div className="row-trailing">
-              <span className="row-sub">
-                {bot.voiceEnabled
-                  ? bot.voiceProvider === 'local_tts'
-                    ? 'Local TTS'
-                    : 'Browser speech'
-                  : 'Off'}
-              </span>
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>
           </button>

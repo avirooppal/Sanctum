@@ -17,14 +17,14 @@ export const TIER_CONFIGS: Record<ModelTier, TierConfig> = {
 };
 
 /**
- * Select model tier (`minimal` / `standard` / `full`) from probed capabilities
- * (02-requirements.md REQ-006).
+ * Select fallback model tier (`minimal` / `standard` / `full`) purely from
+ * runtime capabilities (tools + contextLength) — NEVER from parameter count or sizeBytes.
  */
 export function selectModelTier(caps: ModelCapabilities): TierConfig {
   if (!caps.tools || caps.contextLength < 8192) {
     return TIER_CONFIGS.minimal;
   }
-  if (caps.contextLength < 32768 || (caps.sizeBytes > 0 && caps.sizeBytes < 6_000_000_000)) {
+  if (caps.contextLength < 32768) {
     return TIER_CONFIGS.standard;
   }
   return TIER_CONFIGS.full;

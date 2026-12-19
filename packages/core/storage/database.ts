@@ -11,6 +11,10 @@ import { V17_BOT_ROLES_MIGRATION } from './migrations/007_v17_bot_roles.js';
 import { V18_RESEARCH_PIPELINE_MIGRATION } from './migrations/008_v18_research_pipeline.js';
 import { V19_INBOX_PIPELINE_MIGRATION } from './migrations/009_v19_inbox_pipeline.js';
 import { V20_CODING_PIPELINE_MIGRATION } from './migrations/010_v20_coding_pipeline.js';
+import { V21_RUN_TRACES_MIGRATION } from './migrations/011_v21_run_traces.js';
+import { V21_PROFILE_AND_PROGRESS_MIGRATION } from './migrations/012_v21_profile_and_progress.js';
+import { V21_MODEL_PROFILES_MIGRATION } from './migrations/013_v21_model_profiles.js';
+import { V22_MEMORY_LAYERS_MIGRATION } from './migrations/014_v22_memory_layers.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
@@ -23,6 +27,10 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   V18_RESEARCH_PIPELINE_MIGRATION,
   V19_INBOX_PIPELINE_MIGRATION,
   V20_CODING_PIPELINE_MIGRATION,
+  V21_RUN_TRACES_MIGRATION,
+  V21_PROFILE_AND_PROGRESS_MIGRATION,
+  V21_MODEL_PROFILES_MIGRATION,
+  V22_MEMORY_LAYERS_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

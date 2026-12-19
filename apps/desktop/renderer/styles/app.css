@@ -398,7 +398,7 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: var(--bg-canvas);
+  background: transparent;
   -webkit-app-region: drag;
 }
 
@@ -449,7 +449,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-canvas);
+  background: transparent;
 }
 
 .chat-bg-layer,

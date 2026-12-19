@@ -28,6 +28,10 @@ import type {
   LocalRuntime,
   LocalRuntimeKind,
   MemoryCategory,
+  MemoryConsolidationResult,
+  MemoryLayerConfig,
+  MemoryLayerId,
+  MemoryLayerServiceStatus,
   MemoryProvenance,
   Message,
   ModelInfo,
@@ -43,6 +47,7 @@ import type {
   ReviewFinding,
   ReviewFindingStatus,
   RoleId,
+  RunTrace,
   RoleSettings,
   RoomSummary,
   Routine,
@@ -114,6 +119,8 @@ export interface CreateBotInput {
   readonly roleSettings?: RoleSettings | null;
   readonly workingFolderMode?: WorkingFolderMode;
   readonly workingFolderPath?: string | null;
+  readonly memoryLayer?: MemoryLayerId;
+  readonly memoryLayerConfigJson?: string | null;
 }
 
 export interface SkillScriptFile {
@@ -817,6 +824,57 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly getMemoryLayersStatus: (
+    botId?: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      layers?: MemoryLayerServiceStatus[];
+      message?: string;
+    }>
+  >;
+  readonly setBotMemoryLayer: (
+    botId: string,
+    memoryLayer: MemoryLayerId,
+    config?: Partial<MemoryLayerConfig>,
+  ) => Promise<
+    DaemonIpcResponse<{
+      bot?: Bot;
+      config?: MemoryLayerConfig;
+      message?: string;
+    }>
+  >;
+  readonly setThreadMemoryLayer: (
+    botId: string,
+    threadId: string,
+    memoryLayerOverride: MemoryLayerId | null,
+  ) => Promise<
+    DaemonIpcResponse<{
+      thread?: Thread;
+      message?: string;
+    }>
+  >;
+  readonly consolidateMemoryLayer: (
+    botId: string,
+    layer?: MemoryLayerId,
+    mode?: 'quick' | 'deep',
+  ) => Promise<DaemonIpcResponse<MemoryConsolidationResult & { message?: string }>>;
+  readonly exportMemoryLayer: (
+    botId: string,
+    layer?: MemoryLayerId,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      layer?: string;
+      filePath?: string | null;
+      markdown?: string;
+      itemCount?: number;
+      message?: string;
+    }>
+  >;
+  readonly clearMemoryLayerData: (
+    botId: string,
+    layer?: MemoryLayerId,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; layer?: string; message?: string }>>;
   readonly listUsage: (
     botId: string,
   ) => Promise<DaemonIpcResponse<{ usage?: UsageDaily[]; message?: string }>>;
@@ -824,6 +882,10 @@ export interface SanctumBridgeApi {
     botId: string,
     limit?: number,
   ) => Promise<DaemonIpcResponse<{ events?: ActivityEvent[]; message?: string }>>;
+  readonly listTraces: (
+    botId: string,
+    limit?: number,
+  ) => Promise<DaemonIpcResponse<{ traces?: RunTrace[]; message?: string }>>;
   readonly updateOverlay: (state: OverlayStateSnapshot) => Promise<{ ok: boolean }>;
   readonly focusBot: (botId: string | null) => Promise<{ ok: boolean }>;
   readonly onProtocolEvent: (listener: (event: ProtocolEvent) => void) => () => void;
@@ -1079,8 +1141,20 @@ const sanctumApi: SanctumBridgeApi = {
   setWebToolsSettings: (patch) => ipcRenderer.invoke('sanctum:set-web-tools-settings', patch),
   listCompanions: () => ipcRenderer.invoke('sanctum:list-companions'),
   startCompanion: (name) => ipcRenderer.invoke('sanctum:start-companion', name),
+  getMemoryLayersStatus: (botId) => ipcRenderer.invoke('sanctum:get-memory-layers-status', botId),
+  setBotMemoryLayer: (botId, memoryLayer, config) =>
+    ipcRenderer.invoke('sanctum:set-bot-memory-layer', botId, memoryLayer, config),
+  setThreadMemoryLayer: (botId, threadId, memoryLayerOverride) =>
+    ipcRenderer.invoke('sanctum:set-thread-memory-layer', botId, threadId, memoryLayerOverride),
+  consolidateMemoryLayer: (botId, layer, mode) =>
+    ipcRenderer.invoke('sanctum:consolidate-memory-layer', botId, layer, mode),
+  exportMemoryLayer: (botId, layer) =>
+    ipcRenderer.invoke('sanctum:export-memory-layer', botId, layer),
+  clearMemoryLayerData: (botId, layer) =>
+    ipcRenderer.invoke('sanctum:clear-memory-layer-data', botId, layer),
   listUsage: (botId) => ipcRenderer.invoke('sanctum:list-usage', botId),
   listActivity: (botId, limit = 100) => ipcRenderer.invoke('sanctum:list-activity', botId, limit),
+  listTraces: (botId, limit = 100) => ipcRenderer.invoke('sanctum:list-traces', botId, limit),
   updateOverlay: (state) => ipcRenderer.invoke('sanctum:overlay-update', state),
   focusBot: (botId) => ipcRenderer.invoke('sanctum:focus-bot', botId),
   onProtocolEvent: (listener) => {

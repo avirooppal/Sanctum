@@ -15,14 +15,19 @@ import {
   createWebReadTools,
   createWebSearchTool,
   DEFAULT_FIRECRAWL_LOCAL_URL,
+  DEFAULT_NSN_URL,
   DEFAULT_SEARXNG_URL,
+  DEFAULT_SONGE_URL,
+  ensureNsnBridgeToken,
   FirecrawlLocalClient,
   HostFolderSandbox,
   HybridWebReader,
+  NsnMemoryClient,
   PlanModeManager,
   RagVault,
   SearxngClient,
   SkillInstaller,
+  SongeMemoryClient,
   WindowsRecycleBinAdapter,
 } from '@sanctum/core/capabilities';
 import {
@@ -197,6 +202,40 @@ async function main(): Promise<void> {
     builtin: builtinLocalReader,
   });
 
+  const nsnMemoryClient = new NsnMemoryClient({
+    baseUrl: () => repos.settings.getString('nsn_url', DEFAULT_NSN_URL),
+    getToken: () => ensureNsnBridgeToken(dataDir),
+  });
+
+  const songeMemoryClient = new SongeMemoryClient({
+    baseUrl: () => repos.settings.getString('songe_url', DEFAULT_SONGE_URL),
+    triggerSleepFn: (mode) =>
+      new Promise((resolve) => {
+        execFile(
+          'songe',
+          ['sleep', '--now'],
+          { timeout: 120_000, windowsHide: true },
+          (err, stdout, stderr) => {
+            resolve({
+              ok: !err,
+              layer: 'songe',
+              mode,
+              summary: err
+                ? (stderr || err.message || 'Could not trigger Songe Dream.').trim()
+                : (stdout || 'Songe Dream triggered.').trim(),
+              detail: {},
+            });
+          },
+        );
+      }),
+    forgetFn: () =>
+      new Promise((resolve) => {
+        execFile('songe', ['forget', '--yes'], { timeout: 30_000, windowsHide: true }, (err) =>
+          resolve(!err),
+        );
+      }),
+  });
+
   const localTools = createLocalSuperpowerTools({
     repos,
     folderSandbox,
@@ -260,6 +299,8 @@ async function main(): Promise<void> {
     connectorRegistry,
     checkpointStore,
     folderSandbox,
+    nsnMemoryClient,
+    songeMemoryClient,
     onOfflineModeChanged: (enabled) => {
       egressProxyRef.current?.setOfflineMode(enabled);
     },
@@ -368,6 +409,8 @@ async function main(): Promise<void> {
     sshTunnelManager,
     localBrowserRuntime,
     webhookUrl,
+    nsnMemoryClient,
+    songeMemoryClient,
   });
 
   const addr = await server.start();
@@ -385,6 +428,28 @@ async function main(): Promise<void> {
 
   // Signal parent Electron launcher immediately
   process.stdout.write(`SANCTUM_DAEMON_READY ${JSON.stringify(runtimeInfo)}\n`);
+
+  // Auto-start active memory layer services in the background (non-blocking)
+  void (async () => {
+    try {
+      const defaults = repos.settings.getNewBotDefaults();
+      const needed = new Set<string>();
+      if (defaults.memoryLayer && defaults.memoryLayer !== 'sanctum') {
+        needed.add(defaults.memoryLayer);
+      }
+      for (const b of repos.bots.list()) {
+        if (b.memoryLayer && b.memoryLayer !== 'sanctum') {
+          needed.add(b.memoryLayer);
+        }
+      }
+      const jobs: Array<Promise<unknown>> = [];
+      if (needed.has('songe')) jobs.push(companionManager.startCompanion('songe'));
+      if (needed.has('neurosleepnet')) jobs.push(companionManager.startCompanion('neurosleepnet'));
+      await Promise.allSettled(jobs);
+    } catch {
+      // Non-fatal: users can still start/retry from Settings > Memory Stack
+    }
+  })();
 
   // Lazily probe WSL2 Podman/Docker without blocking daemon startup
   let shuttingDown = false;
@@ -447,6 +512,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     shuttingDown = true;
     sshTunnelManager.disconnectAll();
+    companionManager.stopManagedMemoryServices();
     await localBrowserRuntime.closeAll().catch(() => undefined);
     if (webhookServer) {
       await webhookServer.stop().catch(() => undefined);

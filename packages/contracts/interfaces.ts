@@ -43,6 +43,14 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
 }
 
+export type ResponseFormat =
+  | { readonly type: 'json_object' }
+  | {
+      readonly type: 'json_schema';
+      readonly name?: string;
+      readonly schema: Record<string, unknown>;
+    };
+
 export interface ChatRequest {
   model: string;
   messages: ChatMessage[];
@@ -51,6 +59,13 @@ export interface ChatRequest {
   maxTokens?: number;
   numCtx?: number;
   keepAlive?: string;
+  responseFormat?: ResponseFormat;
+  /** Explicitly enable/disable reasoning tokens on runtimes that support it (e.g., Ollama `think`). */
+  think?: boolean;
+  /** Force prompt-based JSON tool calling instead of native runtime `tools` parameter. */
+  forceJsonToolFallback?: boolean;
+  /** Optional safe loopback-proxy headers (e.g. `x-session-id`, `x-songe-learn`). */
+  extraHeaders?: Readonly<Record<string, string>>;
 }
 
 export interface StreamDelta {

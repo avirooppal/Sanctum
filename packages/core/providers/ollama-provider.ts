@@ -14,6 +14,11 @@ import {
   isTransientHttpStatus,
   isTransientNetworkError,
 } from './loopback.js';
+import {
+  applyStructuredToolFallback,
+  injectToolPromptIntoMessages,
+  toOllamaFormat,
+} from './structured-fallback.js';
 
 export interface OllamaProviderOptions {
   readonly baseUrl?: string;
@@ -98,6 +103,7 @@ export class OllamaProvider implements IModelProvider {
   private readonly maxPreDeltaRetries: number;
   private readonly retryDelayMs: number;
   private readonly capabilityCache = new Map<string, ModelCapabilities>();
+  private readonly forcedThinkingCache = new Map<string, boolean>();
 
   constructor(options: OllamaProviderOptions = {}) {
     const rawUrl = options.baseUrl ?? 'http://127.0.0.1:11434';
@@ -198,12 +204,9 @@ export class OllamaProvider implements IModelProvider {
       capsList.includes('tools') ||
       template.includes('.Tools') ||
       template.includes('tool_call');
-    const vision =
-      capsList.includes('vision') ||
-      /vision|llava|vl\b/i.test(model);
-    const thinking =
-      capsList.includes('thinking') ||
-      /qwen3|deepseek-r1|r1\b|qwq/i.test(model);
+    const vision = capsList.includes('vision');
+    const thinking = capsList.includes('thinking') || template.includes('<think>');
+    this.forcedThinkingCache.set(model, template.includes('<think>') && !/\$\.Think\b/.test(template));
 
     const caps: ModelCapabilities = {
       tools,
@@ -274,14 +277,34 @@ export class OllamaProvider implements IModelProvider {
     await this.enforceRamPressureGuard(req.model);
 
     let numCtx = req.numCtx;
+    const cachedCaps = this.capabilityCache.get(req.model);
     if (numCtx === undefined) {
-      const cached = this.capabilityCache.get(req.model);
-      numCtx = computeRamAwareNumCtx(cached?.contextLength ?? 32768, this.totalRamBytes);
+      numCtx = computeRamAwareNumCtx(cachedCaps?.contextLength ?? 32768, this.totalRamBytes);
     }
 
-    const ollamaMessages = req.messages.map((m) => ({
+    const useFallbackTools =
+      Boolean(req.tools && req.tools.length > 0) &&
+      (req.forceJsonToolFallback === true || cachedCaps?.tools === false);
+
+    return this.streamChatInternal(req, onDelta, signal, numCtx, !useFallbackTools);
+  }
+
+  private async streamChatInternal(
+    req: ChatRequest,
+    onDelta: (delta: StreamDelta) => void,
+    signal: AbortSignal,
+    numCtx: number,
+    allowNativeTools: boolean,
+  ): Promise<TurnResult> {
+    const effectiveMessages =
+      allowNativeTools || !req.tools || req.tools.length === 0
+        ? req.messages
+        : injectToolPromptIntoMessages(req.messages, req.tools);
+
+    const ollamaMessages = effectiveMessages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(m.role === 'tool' && m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
       ...(m.toolCalls && m.toolCalls.length > 0
         ? {
             tool_calls: m.toolCalls.map((tc) => ({
@@ -292,7 +315,7 @@ export class OllamaProvider implements IModelProvider {
     }));
 
     const ollamaTools =
-      req.tools && req.tools.length > 0
+      allowNativeTools && req.tools && req.tools.length > 0
         ? req.tools.map((t) => ({
             type: 'function',
             function: {
@@ -303,10 +326,14 @@ export class OllamaProvider implements IModelProvider {
           }))
         : undefined;
 
+    const forcedThinking = this.forcedThinkingCache.get(req.model) === true;
+    const ollamaFormat = toOllamaFormat(req.responseFormat);
     const body = JSON.stringify({
       model: req.model,
       messages: ollamaMessages,
-      tools: ollamaTools,
+      ...(ollamaTools ? { tools: ollamaTools } : {}),
+      ...(ollamaFormat !== undefined ? { format: ollamaFormat } : {}),
+      ...(req.think !== undefined && !forcedThinking ? { think: req.think } : {}),
       stream: true,
       keep_alive: req.keepAlive ?? '2m',
       options: {
@@ -338,6 +365,9 @@ export class OllamaProvider implements IModelProvider {
         });
 
         if (!res.ok) {
+          if (allowNativeTools && req.tools && req.tools.length > 0 && res.status === 400) {
+            return this.streamChatInternal(req, onDelta, signal, numCtx, false);
+          }
           if (
             !emittedAnyDelta &&
             attempt < this.maxPreDeltaRetries &&
@@ -453,13 +483,14 @@ export class OllamaProvider implements IModelProvider {
               ? 'length'
               : 'stop';
 
-        return {
+        const baseResult: TurnResult = {
           content,
           ...(thinking ? { thinking } : {}),
           toolCalls,
           finishReason,
           usage: { promptTokens, completionTokens },
         };
+        return applyStructuredToolFallback(req.tools, baseResult, onDelta);
       } catch (err) {
         if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return {

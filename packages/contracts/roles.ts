@@ -30,6 +30,8 @@ export const RoleSettingsSchema = z.object({
   mutedSenders: z.array(z.string().min(1).max(200)).max(200).optional(),
   /** Assistant role optional web lookup ("Look things up", spec/09 §7.2). Default false. */
   allowWebLookup: z.boolean().optional(),
+  /** Custom role explicit user-picked tool names (if set, only these tools are exposed). */
+  allowedTools: z.array(z.string().min(1).max(120)).max(50).optional(),
 });
 export type RoleSettings = z.infer<typeof RoleSettingsSchema>;
 
@@ -118,7 +120,7 @@ export const ROLE_PROFILES: Readonly<Record<BuiltinRoleId, RoleProfile>> = {
     },
     tools: {
       core: ['mail_list', 'mail_read', 'mail_thread', 'mail_create_draft', 'mail_label', 'digest_write', 'save_memory', 'ask_user'],
-      optional: ['mail_send', 'calendar_free_busy'],
+      optional: ['calendar_free_busy'],
     },
     pipeline: 'inbox_pipeline',
     defaults: { autonomyLevel: 'ask_first', computerEnabled: false, requiresWorkingFolder: false, skills: [] },
@@ -226,6 +228,112 @@ export function roleGenerationTemperature(roleId: RoleId): number | null {
 export function roleToolAllowlist(roleId: RoleId): readonly string[] | null {
   const profile = getRoleProfile(roleId);
   return profile ? [...profile.tools.core, ...profile.tools.optional] : null;
+}
+
+const RUNTIME_TOOL_ALLOWLISTS: Record<BuiltinRoleId, ReadonlySet<string>> = {
+  researcher: new Set([
+    'web_search',
+    'web_read',
+    'read_url',
+    'web_crawl',
+    'read_pdf',
+    'rag_search',
+    'write_report',
+    'save_memory',
+    'memory_save',
+    'memory_search',
+    'ask_user',
+    'read_file',
+    'plan_research',
+    'verify_claims',
+    'read_skill',
+  ]),
+  inbox_helper: new Set([
+    'mail_list',
+    'mail_read',
+    'mail_thread',
+    'mail_create_draft',
+    'mail_label',
+    'gmail_list_messages',
+    'gmail_read_message',
+    'gmail_create_draft',
+    'digest_write',
+    'save_memory',
+    'memory_save',
+    'memory_search',
+    'ask_user',
+    'calendar_free_busy',
+    'read_skill',
+  ]),
+  coding_buddy: new Set([
+    'list_dir',
+    'read_file',
+    'search_files',
+    'search_code',
+    'edit_file',
+    'create_file',
+    'sandbox_run',
+    'run_command',
+    'git_diff',
+    'git_status',
+    'git_log',
+    'repo_map',
+    'plan',
+    'ask_user',
+    'web_search',
+    'delete_file',
+    'read_skill',
+    'rag_search',
+    'memory_save',
+    'memory_search',
+  ]),
+  assistant: new Set([
+    'save_memory',
+    'memory_save',
+    'memory_search',
+    'rag_search',
+    'read_file',
+    'read_files',
+    'ask_user',
+    'read_skill',
+  ]),
+};
+
+const ASSISTANT_OPTIONAL_WEB_TOOLS = new Set(['web_search', 'read_url', 'web_read']);
+
+/**
+ * Code-enforced tool filter per bot role.
+ * - Dawn (`inbox_helper`): NEVER allowed any send or delete tool (by riskClass or name).
+ * - Scout, Forge, Sage: strictly limited to their role's allowed tool set.
+ * - Custom: if `roleSettings.allowedTools` is specified, limited to that user-picked list.
+ */
+export function isToolAllowedForBot(
+  roleId: RoleId,
+  toolName: string,
+  roleSettings?: RoleSettings | null,
+  riskClass?: string,
+): boolean {
+  if (roleId === 'inbox_helper') {
+    if (riskClass === 'send' || riskClass === 'delete' || /send|delete/i.test(toolName)) {
+      return false;
+    }
+    return RUNTIME_TOOL_ALLOWLISTS.inbox_helper.has(toolName);
+  }
+  if (roleId === 'assistant') {
+    if (RUNTIME_TOOL_ALLOWLISTS.assistant.has(toolName)) return true;
+    if (roleSettings?.allowWebLookup === true && ASSISTANT_OPTIONAL_WEB_TOOLS.has(toolName)) {
+      return true;
+    }
+    return false;
+  }
+  if (roleId === 'researcher' || roleId === 'coding_buddy') {
+    return RUNTIME_TOOL_ALLOWLISTS[roleId].has(toolName);
+  }
+  // Custom bot: honor explicit user-picked tool list if configured
+  if (roleSettings?.allowedTools) {
+    return roleSettings.allowedTools.includes(toolName);
+  }
+  return true;
 }
 
 /** Fields a new role bot is seeded with. Never enables send-as-user. */

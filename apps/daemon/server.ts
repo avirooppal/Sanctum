@@ -14,7 +14,10 @@ import {
   IntegrationProviderSchema,
   LocalRuntimeKindSchema,
   MemoryCategorySchema,
+  MemoryLayerConfigSchema,
+  MemoryLayerIdSchema,
   MemoryProvenanceSchema,
+  parseMemoryLayerConfig,
   NewBotDefaultsSchema,
   PROTOCOL_VERSION,
   ProviderIdSchema,
@@ -60,6 +63,7 @@ import {
   type AgentHarness,
 } from '@sanctum/core/harness';
 import {
+  buildMemoryLayerStatuses,
   DEFAULT_FIRECRAWL_LOCAL_URL,
   DEFAULT_SEARXNG_URL,
   MAX_ENABLED_SKILLS_PER_BOT,
@@ -68,7 +72,9 @@ import {
   estimateSkillPromptTokens,
   extractDocumentText,
   isRichDocumentExtension,
+  type NsnMemoryClient,
   type SkillPreview,
+  type SongeMemoryClient,
 } from '@sanctum/core/capabilities';
 import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import {
@@ -129,6 +135,8 @@ export interface DaemonServerOptions {
   readonly sshTunnelManager?: SshTunnelManager;
   readonly localBrowserRuntime?: LocalBrowserRuntime;
   readonly webhookUrl?: string | null;
+  readonly nsnMemoryClient?: NsnMemoryClient;
+  readonly songeMemoryClient?: SongeMemoryClient;
 }
 
 export interface DaemonServerAddress {
@@ -306,6 +314,8 @@ export class DaemonServer {
   private readonly sshTunnelManager?: SshTunnelManager;
   private readonly localBrowserRuntime?: LocalBrowserRuntime;
   private readonly webhookUrl: string | null;
+  private readonly nsnMemoryClient?: NsnMemoryClient;
+  private readonly songeMemoryClient?: SongeMemoryClient;
 
   private httpServer: http.Server | null = null;
   private pipeServer: http.Server | null = null;
@@ -339,6 +349,8 @@ export class DaemonServer {
     this.sshTunnelManager = options.sshTunnelManager;
     this.localBrowserRuntime = options.localBrowserRuntime;
     this.webhookUrl = options.webhookUrl ?? null;
+    this.nsnMemoryClient = options.nsnMemoryClient;
+    this.songeMemoryClient = options.songeMemoryClient;
   }
 
   public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
@@ -2121,6 +2133,21 @@ export class DaemonServer {
             ? body.computerEnabled
             : (roleProfile?.defaults.computerEnabled ?? defaults.computerEnabled);
 
+        const memoryLayerParsed =
+          body.memoryLayer !== undefined
+            ? MemoryLayerIdSchema.safeParse(body.memoryLayer)
+            : { success: true as const, data: defaults.memoryLayer ?? 'sanctum' };
+        if (!memoryLayerParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid memoryLayer.');
+          return;
+        }
+        const memoryLayerConfigJson =
+          typeof body.memoryLayerConfigJson === 'string'
+            ? body.memoryLayerConfigJson
+            : body.memoryLayerConfig != null
+              ? JSON.stringify(MemoryLayerConfigSchema.parse(body.memoryLayerConfig))
+              : null;
+
         const bot = this.harness.createBot({
           name,
           job,
@@ -2142,6 +2169,8 @@ export class DaemonServer {
           roleId,
           roleVersion: roleProfile?.version ?? null,
           roleSettings: roleSettingsParsed?.success ? roleSettingsParsed.data : null,
+          memoryLayer: memoryLayerParsed.data,
+          memoryLayerConfigJson,
         });
         sendJson(res, 201, { bot });
         return;
@@ -2765,6 +2794,25 @@ export class DaemonServer {
         return;
       }
 
+      const botTracesMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/traces$/);
+      if (method === 'GET' && botTracesMatch?.[1]) {
+        const botId = decodeURIComponent(botTracesMatch[1]);
+        const limit = Number(url.searchParams.get('limit') ?? '100');
+        sendJson(res, 200, {
+          traces: this.harness.listRunTraces(botId, Number.isFinite(limit) ? limit : 100),
+        });
+        return;
+      }
+
+      const runTracesMatch = pathname.match(/^\/v1\/runs\/([^/]+)\/traces$/);
+      if (method === 'GET' && runTracesMatch?.[1]) {
+        const runId = decodeURIComponent(runTracesMatch[1]);
+        sendJson(res, 200, {
+          traces: this.harness.listRunTracesByRun(runId),
+        });
+        return;
+      }
+
       const usageMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/usage$/);
       if (method === 'GET' && usageMatch?.[1]) {
         const botId = decodeURIComponent(usageMatch[1]);
@@ -3278,6 +3326,239 @@ export class DaemonServer {
           unsubscribe();
           this.sseResponses.delete(res);
         });
+        return;
+      }
+
+      // --- v2.2 Pluggable Memory Layers (Sanctum, Songe, NeuroSleepNet) ---
+      if (method === 'GET' && pathname === '/v1/memory-layers/status') {
+        const botId = url.searchParams.get('botId') ?? undefined;
+        const statuses = await buildMemoryLayerStatuses({
+          nsnClient: this.nsnMemoryClient,
+          songeClient: this.songeMemoryClient,
+          botId,
+        });
+        sendJson(res, 200, { layers: statuses });
+        return;
+      }
+
+      const botMemLayerMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/memory-layer$/);
+      if (method === 'PUT' && botMemLayerMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.memory_layer.update')) return;
+        const botId = decodeURIComponent(botMemLayerMatch[1]);
+        const existingBot = this.harness.repos.bots.getById(botId);
+        if (!existingBot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const layerParsed = MemoryLayerIdSchema.safeParse(body.memoryLayer);
+        if (!layerParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid memoryLayer. Must be sanctum, songe, or neurosleepnet.');
+          return;
+        }
+        const currentCfg = parseMemoryLayerConfig(existingBot.memoryLayerConfigJson);
+        const nextCfg =
+          body.config && typeof body.config === 'object'
+            ? MemoryLayerConfigSchema.parse({ ...currentCfg, ...body.config })
+            : currentCfg;
+        const updated = this.harness.repos.bots.update(botId, {
+          memoryLayer: layerParsed.data,
+          memoryLayerConfigJson: JSON.stringify(nextCfg),
+        });
+        sendJson(res, 200, { bot: updated, config: nextCfg });
+        return;
+      }
+
+      const threadMemLayerMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/threads\/([^/]+)\/memory-layer$/,
+      );
+      if (method === 'PATCH' && threadMemLayerMatch?.[1] && threadMemLayerMatch[2]) {
+        if (!requireTrustedChannel(channel, res, 'threads.memory_layer.override')) return;
+        const botId = decodeURIComponent(threadMemLayerMatch[1]);
+        const threadId = decodeURIComponent(threadMemLayerMatch[2]);
+        const thread = this.harness.repos.threads.getById(threadId);
+        if (!thread || thread.primaryBotId !== botId) {
+          sendError(res, 404, 'not_found', `Thread ${threadId} not found for bot ${botId}.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        if (body.memoryLayerOverride === null) {
+          const updated = this.harness.repos.threads.update(threadId, {
+            memoryLayerOverride: null,
+          });
+          sendJson(res, 200, { thread: updated });
+          return;
+        }
+        const layerParsed = MemoryLayerIdSchema.safeParse(body.memoryLayerOverride);
+        if (!layerParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid memoryLayerOverride.');
+          return;
+        }
+        const updated = this.harness.repos.threads.update(threadId, {
+          memoryLayerOverride: layerParsed.data,
+        });
+        sendJson(res, 200, { thread: updated });
+        return;
+      }
+
+      const botMemConsolidateMatch = pathname.match(
+        /^\/v1\/bots\/([^/]+)\/memory-layer\/consolidate$/,
+      );
+      if (method === 'POST' && botMemConsolidateMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.memory_layer.consolidate')) return;
+        const botId = decodeURIComponent(botMemConsolidateMatch[1]);
+        const existingBot = this.harness.repos.bots.getById(botId);
+        if (!existingBot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+        const targetLayer =
+          typeof body.layer === 'string' && MemoryLayerIdSchema.safeParse(body.layer).success
+            ? MemoryLayerIdSchema.parse(body.layer)
+            : (existingBot.memoryLayer ?? 'sanctum');
+        if (targetLayer === 'neurosleepnet') {
+          if (!this.nsnMemoryClient) {
+            sendError(res, 503, 'provider_unavailable', 'NeuroSleepNet client is not configured.');
+            return;
+          }
+          const result = await this.nsnMemoryClient.consolidate(botId);
+          sendJson(res, result.ok ? 200 : 502, result);
+          return;
+        }
+        if (targetLayer === 'songe') {
+          if (!this.songeMemoryClient) {
+            sendError(res, 503, 'provider_unavailable', 'Songe client is not configured.');
+            return;
+          }
+          const mode = body.mode === 'quick' ? 'quick' : 'deep';
+          const result = await this.songeMemoryClient.triggerSleep(mode);
+          sendJson(res, result.ok ? 200 : 502, result);
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          layer: 'sanctum',
+          mode: 'none',
+          summary: 'Standard SQLite notes do not require consolidation.',
+          detail: {},
+        });
+        return;
+      }
+
+      const botMemExportMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/memory-layer\/export$/);
+      if (method === 'GET' && botMemExportMatch?.[1]) {
+        const botId = decodeURIComponent(botMemExportMatch[1]);
+        const existingBot = this.harness.repos.bots.getById(botId);
+        if (!existingBot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const targetLayer = url.searchParams.get('layer') ?? existingBot.memoryLayer ?? 'sanctum';
+        const lines: string[] = [
+          `# Saved Memory — ${existingBot.name}`,
+          '',
+          `- **Engine:** ${targetLayer}`,
+          `- **Bot ID:** \`${botId}\``,
+          `- **Generated:** ${new Date().toISOString()}`,
+          '',
+        ];
+        let itemCount = 0;
+
+        if (targetLayer === 'neurosleepnet' && this.nsnMemoryClient) {
+          const exported = await this.nsnMemoryClient.exportMemory(botId);
+          const data = exported.data ?? {};
+          const tables =
+            data.tables && typeof data.tables === 'object'
+              ? (data.tables as Record<string, unknown>)
+              : data;
+          const facts = Array.isArray(tables.facts) ? tables.facts : [];
+          const events = Array.isArray(tables.events) ? tables.events : [];
+          lines.push(`## Structured Facts (${facts.length})`);
+          if (facts.length === 0) {
+            lines.push('_No structured facts saved yet._');
+          } else {
+            for (const f of facts as Array<Record<string, unknown>>) {
+              const s = String(f.subject ?? '');
+              const p = String(f.predicate ?? '');
+              const v = String(f.value ?? f.content ?? JSON.stringify(f));
+              const status = f.status ? ` [${String(f.status)}]` : '';
+              lines.push(`- ${s && p ? `**${s}** · ${p}: ${v}` : v}${status}`);
+              itemCount += 1;
+            }
+          }
+          lines.push('', `## Remembered Conversation Events (${events.length})`);
+          if (events.length === 0) {
+            lines.push('_No events recorded yet._');
+          } else {
+            for (const ev of (events as Array<Record<string, unknown>>).slice(-60)) {
+              const role = String(ev.role ?? 'note');
+              const content = String(ev.content ?? '').replace(/\s+/g, ' ').trim();
+              lines.push(`- **[${role}]** ${content}`);
+              itemCount += 1;
+            }
+          }
+        } else if (targetLayer === 'songe') {
+          lines.push('## Songe Continual Learning Store');
+          lines.push(
+            'Songe stores recorded sessions and learned Quick/Deep Dream preferences inside `%LOCALAPPDATA%\\songe\\experience.sqlite3`.',
+          );
+          const songeDb = path.join(
+            process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
+            'songe',
+            'experience.sqlite3',
+          );
+          if (fs.existsSync(songeDb)) {
+            lines.push(`- Local store found: \`${songeDb}\``);
+          } else {
+            lines.push('- Local store not initialized yet.');
+          }
+        } else {
+          const notes = this.harness.repos.memories.listByBot(botId);
+          lines.push(`## Saved Notes (${notes.length})`);
+          if (notes.length === 0) {
+            lines.push('_No saved notes yet._');
+          } else {
+            for (const n of notes) {
+              lines.push(`- **[${n.category}]**${n.pinned ? ' (pinned)' : ''} ${n.content}`);
+              itemCount += 1;
+            }
+          }
+        }
+
+        const markdown = lines.join('\n') + '\n';
+        let filePath: string | null = null;
+        if (this.dataDir) {
+          const outDir = path.join(this.dataDir, 'bots', botId);
+          fs.mkdirSync(outDir, { recursive: true });
+          filePath = path.join(outDir, 'memory-snapshot.md');
+          fs.writeFileSync(filePath, markdown, 'utf8');
+        }
+        sendJson(res, 200, { ok: true, layer: targetLayer, filePath, markdown, itemCount });
+        return;
+      }
+
+      const botMemClearMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/memory-layer\/data$/);
+      if (method === 'DELETE' && botMemClearMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'bots.memory_layer.clear')) return;
+        const botId = decodeURIComponent(botMemClearMatch[1]);
+        const existingBot = this.harness.repos.bots.getById(botId);
+        if (!existingBot) {
+          sendError(res, 404, 'not_found', `Bot ${botId} not found.`);
+          return;
+        }
+        const targetLayer = url.searchParams.get('layer') ?? existingBot.memoryLayer ?? 'sanctum';
+        if (targetLayer === 'neurosleepnet' && this.nsnMemoryClient) {
+          const ok = await this.nsnMemoryClient.clearNamespace(botId);
+          sendJson(res, ok ? 200 : 502, { ok, layer: 'neurosleepnet' });
+          return;
+        }
+        if (targetLayer === 'songe' && this.songeMemoryClient) {
+          const ok = await this.songeMemoryClient.forget();
+          sendJson(res, ok ? 200 : 502, { ok, layer: 'songe' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, layer: 'sanctum' });
         return;
       }
 

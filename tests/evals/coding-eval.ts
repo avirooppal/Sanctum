@@ -102,6 +102,11 @@ function createEnv(opts: {
     harness.repos.commandAllowlist.add(bot.id, cmd);
   }
   const thread = harness.repos.threads.create({ title: 'Code', primaryBotId: bot.id });
+  harness.addThreadEventListener(thread.id, (ev) => {
+    if (ev.type === 'approval_requested' && ev.approval.toolName === 'edit_file') {
+      void harness.resolveApproval(ev.approval.id, 'approved');
+    }
+  });
   return {
     repoDir,
     harness,

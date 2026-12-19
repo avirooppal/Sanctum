@@ -126,3 +126,16 @@ export {
   getBuiltinSkillById,
   type BuiltinSkillDefinition,
 } from './builtin-skills.js';
+
+export {
+  DEFAULT_SONGE_URL,
+  DEFAULT_NSN_URL,
+  ensureNsnBridgeToken,
+  NsnMemoryClient,
+  SongeMemoryClient,
+  formatNsnEvidenceBlock,
+  buildMemoryLayerStatuses,
+  type NsnRetrieveResult,
+  type NsnMemoryClientOptions,
+  type SongeMemoryClientOptions,
+} from './memory-layers.js';

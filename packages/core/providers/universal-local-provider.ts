@@ -1,5 +1,4 @@
 import type {
-  ChatMessage,
   ChatRequest,
   IModelProvider,
   LocalRuntimeKind,
@@ -8,7 +7,6 @@ import type {
   ProviderId,
   StreamDelta,
   ToolCall,
-  ToolDefinition,
   TurnResult,
 } from '@sanctum/contracts';
 import {
@@ -17,6 +15,16 @@ import {
   isTransientNetworkError,
 } from './loopback.js';
 import { OllamaProvider } from './ollama-provider.js';
+import {
+  applyStructuredToolFallback,
+  buildStructuredToolPrompt,
+  extractStructuredJsonToolCalls,
+  injectToolPromptIntoMessages,
+  probeOpenAiContextLength,
+  toOpenAiResponseFormat,
+} from './structured-fallback.js';
+
+export { buildStructuredToolPrompt, extractStructuredJsonToolCalls };
 
 export interface UniversalLocalProviderOptions {
   readonly runtimeId?: string;
@@ -92,130 +100,6 @@ function isToolSchemaUnsupportedError(status: number, errorText: string): boolea
   );
 }
 
-export function buildStructuredToolPrompt(tools: readonly ToolDefinition[]): string {
-  const toolSpecs = tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    parameters: t.parameters,
-  }));
-  return [
-    'When you need to call a tool, respond ONLY with a JSON block inside <tool_call>...</tool_call> tags using this exact format:',
-    '<tool_call>{"name":"<tool_name>","arguments":{...}}</tool_call>',
-    'You may emit multiple <tool_call> blocks if needed. Available tools:',
-    JSON.stringify(toolSpecs),
-  ].join('\n');
-}
-
-function tryParseToolObject(
-  rawJson: string,
-  allowedNames: Set<string>,
-  idx: number,
-): ToolCall | null {
-  try {
-    const parsed = JSON.parse(rawJson.trim()) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const obj = parsed as Record<string, unknown>;
-    const rawName =
-      typeof obj.name === 'string'
-        ? obj.name
-        : typeof obj.tool === 'string'
-          ? obj.tool
-          : typeof obj.function === 'string'
-            ? obj.function
-            : '';
-    const name = rawName.trim();
-    if (!name || !allowedNames.has(name)) return null;
-
-    const rawArgs = obj.arguments ?? obj.args ?? obj.input ?? obj.parameters ?? {};
-    let argsObj: Record<string, unknown> = {};
-    let rawArguments: string | undefined;
-    if (typeof rawArgs === 'string') {
-      try {
-        const inner = JSON.parse(rawArgs) as unknown;
-        if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
-          argsObj = inner as Record<string, unknown>;
-        } else {
-          rawArguments = rawArgs;
-        }
-      } catch {
-        rawArguments = rawArgs;
-      }
-    } else if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
-      argsObj = rawArgs as Record<string, unknown>;
-    }
-
-    return {
-      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `call_json_${idx}`,
-      name,
-      arguments: argsObj,
-      ...(rawArguments !== undefined ? { rawArguments } : {}),
-    };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Dual-mode fallback parser: extracts structured JSON tool calls from model prose
- * (`<tool_call>...</tool_call>`, fenced ```json blocks, or raw JSON tool objects)
- * for local models/runtimes without native OpenAI `tool_calls` support.
- */
-export function extractStructuredJsonToolCalls(
-  content: string,
-  tools: readonly ToolDefinition[] | undefined,
-): { readonly toolCalls: ToolCall[]; readonly cleanedContent: string } {
-  if (!tools || tools.length === 0 || !content.trim()) {
-    return { toolCalls: [], cleanedContent: content };
-  }
-  const allowedNames = new Set(tools.map((t) => t.name));
-  const found: ToolCall[] = [];
-  let cleaned = content;
-  let seq = 1;
-
-  // 1. <tool_call>...</tool_call> blocks
-  const tagRegex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
-  cleaned = cleaned.replace(tagRegex, (full, inner: string) => {
-    const tc = tryParseToolObject(inner, allowedNames, seq);
-    if (tc) {
-      seq += 1;
-      found.push(tc);
-      return '';
-    }
-    return full;
-  });
-
-  if (found.length > 0) {
-    return { toolCalls: found, cleanedContent: cleaned.trim() };
-  }
-
-  // 2. Markdown ```json ... ``` blocks
-  const fenceRegex = /```(?:json)?\s*([\s\S]*?)\s*```/gi;
-  cleaned = cleaned.replace(fenceRegex, (full, inner: string) => {
-    const tc = tryParseToolObject(inner, allowedNames, seq);
-    if (tc) {
-      seq += 1;
-      found.push(tc);
-      return '';
-    }
-    return full;
-  });
-
-  if (found.length > 0) {
-    return { toolCalls: found, cleanedContent: cleaned.trim() };
-  }
-
-  // 3. Bare top-level JSON object containing `name`/`tool` matching an allowed tool
-  const trimmed = content.trim();
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    const tc = tryParseToolObject(trimmed, allowedNames, seq);
-    if (tc) {
-      return { toolCalls: [tc], cleanedContent: '' };
-    }
-  }
-
-  return { toolCalls: [], cleanedContent: content };
-}
-
 /**
  * Runtime-agnostic local model adapter supporting Ollama, LM Studio, llama.cpp,
  * vLLM, KoboldCpp, LocalAI, and any loopback/SSH-tunneled OpenAI-compatible runtime.
@@ -262,12 +146,20 @@ export class UniversalLocalProvider implements IModelProvider {
     return full;
   }
 
-  private buildHeaders(): Record<string, string> {
+  private buildHeaders(extraHeaders?: Readonly<Record<string, string>>): Record<string, string> {
     const headers: Record<string, string> = {
       'content-type': 'application/json',
     };
     if (this.apiKey) {
       headers.authorization = `Bearer ${this.apiKey}`;
+    }
+    if (extraHeaders) {
+      for (const [k, v] of Object.entries(extraHeaders)) {
+        const lower = k.toLowerCase();
+        if (lower === 'x-session-id' || lower.startsWith('x-songe-')) {
+          headers[lower] = v;
+        }
+      }
     }
     return headers;
   }
@@ -408,11 +300,18 @@ export class UniversalLocalProvider implements IModelProvider {
     if (this.ollamaDelegate) {
       return this.ollamaDelegate.getCapabilities(model);
     }
+    const contextLength = await probeOpenAiContextLength(
+      (suffix) => this.buildUrl(suffix),
+      this.buildHeaders(),
+      this.fetchFn,
+      model,
+      this.kind,
+    );
     return {
       tools: true,
-      vision: /vision|llava|vl\b/i.test(model),
-      thinking: /qwen3|r1\b|reason|think/i.test(model),
-      contextLength: 32768,
+      vision: false,
+      thinking: false,
+      contextLength,
       sizeBytes: 0,
     };
   }
@@ -460,7 +359,7 @@ export class UniversalLocalProvider implements IModelProvider {
       }
     }
 
-    return this.streamOpenAiWithFallback(req, onDelta, signal, true);
+    return this.streamOpenAiWithFallback(req, onDelta, signal, req.forceJsonToolFallback !== true);
   }
 
   private applyStructuredFallback(
@@ -468,22 +367,7 @@ export class UniversalLocalProvider implements IModelProvider {
     result: TurnResult,
     onDelta: (delta: StreamDelta) => void,
   ): TurnResult {
-    if (result.toolCalls.length > 0 || !originalReq.tools || originalReq.tools.length === 0) {
-      return result;
-    }
-    const extracted = extractStructuredJsonToolCalls(result.content, originalReq.tools);
-    if (extracted.toolCalls.length === 0) {
-      return result;
-    }
-    for (const tc of extracted.toolCalls) {
-      onDelta({ type: 'tool_call', toolCall: tc });
-    }
-    return {
-      ...result,
-      content: extracted.cleanedContent,
-      toolCalls: extracted.toolCalls,
-      finishReason: 'tool_calls',
-    };
+    return applyStructuredToolFallback(originalReq.tools, result, onDelta);
   }
 
   private async streamOpenAiWithFallback(
@@ -534,10 +418,12 @@ export class UniversalLocalProvider implements IModelProvider {
           }))
         : undefined;
 
+    const responseFormat = toOpenAiResponseFormat(req.responseFormat);
     const body = JSON.stringify({
       model: req.model,
       messages,
       ...(tools ? { tools } : {}),
+      ...(responseFormat ? { response_format: responseFormat } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       stream: true,
@@ -559,7 +445,7 @@ export class UniversalLocalProvider implements IModelProvider {
       try {
         const res = await this.fetchFn(this.buildUrl('/v1/chat/completions'), {
           method: 'POST',
-          headers: this.buildHeaders(),
+          headers: this.buildHeaders(req.extraHeaders),
           body,
           signal,
         });
@@ -750,18 +636,4 @@ export class UniversalLocalProvider implements IModelProvider {
       }
     }
   }
-}
-
-function injectToolPromptIntoMessages(
-  messages: readonly ChatMessage[],
-  tools: readonly ToolDefinition[],
-): ChatMessage[] {
-  const promptBlock = buildStructuredToolPrompt(tools);
-  if (messages.length > 0 && messages[0]!.role === 'system') {
-    return [
-      { ...messages[0]!, content: `${messages[0]!.content}\n\n${promptBlock}` },
-      ...messages.slice(1),
-    ];
-  }
-  return [{ role: 'system', content: promptBlock }, ...messages];
 }

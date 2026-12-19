@@ -1,18 +1,25 @@
-import { useState } from 'react';
-import { Pencil, Pin, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronRight, FileText, Pencil, Pin, Plus, Trash2, X } from 'lucide-react';
 import {
   MAX_MEMORIES_PER_BOT,
   MAX_MEMORY_CHARS,
+  parseMemoryLayerConfig,
+  type Bot,
   type BotMemory,
   type MemoryCategory,
+  type MemoryLayerConfig,
+  type MemoryLayerId,
+  type MemoryLayerServiceStatus,
 } from '@sanctum/contracts';
 import type { CreateMemoryInput, UpdateMemoryInput } from '../../types.js';
 import { UiSelect } from '../UiSelect.js';
 import { PanelSwitch } from './PanelSwitch.js';
 
 interface MemoryViewProps {
+  readonly bot?: Bot;
   readonly memories: ReadonlyArray<BotMemory>;
   readonly memoryEnabled: boolean;
+  readonly onBotUpdated?: (bot: Bot) => void;
   readonly onToggleMemoryEnabled: (enabled: boolean) => Promise<void>;
   readonly onCreate: (input: CreateMemoryInput) => Promise<void>;
   readonly onUpdate: (memId: string, patch: UpdateMemoryInput) => Promise<void>;
@@ -39,8 +46,10 @@ function provenanceLabel(provenance: BotMemory['provenance']): string {
 }
 
 export function MemoryView({
+  bot,
   memories,
   memoryEnabled,
+  onBotUpdated,
   onToggleMemoryEnabled,
   onCreate,
   onUpdate,
@@ -58,6 +67,148 @@ export function MemoryView({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [layerStatuses, setLayerStatuses] = useState<MemoryLayerServiceStatus[]>([]);
+  const [layerBusy, setLayerBusy] = useState(false);
+  const [layerNotice, setLayerNotice] = useState<string | null>(null);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotData, setSnapshotData] = useState<{
+    filePath: string | null;
+    markdown: string;
+    itemCount: number;
+  } | null>(null);
+  const [layerConfig, setLayerConfig] = useState<MemoryLayerConfig>(() =>
+    parseMemoryLayerConfig(bot?.memoryLayerConfigJson),
+  );
+  const activeLayer: MemoryLayerId = bot?.memoryLayer ?? 'sanctum';
+
+  useEffect(() => {
+    setLayerConfig(parseMemoryLayerConfig(bot?.memoryLayerConfigJson));
+  }, [bot?.id, bot?.memoryLayerConfigJson]);
+
+  const refreshLayerStatuses = async () => {
+    if (!window.sanctum?.getMemoryLayersStatus) return;
+    try {
+      const res = await window.sanctum.getMemoryLayersStatus(bot?.id);
+      if (res.ok && Array.isArray(res.data.layers)) {
+        setLayerStatuses(res.data.layers);
+      }
+    } catch {
+      // Ignore offline status probe errors
+    }
+  };
+
+  useEffect(() => {
+    void refreshLayerStatuses();
+  }, [bot?.id]);
+
+  const handleSelectLayer = async (next: MemoryLayerId) => {
+    if (!bot || !window.sanctum?.setBotMemoryLayer) return;
+    setLayerBusy(true);
+    setError(null);
+    setLayerNotice(null);
+    try {
+      const res = await window.sanctum.setBotMemoryLayer(bot.id, next, layerConfig);
+      if (!res.ok) {
+        setError(res.data.message ?? 'Could not switch memory engine.');
+        return;
+      }
+      if (res.data.bot && onBotUpdated) onBotUpdated(res.data.bot);
+      setLayerNotice(`Switched memory engine to ${next === 'sanctum' ? 'Standard notes' : next === 'songe' ? 'Songe' : 'NeuroSleepNet'}.`);
+      void refreshLayerStatuses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not switch memory engine.');
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleToggleIncludeNotes = async (checked: boolean) => {
+    if (!bot || !window.sanctum?.setBotMemoryLayer) return;
+    const nextCfg = { ...layerConfig, includeSanctumNotes: checked };
+    setLayerConfig(nextCfg);
+    setLayerBusy(true);
+    setError(null);
+    try {
+      const res = await window.sanctum.setBotMemoryLayer(bot.id, activeLayer, nextCfg);
+      if (res.ok && res.data.bot && onBotUpdated) onBotUpdated(res.data.bot);
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleStartLayerService = async (name: 'songe' | 'neurosleepnet') => {
+    if (!window.sanctum?.startCompanion) return;
+    setLayerBusy(true);
+    setError(null);
+    setLayerNotice(null);
+    try {
+      const res = await window.sanctum.startCompanion(name);
+      if (res.ok && res.data.companion) {
+        if (res.data.companion.status === 'running') {
+          setLayerNotice(res.data.companion.detail ?? `${name} is running.`);
+        } else {
+          setError(res.data.companion.detail ?? `Could not start ${name}.`);
+        }
+      } else {
+        setError(res.data.message ?? `Could not start ${name}.`);
+      }
+      await refreshLayerStatuses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not start ${name}.`);
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleConsolidate = async () => {
+    if (!bot || !window.sanctum?.consolidateMemoryLayer) return;
+    setLayerBusy(true);
+    setError(null);
+    setLayerNotice(null);
+    try {
+      const res = await window.sanctum.consolidateMemoryLayer(
+        bot.id,
+        activeLayer,
+        activeLayer === 'songe' ? 'quick' : undefined,
+      );
+      if (res.ok) {
+        setLayerNotice(res.data.summary);
+      } else {
+        setError(res.data.summary ?? res.data.message ?? 'Consolidation failed.');
+      }
+      await refreshLayerStatuses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Consolidation failed.');
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleViewSnapshot = async () => {
+    if (!bot || !window.sanctum?.exportMemoryLayer) return;
+    setLayerBusy(true);
+    setError(null);
+    try {
+      const res = await window.sanctum.exportMemoryLayer(bot.id, activeLayer);
+      if (!res.ok) {
+        setError(res.data.message ?? 'Could not load saved memory file.');
+        return;
+      }
+      setSnapshotData({
+        filePath: res.data.filePath ?? null,
+        markdown: res.data.markdown ?? '',
+        itemCount: res.data.itemCount ?? 0,
+      });
+      setSnapshotOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load saved memory file.');
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const activeStatus = layerStatuses.find((s) => s.id === activeLayer);
 
   const filtered =
     filter === 'all' ? memories : memories.filter((m) => m.category === filter);
@@ -120,20 +271,230 @@ export function MemoryView({
 
   return (
     <div className="panel-stack" data-testid="panel-memory">
-      <div className="panel-card">
-        <div className="panel-row">
-          <div>
-            <div className="row-title">Let this bot use memory</div>
-            <div className="row-sub">Saves what matters</div>
+      {bot && (
+        <div className="panel-card" data-testid="memory-engine-card">
+          <div className="panel-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+            <div className="row-title">Memory engine</div>
+            <div
+              role="radiogroup"
+              aria-label="Memory engine"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 4,
+                padding: 3,
+                borderRadius: 10,
+                background: 'var(--bg-surface-subtle)',
+              }}
+            >
+              {(
+                [
+                  { id: 'sanctum', label: 'Standard' },
+                  { id: 'songe', label: 'Songe' },
+                  { id: 'neurosleepnet', label: 'NSN' },
+                ] as const
+              ).map((opt) => {
+                const selected = activeLayer === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={layerBusy}
+                    data-testid={`memory-engine-${opt.id}`}
+                    style={{
+                      height: 30,
+                      borderRadius: 8,
+                      border: 'none',
+                      cursor: layerBusy ? 'default' : 'pointer',
+                      fontSize: 12.5,
+                      fontWeight: selected ? 600 : 500,
+                      background: selected ? 'var(--bot-accent)' : 'transparent',
+                      color: selected ? '#FFFFFF' : 'var(--text-secondary)',
+                      transition: 'background 120ms ease, color 120ms ease',
+                    }}
+                    onClick={() => void handleSelectLayer(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <PanelSwitch
-            checked={memoryEnabled}
-            ariaLabel="Let this bot use memory"
-            testId="memory-enabled-toggle"
-            onChange={(next) => void onToggleMemoryEnabled(next)}
-          />
+
+          {activeLayer !== 'sanctum' && (
+            <>
+              <div className="panel-row" data-testid="memory-engine-status">
+                <div className="panel-row-main" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      flexShrink: 0,
+                      background: activeStatus?.running
+                        ? 'var(--status-success)'
+                        : 'var(--status-offline)',
+                    }}
+                  />
+                  <div>
+                    <div className="row-title">
+                      {activeStatus?.running ? 'Connected' : 'Stopped'}
+                    </div>
+                    <div className="row-sub">
+                      {activeStatus?.running
+                        ? activeLayer === 'songe'
+                          ? 'Songe proxy active'
+                          : 'NSN sidecar active'
+                        : 'Service offline'}
+                    </div>
+                  </div>
+                </div>
+                {!activeStatus?.running ? (
+                  <button
+                    type="button"
+                    className="btn btn-neutral btn-sm"
+                    disabled={layerBusy}
+                    data-testid="memory-engine-start-btn"
+                    onClick={() => void handleStartLayerService(activeLayer)}
+                  >
+                    Start
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-neutral btn-sm"
+                    disabled={layerBusy}
+                    data-testid="memory-engine-consolidate-btn"
+                    onClick={() => void handleConsolidate()}
+                  >
+                    {activeLayer === 'songe' ? 'Run Dream' : 'Consolidate'}
+                  </button>
+                )}
+              </div>
+
+              <div className="panel-row">
+                <div className="panel-row-main">
+                  <div className="row-title">Include pinned notes</div>
+                  <div className="row-sub">Combine built-in notes with {activeLayer === 'songe' ? 'Songe' : 'NSN'}</div>
+                </div>
+                <PanelSwitch
+                  checked={layerConfig.includeSanctumNotes}
+                  ariaLabel="Also include pinned Sanctum notes"
+                  testId="memory-include-notes-toggle"
+                  onChange={(next) => void handleToggleIncludeNotes(next)}
+                />
+              </div>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="panel-row clickable"
+            disabled={layerBusy}
+            data-testid="view-saved-memory-btn"
+            onClick={() => void handleViewSnapshot()}
+          >
+            <div className="panel-row-main" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FileText size={15} strokeWidth={1.7} />
+              <div className="row-title">View saved memory</div>
+            </div>
+            <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
+          </button>
         </div>
-      </div>
+      )}
+
+      {layerNotice && (
+        <div className="panel-success-inline" data-testid="memory-engine-notice">
+          {layerNotice}
+        </div>
+      )}
+
+      {snapshotOpen && snapshotData && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Saved memory file"
+          data-testid="memory-snapshot-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSnapshotOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: 640, width: '92vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">Saved memory</h2>
+                {snapshotData.filePath && (
+                  <div className="modal-subtitle" style={{ wordBreak: 'break-all' }}>
+                    {snapshotData.filePath}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="icon-circle"
+                aria-label="Close"
+                onClick={() => setSnapshotOpen(false)}
+              >
+                <X size={16} strokeWidth={1.6} />
+              </button>
+            </div>
+            <pre
+              style={{
+                flex: 1,
+                overflow: 'auto',
+                margin: 0,
+                padding: 12,
+                borderRadius: 10,
+                background: 'var(--bg-surface-subtle)',
+                color: 'var(--text-primary)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+                lineHeight: 1.5,
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {snapshotData.markdown}
+            </pre>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-neutral btn-sm"
+                onClick={() => void navigator.clipboard?.writeText(snapshotData.markdown)}
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setSnapshotOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(activeLayer === 'sanctum' || layerConfig.includeSanctumNotes) && (
+        <>
+          <div className="panel-card">
+            <div className="panel-row">
+              <div>
+                <div className="row-title">Let this bot use memory</div>
+                <div className="row-sub">Saves what matters</div>
+              </div>
+              <PanelSwitch
+                checked={memoryEnabled}
+                ariaLabel="Let this bot use memory"
+                testId="memory-enabled-toggle"
+                onChange={(next) => void onToggleMemoryEnabled(next)}
+              />
+            </div>
+          </div>
 
       <div className="memory-toolbar">
         <div className="filter-pills" role="group" aria-label="Filter notes">
@@ -360,6 +721,8 @@ export function MemoryView({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

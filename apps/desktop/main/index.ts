@@ -368,8 +368,8 @@ function registerIpcHandlers(): void {
         if (typeof mainWindow.setTitleBarOverlay === 'function') {
           mainWindow.setTitleBarOverlay(
             theme === 'dark'
-              ? { color: '#1C1C1E', symbolColor: '#F2F2F5', height: 40 }
-              : { color: '#FFFFFF', symbolColor: '#1D1D1F', height: 40 },
+              ? { color: '#00000000', symbolColor: '#F2F2F5', height: 40 }
+              : { color: '#00000000', symbolColor: '#1D1D1F', height: 40 },
           );
         }
       } catch {
@@ -1183,6 +1183,67 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     );
   });
 
+  // --- v2.2 Pluggable Memory Layers (Sanctum, Songe, NeuroSleepNet) ---
+  ipcMain.handle('sanctum:get-memory-layers-status', async (_event, botId?: string) => {
+    const qs = botId ? `?botId=${encodeURIComponent(botId)}` : '';
+    return requireDaemon().httpRequest('GET', `/v1/memory-layers/status${qs}`);
+  });
+
+  ipcMain.handle(
+    'sanctum:set-bot-memory-layer',
+    async (_event, botId: string, memoryLayer: string, config?: Record<string, unknown>) => {
+      return requireDaemon().pipeRequest(
+        'PUT',
+        `/v1/bots/${encodeURIComponent(botId)}/memory-layer`,
+        { memoryLayer, ...(config ? { config } : {}) },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:set-thread-memory-layer',
+    async (_event, botId: string, threadId: string, memoryLayerOverride: string | null) => {
+      return requireDaemon().pipeRequest(
+        'PATCH',
+        `/v1/bots/${encodeURIComponent(botId)}/threads/${encodeURIComponent(threadId)}/memory-layer`,
+        { memoryLayerOverride },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:consolidate-memory-layer',
+    async (_event, botId: string, layer?: string, mode?: string) => {
+      return requireDaemon().pipeRequest(
+        'POST',
+        `/v1/bots/${encodeURIComponent(botId)}/memory-layer/consolidate`,
+        { ...(layer ? { layer } : {}), ...(mode ? { mode } : {}) },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:export-memory-layer',
+    async (_event, botId: string, layer?: string) => {
+      const qs = layer ? `?layer=${encodeURIComponent(layer)}` : '';
+      return requireDaemon().httpRequest(
+        'GET',
+        `/v1/bots/${encodeURIComponent(botId)}/memory-layer/export${qs}`,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:clear-memory-layer-data',
+    async (_event, botId: string, layer?: string) => {
+      const qs = layer ? `?layer=${encodeURIComponent(layer)}` : '';
+      return requireDaemon().pipeRequest(
+        'DELETE',
+        `/v1/bots/${encodeURIComponent(botId)}/memory-layer/data${qs}`,
+      );
+    },
+  );
+
   // --- Usage & Activity Log ---
   ipcMain.handle('sanctum:list-usage', async (_event, botId: string) => {
     return requireDaemon().httpRequest('GET', `/v1/bots/${encodeURIComponent(botId)}/usage`);
@@ -1193,6 +1254,14 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     return requireDaemon().httpRequest(
       'GET',
       `/v1/bots/${encodeURIComponent(botId)}/activity?limit=${safeLimit}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:list-traces', async (_event, botId: string, limit = 100) => {
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.min(500, Math.floor(limit)) : 100;
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/traces?limit=${safeLimit}`,
     );
   });
 

@@ -2544,6 +2544,26 @@ export function App() {
           <>
         {!selectedBot && <div className="window-drag-strip" aria-hidden="true" />}
         {selectedBot && (
+          <>
+            <div
+              className="chat-bg-layer"
+              data-testid="chat-bg-layer"
+              data-bg-kind={effectiveBackground.kind}
+              data-bg-preset={effectiveBackground.presetId ?? ''}
+              data-bg-image={effectiveBackground.imageFilename ?? ''}
+              style={getBackgroundLayerStyle(effectiveBackground, theme, resolvedImageUrl)}
+              aria-hidden="true"
+            />
+            <div
+              className="chat-bg-scrim"
+              data-testid="chat-bg-scrim"
+              data-bg-dim={String(effectiveBackground.dim ?? 0)}
+              style={getBackgroundScrimStyle(effectiveBackground, theme)}
+              aria-hidden="true"
+            />
+          </>
+        )}
+        {selectedBot && (
           <div className="chat-header-bar">
             {sidebarCollapsed && (
               <div className="chat-header-left">
@@ -2638,23 +2658,6 @@ export function App() {
           </div>
         ) : (
           <div className="chat-stage">
-            <div
-              className="chat-bg-layer"
-              data-testid="chat-bg-layer"
-              data-bg-kind={effectiveBackground.kind}
-              data-bg-preset={effectiveBackground.presetId ?? ''}
-              data-bg-image={effectiveBackground.imageFilename ?? ''}
-              style={getBackgroundLayerStyle(effectiveBackground, theme, resolvedImageUrl)}
-              aria-hidden="true"
-            />
-            <div
-              className="chat-bg-scrim"
-              data-testid="chat-bg-scrim"
-              data-bg-dim={String(effectiveBackground.dim ?? 0)}
-              style={getBackgroundScrimStyle(effectiveBackground, theme)}
-              aria-hidden="true"
-            />
-
             <WorkspaceIndicator
               activeSlot={activeSlot}
               threads={botThreads}
@@ -3394,7 +3397,11 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           onOfflineModeChanged={setOfflineMode}
           onBotCreated={(created) => {
-            setBots((prev) => (prev.some((b) => b.id === created.id) ? prev : [...prev, created]));
+            setBots((prev) =>
+              prev.some((b) => b.id === created.id)
+                ? prev.map((b) => (b.id === created.id ? created : b))
+                : [...prev, created],
+            );
             setSelectedBotId(created.id);
           }}
           onDataErased={() => {

@@ -1,7 +1,9 @@
 import type Database from 'better-sqlite3';
 import type { z } from 'zod';
 import {
+  isToolAllowedForBot,
   SUPERPOWER_IDS,
+  parseMemoryLayerConfig,
   type ActivityEvent,
   type Approval,
   type AutonomyLevel,
@@ -16,26 +18,35 @@ import {
   type IModelProvider,
   type Message,
   type ModelInfo,
+  type ModelProfile,
+  type ModelProfileTier,
   type ProtocolEvent,
   type ProviderId,
   type Run,
+  type RunTrace,
   type SearchResult,
   type SourceCitation,
   type SuperpowerId,
   type SuperpowerMode,
   type SuperpowerStatus,
+  type TaskProgress,
   type Thread,
   type ToolDefinition,
   type ToolInvocation,
   type ToolInvocationStatus,
   type TriggerKind,
   type UsageDaily,
+  type UserProfileEntry,
+  type MemoryCategory,
 } from '@sanctum/contracts';
 import {
+  formatNsnEvidenceBlock,
   formatSkillSummarySection,
   type CheckpointStore,
   type HostFolderSandbox,
+  type NsnMemoryClient,
   type RewindResult,
+  type SongeMemoryClient,
 } from '../capabilities/index.js';
 import {
   StorageError,
@@ -61,8 +72,27 @@ import {
   type UntrustedContentKind,
 } from '../security/index.js';
 import { MAX_ACTIVE_TOOLS_PER_TURN, selectModelTier } from './model-tiering.js';
-import type { LocalRuntimeRegistry } from '../providers/index.js';
-import { parseAndValidateToolCall } from './tool-call-parser.js';
+import {
+  assessModelSuitabilityForBot,
+  effectiveProfileConfig,
+  probeModelCapabilities,
+} from './model-profiles.js';
+import { UniversalLocalProvider, type LocalRuntimeRegistry } from '../providers/index.js';
+import {
+  createThinkingStreamFilter,
+  parseAndValidateToolCall,
+  stripThinkingTags,
+  truncateToolResult,
+} from './tool-call-parser.js';
+import {
+  buildTaskContract,
+  defaultDoneCheck,
+  formatStructuredError,
+  formatTaskContractBlock,
+  isProtectedTestOrCheckPath,
+  type DoneCheckFn,
+  type ExecutedToolEvidence,
+} from './task-loop.js';
 import { isToolInfrastructureError } from './tool-errors.js';
 import { composeBotPersona } from './role-persona.js';
 import {
@@ -183,6 +213,10 @@ export interface AgentHarnessOptions {
   readonly resolveMailSource?: (botId: string) => MailSource | null;
   /** Sandbox command runner + read-only git diff for the Coding Buddy role (spec/09 §6). */
   readonly codingServices?: CodingServices;
+  /** Optional NeuroSleepNet loopback sidecar client for `memoryLayer === 'neurosleepnet'`. */
+  readonly nsnMemoryClient?: NsnMemoryClient;
+  /** Optional Songe loopback proxy client for `memoryLayer === 'songe'`. */
+  readonly songeMemoryClient?: SongeMemoryClient;
 }
 
 interface PendingApprovalWaiter {
@@ -234,6 +268,8 @@ export class AgentHarness {
   private readonly researchServices?: ResearchServices;
   private readonly resolveMailSource?: (botId: string) => MailSource | null;
   private readonly codingServices?: CodingServices;
+  private readonly nsnMemoryClient?: NsnMemoryClient;
+  private readonly songeMemoryClient?: SongeMemoryClient;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -293,6 +329,8 @@ export class AgentHarness {
     this.researchServices = options.researchServices;
     this.resolveMailSource = options.resolveMailSource;
     this.codingServices = options.codingServices;
+    this.nsnMemoryClient = options.nsnMemoryClient;
+    this.songeMemoryClient = options.songeMemoryClient;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -458,6 +496,74 @@ export class AgentHarness {
 
   public setProvider(provider: IModelProvider): void {
     this.providers.set(provider.providerId, provider);
+  }
+
+  public listModelProfiles(): ModelProfile[] {
+    return this.repos.modelProfiles.list();
+  }
+
+  public getModelProfile(providerId: ProviderId, modelId: string): ModelProfile | null {
+    return this.repos.modelProfiles.get(providerId, modelId);
+  }
+
+  public overrideModelProfile(
+    providerId: ProviderId,
+    modelId: string,
+    override: {
+      userOverrideTier?: ModelProfileTier | null;
+      userOverrideContextLength?: number | null;
+    },
+  ): ModelProfile | null {
+    return this.repos.modelProfiles.setOverride(providerId, modelId, override);
+  }
+
+  public getBotModelWarning(botId: string): string | null {
+    const bot = this.repos.bots.getById(botId);
+    if (!bot) return null;
+    const profile = this.repos.modelProfiles.get(bot.providerId, bot.modelId);
+    if (!profile) return null;
+    return assessModelSuitabilityForBot(profile, bot.roleId ?? 'custom');
+  }
+
+  /**
+   * Run the empirical 4-check capability test for a model using the SAME single-job
+   * inference queue as all bot runs, then save the profile.
+   */
+  public async testAndSaveModelProfile(
+    providerId: ProviderId,
+    modelId: string,
+    signal?: AbortSignal,
+  ): Promise<ModelProfile> {
+    const provider = this.providers.get(providerId);
+    if (!provider) {
+      throw new StorageError('not_found', `Model provider "${providerId}" is not configured.`);
+    }
+    const controller = new AbortController();
+    const effectiveSignal = signal ?? controller.signal;
+    const probeId = `probe_${crypto.randomUUID().slice(0, 12)}`;
+    const acquired = await this.acquireInferenceSlot(probeId, effectiveSignal);
+    if (!acquired || effectiveSignal.aborted) {
+      throw new StorageError('conflict', 'Model capability probe aborted before starting.');
+    }
+    try {
+      const measured = await probeModelCapabilities(provider, providerId, modelId, effectiveSignal);
+      const saved = this.repos.modelProfiles.upsert(measured);
+      this.auditLog.append('model_profile_tested', {
+        providerId,
+        modelId,
+        tier: saved.tier,
+        contextLength: saved.contextLength,
+        scores: {
+          validJson: saved.validJsonScore,
+          toolChoice: saved.toolChoiceScore,
+          instruction: saved.instructionScore,
+          multiStep: saved.multiStepScore,
+        },
+      });
+      return saved;
+    } finally {
+      this.releaseInferenceSlot();
+    }
   }
 
   public async listModels(): Promise<ModelInfo[]> {
@@ -810,10 +916,75 @@ export class AgentHarness {
     return this.repos.memories.delete(memoryId);
   }
 
+  // --- Shared User Profile & Task Progress (v2.1) ---
+
+  public createUserProfileMemory(input: {
+    category: MemoryCategory;
+    content: string;
+    pinned?: boolean;
+  }): UserProfileEntry {
+    const entry = this.repos.userProfile.create({
+      category: input.category,
+      content: this.scrubText(input.content),
+      pinned: input.pinned,
+    });
+    this.auditLog.append('user_profile_created', { id: entry.id, category: entry.category });
+    return entry;
+  }
+
+  public listUserProfileMemories(): UserProfileEntry[] {
+    return this.repos.userProfile.list();
+  }
+
+  public deleteUserProfileMemory(id: string): boolean {
+    return this.repos.userProfile.delete(id);
+  }
+
+  public getTaskProgress(threadId: string, botId: string): TaskProgress | null {
+    return this.repos.taskProgress.get(threadId, botId);
+  }
+
+  public getContextLengthOverride(): number | null {
+    const row = this.repos.settings.get('context_length_override');
+    if (!row) return null;
+    try {
+      const parsed: unknown = JSON.parse(row.valueJson);
+      return typeof parsed === 'number' && Number.isFinite(parsed) && parsed >= 1024
+        ? Math.floor(parsed)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public setContextLengthOverride(contextLength: number | null): void {
+    if (contextLength === null) {
+      this.repos.settings.set('context_length_override', null);
+      return;
+    }
+    const clamped = Math.max(1024, Math.min(262_144, Math.floor(contextLength)));
+    this.repos.settings.set('context_length_override', clamped);
+  }
+
+  private resolveEffectiveContextLength(modelContextLength: number): number {
+    const override = this.getContextLengthOverride();
+    const detected =
+      Number.isFinite(modelContextLength) && modelContextLength > 0 ? modelContextLength : 8192;
+    return override ? Math.min(override, detected) : detected;
+  }
+
   // --- Activity & Usage ---
 
   public listActivityEvents(botId: string, limit = 100): ActivityEvent[] {
     return this.repos.activityEvents.listByBot(botId, limit);
+  }
+
+  public listRunTraces(botId: string, limit = 100): RunTrace[] {
+    return this.repos.runTraces.listByBot(botId, limit);
+  }
+
+  public listRunTracesByRun(runId: string): RunTrace[] {
+    return this.repos.runTraces.listByRun(runId);
   }
 
   public listUsageDaily(botId: string): UsageDaily[] {
@@ -888,6 +1059,8 @@ export class AgentHarness {
       research?: ResearchRunOptions;
       inbox?: InboxRunOptions;
       coding?: CodeRunOptions;
+      doneCheck?: DoneCheckFn;
+      protectTestFiles?: boolean;
     },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
@@ -950,6 +1123,8 @@ export class AgentHarness {
         research: options?.research,
         inbox: options?.inbox,
         coding: options?.coding,
+        doneCheck: options?.doneCheck,
+        protectTestFiles: options?.protectTestFiles,
       },
     );
 
@@ -974,6 +1149,8 @@ export class AgentHarness {
       research?: ResearchRunOptions & { jobId?: string };
       inbox?: InboxRunOptions;
       coding?: CodeRunOptions;
+      doneCheck?: DoneCheckFn;
+      protectTestFiles?: boolean;
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -1031,6 +1208,8 @@ export class AgentHarness {
       options?.research,
       options?.inbox,
       options?.coding,
+      options?.doneCheck,
+      options?.protectTestFiles,
     );
 
     this.activeRuns.set(run.id, {
@@ -1578,14 +1757,21 @@ export class AgentHarness {
       prioritizedTools.unshift(readSkillTool);
     }
 
-    const filteredTools =
-      bot?.roleId === 'assistant'
-        ? prioritizedTools.filter((t) => isAssistantToolAllowed(t.name, bot.roleSettings))
-        : prioritizedTools;
+    const roleId = bot?.roleId ?? 'custom';
+    const filteredTools = prioritizedTools.filter((t) =>
+      roleId === 'assistant'
+        ? isAssistantToolAllowed(t.name, bot?.roleSettings) ||
+          isToolAllowedForBot(roleId, t.name, bot?.roleSettings, t.riskClass)
+        : isToolAllowedForBot(roleId, t.name, bot?.roleSettings, t.riskClass),
+    );
+    const allowedKnownTools = new Map<string, HarnessTool>();
+    for (const t of filteredTools) {
+      allowedKnownTools.set(t.name, t);
+    }
 
     return {
       activeTools: filteredTools.slice(0, maxTools),
-      allKnownTools,
+      allKnownTools: allowedKnownTools,
     };
   }
 
@@ -1604,6 +1790,8 @@ export class AgentHarness {
     researchOptions?: ResearchRunOptions & { jobId?: string },
     inboxOptions?: InboxRunOptions,
     codingOptions?: CodeRunOptions,
+    doneCheck?: DoneCheckFn,
+    protectTestFiles?: boolean,
   ): Promise<Run> {
     const acquired = await this.acquireInferenceSlot(runId, externalSignal);
     if (!acquired || externalSignal.aborted) {
@@ -1661,9 +1849,20 @@ export class AgentHarness {
         return this.repos.runs.updateStatus(runId, 'failed', 'Bot not found.')!;
       }
 
-      const provider =
+      const threadForMemory = this.repos.threads.getById(threadId);
+      const activeMemoryLayer = threadForMemory?.memoryLayerOverride ?? bot.memoryLayer ?? 'sanctum';
+      const memoryLayerConfig = parseMemoryLayerConfig(bot.memoryLayerConfigJson);
+
+      let provider =
         this.runtimeRegistry?.resolveForBot(bot, Object.fromEntries(this.providers)) ??
         this.providers.get(bot.providerId);
+      if (activeMemoryLayer === 'songe') {
+        provider = new UniversalLocalProvider({
+          runtimeId: 'songe_proxy',
+          kind: 'openai-compatible',
+          baseUrl: this.songeMemoryClient?.getBaseUrl() ?? memoryLayerConfig.songeBaseUrl,
+        });
+      }
       if (!provider) {
         this.repos.bots.update(botId, { status: 'failed' });
         return this.repos.runs.updateStatus(
@@ -1745,10 +1944,19 @@ export class AgentHarness {
           options: codingOptions,
           wasTimedOut: () => timedOut,
           runTimeoutMs: timeouts.runTimeoutMs,
+          pauseRunTimer,
+          startRunTimer,
         });
       }
 
       let activeModelId = bot.modelId;
+      if (activeMemoryLayer === 'songe' && this.songeMemoryClient) {
+        activeModelId = await this.songeMemoryClient
+          .resolveModelId(memoryLayerConfig, bot.modelId)
+          .catch(() => memoryLayerConfig.songePublicModel ?? bot.modelId);
+      } else if (activeMemoryLayer === 'songe' && memoryLayerConfig.songePublicModel) {
+        activeModelId = memoryLayerConfig.songePublicModel;
+      }
       let usedBackupModel = false;
       const canFallbackToBackup = (): boolean =>
         !usedBackupModel && Boolean(bot.backupModelId) && bot.backupModelId !== activeModelId;
@@ -1783,32 +1991,113 @@ export class AgentHarness {
           throw capErr;
         }
       }
-      const tier = selectModelTier(caps);
-      const maxTools = Math.min(tier.maxTools, MAX_ACTIVE_TOOLS_PER_TURN);
+      const savedProfile = this.repos.modelProfiles.get(bot.providerId, activeModelId);
+      const profileCfg = savedProfile ? effectiveProfileConfig(savedProfile) : null;
+      const effectiveContextLength = this.resolveEffectiveContextLength(
+        profileCfg ? profileCfg.contextLength : caps.contextLength,
+      );
+      const fallbackTier = selectModelTier({ ...caps, contextLength: effectiveContextLength });
+      const maxSteps = profileCfg ? profileCfg.maxSteps : fallbackTier.maxSteps;
+      const maxTools = Math.min(
+        profileCfg ? profileCfg.maxTools : fallbackTier.maxTools,
+        MAX_ACTIVE_TOOLS_PER_TURN,
+      );
+      const profileGuidance =
+        profileCfg?.promptStyle === 'code_driven_blanks'
+          ? '\n\nExecution Mode (Basic): Take one small step at a time and fill in only the requested fields.'
+          : profileCfg?.promptStyle === 'single_step_tools'
+            ? '\n\nExecution Mode (Standard): Pick one tool at a time and verify its output before the next step.'
+            : '';
       const { activeTools, allKnownTools } = await this.resolveToolsForBotRun(
         botId,
         maxTools,
         runSignal,
       );
-      const toolDefs: ToolDefinition[] = caps.tools
-        ? activeTools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            parameters: t.parameters,
-          }))
-        : [];
+      const toolDefs: ToolDefinition[] = activeTools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      }));
+      const forceJsonToolFallback = !caps.tools && toolDefs.length > 0;
 
-      // Build system prompt with ranked per-bot memories (<= 1,500 tokens)
-      const { memories } = this.repos.memories.selectForPrompt(
-        botId,
-        queryText,
-        this.memoryPromptBudgetTokens,
-      );
+      // Build system prompt with ranked per-bot memories (<= 1,500 tokens) + shared user profile
+      // When an external memory layer (Songe or NeuroSleepNet) is active, bypass Sanctum's
+      // built-in bot_memories by default unless includeSanctumNotes is explicitly enabled.
+      const includeSanctumNotes =
+        activeMemoryLayer === 'sanctum' || memoryLayerConfig.includeSanctumNotes;
+      const { memories } = includeSanctumNotes
+        ? this.repos.memories.selectForPrompt(
+            botId,
+            queryText,
+            this.memoryPromptBudgetTokens,
+          )
+        : { memories: [] };
+      const sharedProfile = includeSanctumNotes
+        ? this.repos.userProfile.selectForPrompt(queryText, 500)
+        : [];
+      let nsnEvidenceSection = '';
+      if (activeMemoryLayer === 'neurosleepnet' && this.nsnMemoryClient) {
+        const nsnStartMs = Date.now();
+        try {
+          const pack = await this.nsnMemoryClient.retrieveEvidencePack({
+            botId,
+            threadId,
+            query: this.scrubText(queryText),
+            tokenBudget: memoryLayerConfig.nsnTokenBudget,
+            signal: runSignal,
+          });
+          nsnEvidenceSection = formatNsnEvidenceBlock(pack);
+          this.repos.runTraces.append({
+            runId,
+            botId,
+            threadId,
+            kind: 'tool_call',
+            stage: 'memory:nsn_retrieve',
+            modelId: activeModelId,
+            toolName: 'nsn_retrieve',
+            toolResultText: `${pack.itemCount} item(s), ${pack.tokenCount} tokens`,
+            durationMs: Date.now() - nsnStartMs,
+            ok: true,
+          });
+        } catch (err) {
+          this.repos.runTraces.append({
+            runId,
+            botId,
+            threadId,
+            kind: 'tool_call',
+            stage: 'memory:nsn_retrieve',
+            modelId: activeModelId,
+            toolName: 'nsn_retrieve',
+            durationMs: Date.now() - nsnStartMs,
+            ok: false,
+            errorText: this.scrubText(err instanceof Error ? err.message : String(err)),
+          });
+        }
+      }
+      const sharedProfileSection =
+        sharedProfile.length > 0
+          ? `\n\nShared user profile (applies across all bots):\n${sharedProfile
+              .map((m) => `- [${m.category}] ${m.content}`)
+              .join('\n')}`
+          : '';
       const memorySection =
         memories.length > 0
           ? `\n\nKnown memories about the user and context:\n${memories
               .map((m) => `- [${m.category}] ${m.content}`)
               .join('\n')}`
+          : '';
+      const priorProgress = this.repos.taskProgress.get(threadId, botId);
+      const progressSection =
+        priorProgress &&
+        priorProgress.status !== 'completed' &&
+        (priorProgress.completedSteps.length > 0 || priorProgress.deadEnds.length > 0)
+          ? `\n\nResumed task progress (do not repeat completed steps or dead ends):\n` +
+            (priorProgress.completedSteps.length > 0
+              ? `Completed:\n${priorProgress.completedSteps.map((s) => `- ${s}`).join('\n')}\n`
+              : '') +
+            (priorProgress.deadEnds.length > 0
+              ? `Dead ends to avoid:\n${priorProgress.deadEnds.map((d) => `- ${d}`).join('\n')}`
+              : '')
           : '';
       const verificationRule =
         '\n\nTool Verification Rule: Never claim you read, created, edited, or deleted a file, searched or read the web, saved a memory, created a routine, or used an app unless a tool call in this run actually executed and returned a valid result.';
@@ -1834,13 +2123,20 @@ export class AgentHarness {
         const memSug = detectMemorySuggestion(queryText, Boolean(runRow?.tainted));
         assistantSection = `\n\n${modeInfo.promptAddendum}${memSug ? `\n${memSug.promptLine}` : ''}`;
       }
+      const freshRunForTrigger = this.repos.runs.getById(runId);
+      const contractGoalText =
+        freshRunForTrigger?.triggerKind === 'handoff'
+          ? 'Respond to the handoff message concisely.'
+          : queryText;
+      const taskContract = buildTaskContract(bot.roleId ?? 'custom', contractGoalText);
+      const taskContractSection = `\n\n${formatTaskContractBlock(taskContract)}`;
       const systemPrompt = bot.isChiefOfStaff
         ? `${CHIEF_OF_STAFF_INSTRUCTIONS}${
             bot.instructions && bot.instructions.trim() && bot.instructions.trim() !== CHIEF_OF_STAFF_INSTRUCTIONS
               ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
               : ''
-          }${memorySection}${verificationRule}`
-        : `${composeBotPersona(bot)}${assistantSection}${memorySection}${skillsSection}${folderContextSection}${sandboxContextSection}${verificationRule}`;
+          }${sharedProfileSection}${memorySection}${nsnEvidenceSection}${progressSection}${profileGuidance}${taskContractSection}${verificationRule}`
+        : `${composeBotPersona(bot)}${assistantSection}${sharedProfileSection}${memorySection}${nsnEvidenceSection}${progressSection}${profileGuidance}${skillsSection}${folderContextSection}${sandboxContextSection}${taskContractSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -1866,11 +2162,10 @@ export class AgentHarness {
         }
       }
 
-      if (bot.roleId === 'assistant') {
-        const compacted = compactConversationHistory(messages, caps.contextLength);
-        if (compacted.compacted) {
-          messages.splice(0, messages.length, ...compacted.messages);
-        }
+      // Trim conversation history at 70% of effective context length for ALL bots
+      const compacted = compactConversationHistory(messages, effectiveContextLength);
+      if (compacted.compacted) {
+        messages.splice(0, messages.length, ...compacted.messages);
       }
 
       // Deterministic slash command activation (/search, /read, /files, /memory, /help)
@@ -1884,9 +2179,223 @@ export class AgentHarness {
           tool: HarnessTool,
           toolArgs: Record<string, unknown>,
           hint: string,
-        ) => {
+        ): Promise<'ok' | 'aborted'> => {
           const callId = `slash_${crypto.randomUUID().slice(0, 12)}`;
-          const summary = tool.summarize ? tool.summarize(toolArgs) : `Called ${tool.name}`;
+          const baseSummary = this.scrubText(
+            tool.summarize ? tool.summarize(toolArgs) : `Called ${tool.name}`,
+          );
+
+          // Route slash commands through SecurityGate (same single enforcement point as tool calls)
+          const freshBot = this.repos.bots.getById(botId) ?? bot;
+          const freshThread = this.repos.threads.getById(threadId);
+          const effectiveAutonomyLevel =
+            freshThread?.approvalLevelSnapshot ?? freshBot.autonomyLevel;
+          const freshRun = this.repos.runs.getById(runId);
+          const runTainted = freshRun?.tainted ?? false;
+          const matchingPriorSideEffect =
+            EXTERNAL_SIDE_EFFECT_RISK_CLASSES.has(tool.riskClass) &&
+            priorSideEffects.some(
+              (sfx) => sfx.toolName === tool.name || sfx.riskClass === tool.riskClass,
+            );
+          const firstAppUsePending = Boolean(
+            tool.integrationId && !this.repos.firstAppUse.hasApproved(botId, tool.integrationId),
+          );
+          const dateUtc = new Date().toISOString().slice(0, 10);
+          const sendUsedToday =
+            tool.riskClass === 'send'
+              ? this.repos.sendUsageDaily.get(botId, dateUtc).usedCount
+              : 0;
+
+          const decision = this.securityGate.evaluateCall({
+            autonomyLevel: effectiveAutonomyLevel,
+            allowSendAsUser: freshBot.allowSendAsUser,
+            sendPolicy: freshBot.sendPolicy,
+            sendDailyLimit: freshBot.sendDailyLimit,
+            sendUsedToday,
+            firstAppUsePending,
+            askBeforeContactingBots: freshBot.askBeforeContactingBots,
+            runTainted,
+            riskClass: tool.riskClass,
+            toolName: tool.name,
+            args: toolArgs,
+            priorSideEffectExecuted: matchingPriorSideEffect,
+            ...(tool.powerId !== undefined ? { powerId: tool.powerId } : {}),
+          });
+
+          if (decision.decision === 'deny') {
+            const deniedSummary = this.scrubText(decision.reason);
+            this.repos.toolInvocations.create({
+              callId,
+              runId,
+              threadId,
+              botId,
+              toolName: tool.name,
+              powerId: tool.powerId ?? 'general',
+              summary: deniedSummary,
+              status: 'denied',
+              finishedAt: new Date().toISOString(),
+            });
+            this.auditLog.append(
+              'tool_denied',
+              { callId, toolName: tool.name, reason: deniedSummary, via: 'slash_command' },
+              { botId, runId },
+            );
+            this.emitThreadEvent(threadId, {
+              type: 'tool_call_finished',
+              threadId,
+              botId,
+              runId,
+              callId,
+              toolName: tool.name,
+              ...(tool.powerId ? { powerId: tool.powerId } : {}),
+              ok: false,
+              status: 'denied',
+              summary: deniedSummary,
+            });
+            messages.push({
+              role: 'user',
+              content: `[Slash command /${cmd} denied (${tool.name}): ${deniedSummary}]\nExplain concisely to the user that this action was blocked by permissions.`,
+            });
+            return 'ok';
+          }
+
+          let finalArgs = toolArgs;
+
+          if (decision.decision === 'ask') {
+            const approval = this.repos.approvals.create({
+              runId,
+              botId,
+              callId,
+              riskCategory: decision.riskCategory,
+              toolName: tool.name,
+              argsJson: this.scrubText(JSON.stringify(toolArgs)),
+              argsSha256: decision.argsSha256,
+              summaryText: baseSummary,
+            });
+
+            this.repos.runs.updateStatus(runId, 'waiting_approval');
+            this.repos.bots.update(botId, { status: 'needs_you' });
+            this.auditLog.append(
+              'approval_requested',
+              {
+                approvalId: approval.id,
+                toolName: tool.name,
+                riskCategory: decision.riskCategory,
+                runTainted,
+                reason: decision.reason,
+                via: 'slash_command',
+              },
+              { botId, runId },
+            );
+
+            pauseRunTimer();
+            const approvalPromise = this.waitForApproval(approval.id, runId, runSignal);
+            this.emitThreadEvent(threadId, {
+              type: 'approval_requested',
+              threadId,
+              botId,
+              runId,
+              approval,
+            });
+            this.emitThreadEvent(threadId, {
+              type: 'run_status_changed',
+              threadId,
+              botId,
+              runId,
+              status: 'waiting_approval',
+            });
+            this.emitThreadEvent(threadId, {
+              type: 'bot_status_changed',
+              threadId,
+              botId,
+              status: 'needs_you',
+            });
+
+            const resolution = await approvalPromise;
+            if (!runSignal.aborted && resolution.decision !== 'aborted') {
+              startRunTimer();
+            }
+            if (runSignal.aborted || resolution.decision === 'aborted') {
+              return 'aborted';
+            }
+
+            if (resolution.decision === 'denied' || resolution.decision === 'expired') {
+              const deniedSummary = `${baseSummary} (${resolution.decision})`;
+              this.repos.toolInvocations.create({
+                callId,
+                runId,
+                threadId,
+                botId,
+                toolName: tool.name,
+                powerId: tool.powerId ?? 'general',
+                summary: deniedSummary,
+                status: 'denied',
+                detailJson: this.scrubText(JSON.stringify({ args: toolArgs })),
+                finishedAt: new Date().toISOString(),
+              });
+              this.emitThreadEvent(threadId, {
+                type: 'tool_call_finished',
+                threadId,
+                botId,
+                runId,
+                callId,
+                toolName: tool.name,
+                ...(tool.powerId ? { powerId: tool.powerId } : {}),
+                ok: false,
+                status: 'denied',
+                summary: deniedSummary,
+              });
+              this.repos.runs.updateStatus(runId, 'running');
+              this.repos.bots.update(botId, { status: 'working' });
+              messages.push({
+                role: 'user',
+                content: `[Slash command /${cmd} was ${resolution.decision} by the user (${tool.name})]\nAcknowledge concisely without retrying.`,
+              });
+              return 'ok';
+            }
+
+            if (resolution.decision === 'edited_approved' && resolution.editedArgs) {
+              finalArgs = resolution.editedArgs;
+            }
+            const resolvedApproval = this.repos.approvals.getById(approval.id);
+            if (!resolvedApproval) {
+              throw new StorageError('invalid_approval_binding', 'Approval record disappeared.');
+            }
+            const verify = this.securityGate.verifyAndConsumeApproval(resolvedApproval, {
+              runId,
+              callId,
+              args: finalArgs,
+            });
+            if (!verify.ok) {
+              messages.push({
+                role: 'user',
+                content: `[Slash command /${cmd} approval verification failed closed (${verify.code}): ${verify.reason}]`,
+              });
+              return 'ok';
+            }
+            if (firstAppUsePending && tool.integrationId) {
+              this.repos.firstAppUse.markApproved(botId, tool.integrationId);
+            }
+            this.repos.runs.updateStatus(runId, 'running');
+            this.repos.bots.update(botId, { status: 'working' });
+            this.emitThreadEvent(threadId, {
+              type: 'run_status_changed',
+              threadId,
+              botId,
+              runId,
+              status: 'running',
+            });
+            this.emitThreadEvent(threadId, {
+              type: 'bot_status_changed',
+              threadId,
+              botId,
+              status: 'working',
+            });
+          }
+
+          const summary = this.scrubText(
+            tool.summarize ? tool.summarize(finalArgs) : `Called ${tool.name}`,
+          );
           const inv = this.repos.toolInvocations.create({
             runId,
             threadId,
@@ -1896,7 +2405,7 @@ export class AgentHarness {
             powerId: tool.powerId ?? 'web_search',
             summary,
             status: 'running',
-            detailJson: JSON.stringify({ args: toolArgs }),
+            detailJson: this.scrubText(JSON.stringify({ args: finalArgs })),
           });
           this.emitThreadEvent(threadId, {
             type: 'tool_call_started',
@@ -1909,8 +2418,8 @@ export class AgentHarness {
             summary,
           });
           try {
-            const rawOut = await tool.execute(toolArgs, {
-              bot,
+            const rawOut = await tool.execute(finalArgs, {
+              bot: freshBot,
               threadId,
               runId,
               callId,
@@ -1922,7 +2431,9 @@ export class AgentHarness {
             }
             this.repos.toolInvocations.complete(inv.id, {
               status: 'completed',
-              detailJson: JSON.stringify({ args: toolArgs, output: scrubbedOut.slice(0, 12_000) }),
+              detailJson: this.scrubText(
+                JSON.stringify({ args: finalArgs, output: scrubbedOut.slice(0, 12_000) }),
+              ),
             });
             this.emitThreadEvent(threadId, {
               type: 'tool_call_finished',
@@ -1944,10 +2455,10 @@ export class AgentHarness {
               content: `[Slash command /${cmd} executed ${tool.name}]\n${wrapped}\n\n${hint}`,
             });
           } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
+            const errMsg = this.scrubText(err instanceof Error ? err.message : String(err));
             this.repos.toolInvocations.complete(inv.id, {
               status: 'failed',
-              detailJson: JSON.stringify({ args: toolArgs, error: errMsg }),
+              detailJson: this.scrubText(JSON.stringify({ args: finalArgs, error: errMsg })),
             });
             this.emitThreadEvent(threadId, {
               type: 'tool_call_finished',
@@ -1966,15 +2477,17 @@ export class AgentHarness {
               content: `[Slash command /${cmd} failed (${tool.name}): ${errMsg}]\nExplain the failure concisely to the user without making up results.`,
             });
           }
+          return 'ok';
         };
 
+        let slashOutcome: 'ok' | 'aborted' = 'ok';
         if ((cmd === 'search' || cmd === 'web') && cmdArg) {
           const mcpSearchTool = [...allKnownTools.values()].find(
             (t) => t.name.startsWith('mcp_') && /search/i.test(t.name),
           );
           const searchTool = mcpSearchTool ?? allKnownTools.get('web_search');
           if (searchTool) {
-            await runSlashTool(
+            slashOutcome = await runSlashTool(
               searchTool,
               { query: cmdArg },
               `Answer the user's query "${cmdArg}" concisely using the live search results above and include source links.`,
@@ -1989,7 +2502,7 @@ export class AgentHarness {
         } else if (cmd === 'read' && cmdArg) {
           const readTool = allKnownTools.get('web_read');
           if (readTool) {
-            await runSlashTool(
+            slashOutcome = await runSlashTool(
               readTool,
               { url: cmdArg },
               `Summarize the key information from ${cmdArg} concisely.`,
@@ -1998,7 +2511,7 @@ export class AgentHarness {
         } else if (cmd === 'files') {
           const filesTool = cmdArg ? allKnownTools.get('search_files') : allKnownTools.get('list_dir');
           if (filesTool) {
-            await runSlashTool(
+            slashOutcome = await runSlashTool(
               filesTool,
               cmdArg ? { query: cmdArg } : {},
               'Summarize the matching files concisely for the user.',
@@ -2007,7 +2520,7 @@ export class AgentHarness {
         } else if (cmd === 'memory' && cmdArg) {
           const memTool = allKnownTools.get('memory_save');
           if (memTool) {
-            await runSlashTool(
+            slashOutcome = await runSlashTool(
               memTool,
               { category: 'fact', content: cmdArg },
               'Confirm concisely that the note was saved to memory.',
@@ -2020,14 +2533,25 @@ export class AgentHarness {
               'List Sanctum slash commands concisely: /search <query> (search the internet), /read <url> (read a webpage), /files [query] (search/list workspace files), /memory <note> (save to memory), /help (show commands).',
           });
         }
+
+        if (slashOutcome === 'aborted' || runSignal.aborted) {
+          return timedOut
+            ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
+            : this.finishStopped(runId, botId, threadId);
+        }
       }
 
       let lastCallSignature: string | null = null;
       let consecutiveRepeats = 0;
       let repairRetriesUsed = 0;
+      let doneCheckTries = 0;
+      const doneErrorCounts = new Map<string, number>();
       const errorRepeatCounts = new Map<string, number>();
+      const executedEvidence: ExecutedToolEvidence[] = [];
+      const effectiveDoneCheck = doneCheck ?? defaultDoneCheck;
+      const enforceTestProtection = Boolean(protectTestFiles || bot.roleId === 'coding_buddy');
 
-      for (let step = 0; step < tier.maxSteps; step++) {
+      for (let step = 0; step < maxSteps; step++) {
         if (runSignal.aborted) {
           return timedOut
             ? this.finishTimedOut(runId, botId, threadId, timeouts.runTimeoutMs)
@@ -2035,27 +2559,67 @@ export class AgentHarness {
         }
 
         const scrubbedPromptMessages = this.scrubChatMessages(messages);
-        const invokeStreamChat = (modelId: string) =>
-          provider.streamChat(
-            {
-              model: modelId,
-              messages: scrubbedPromptMessages,
-              tools: toolDefs.length > 0 ? toolDefs : undefined,
-            },
-            (delta) => {
-              if (delta.type === 'text' && delta.text) {
+        const isSimpleAssistantChat = bot.roleId === 'assistant' && !bot.isChiefOfStaff;
+        const invokeStreamChat = (modelId: string) => {
+          const thinkFilter = createThinkingStreamFilter();
+          const currentRunForLearn = this.repos.runs.getById(runId);
+          const songeHeaders =
+            activeMemoryLayer === 'songe'
+              ? (this.songeMemoryClient?.buildProxyHeaders({
+                  botId,
+                  threadId,
+                  tainted: Boolean(currentRunForLearn?.tainted),
+                  autoLearn: memoryLayerConfig.songeAutoLearn,
+                }) ?? {
+                  'x-session-id': `${botId}:${threadId}`,
+                  ...(currentRunForLearn?.tainted || !memoryLayerConfig.songeAutoLearn
+                    ? { 'x-songe-learn': 'off' }
+                    : {}),
+                })
+              : undefined;
+          return provider
+            .streamChat(
+              {
+                model: modelId,
+                messages: scrubbedPromptMessages,
+                tools: toolDefs.length > 0 ? toolDefs : undefined,
+                ...(isSimpleAssistantChat ? { think: false } : {}),
+                ...(this.getContextLengthOverride() ? { numCtx: effectiveContextLength } : {}),
+                ...(forceJsonToolFallback ? { forceJsonToolFallback: true } : {}),
+                ...(songeHeaders ? { extraHeaders: songeHeaders } : {}),
+              },
+              (delta) => {
+                if (delta.type === 'text' && delta.text) {
+                  const cleanChunk = thinkFilter.push(delta.text);
+                  if (cleanChunk) {
+                    this.emitThreadEvent(threadId, {
+                      type: 'token_delta',
+                      threadId,
+                      botId,
+                      runId,
+                      text: this.scrubText(cleanChunk),
+                    });
+                  }
+                }
+              },
+              runSignal,
+            )
+            .then((res) => {
+              const tail = thinkFilter.flush();
+              if (tail) {
                 this.emitThreadEvent(threadId, {
                   type: 'token_delta',
                   threadId,
                   botId,
                   runId,
-                  text: this.scrubText(delta.text),
+                  text: this.scrubText(tail),
                 });
               }
-            },
-            runSignal,
-          );
+              return res;
+            });
+        };
 
+        const llmStartMs = Date.now();
         let turn;
         try {
           turn = await invokeStreamChat(activeModelId);
@@ -2064,9 +2628,41 @@ export class AgentHarness {
             activateBackupModel(chatErr);
             turn = await invokeStreamChat(activeModelId);
           } else {
+            this.repos.runTraces.append({
+              runId,
+              botId,
+              threadId,
+              kind: 'llm_turn',
+              stage: `chat:step_${step + 1}`,
+              modelId: activeModelId,
+              promptJson: this.scrubText(JSON.stringify(scrubbedPromptMessages)).slice(0, 16_000),
+              retryCount: repairRetriesUsed,
+              durationMs: Date.now() - llmStartMs,
+              ok: false,
+              errorText: this.scrubText(chatErr instanceof Error ? chatErr.message : String(chatErr)),
+            });
             throw chatErr;
           }
         }
+        const llmDurationMs = Date.now() - llmStartMs;
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `chat:step_${step + 1}`,
+          modelId: activeModelId,
+          promptJson: this.scrubText(JSON.stringify(scrubbedPromptMessages)).slice(0, 16_000),
+          replyText: this.scrubText(turn.content).slice(0, 16_000),
+          thinkingText: turn.thinking ? this.scrubText(turn.thinking).slice(0, 8_000) : null,
+          toolArgsJson:
+            turn.toolCalls.length > 0
+              ? this.scrubText(JSON.stringify(turn.toolCalls)).slice(0, 8_000)
+              : null,
+          retryCount: repairRetriesUsed,
+          durationMs: llmDurationMs,
+          ok: turn.finishReason !== 'aborted',
+        });
 
         this.repos.runs.incrementStep(
           runId,
@@ -2086,9 +2682,89 @@ export class AgentHarness {
             : this.finishStopped(runId, botId, threadId);
         }
 
-        // No tool calls -> final assistant reply
+        // No tool calls -> run code-level done check before accepting final reply
         if (turn.toolCalls.length === 0) {
-          const finalText = this.scrubText(turn.content.trim() || 'Done.');
+          const strippedReply = stripThinkingTags(turn.content);
+          const check = await effectiveDoneCheck({
+            roleId: bot.roleId ?? 'custom',
+            queryText,
+            replyText: strippedReply,
+            toolInvocations: executedEvidence,
+            step,
+          });
+
+          if (!check.ok) {
+            doneCheckTries += 1;
+            const formattedErr = formatStructuredError(check);
+            const errKey = `${check.expected}\u0000${check.seen}`;
+            const sameErrCount = (doneErrorCounts.get(errKey) ?? 0) + 1;
+            doneErrorCounts.set(errKey, sameErrCount);
+
+            this.repos.runTraces.append({
+              runId,
+              botId,
+              threadId,
+              kind: 'retry',
+              stage: `done_check:try_${doneCheckTries}`,
+              modelId: activeModelId,
+              replyText: this.scrubText(strippedReply).slice(0, 4000),
+              retryCount: doneCheckTries,
+              durationMs: 0,
+              ok: false,
+              errorText: this.scrubText(formattedErr),
+            });
+
+            if (doneCheckTries >= 3 || sameErrCount >= 2 || check.retryable === false) {
+              this.repos.taskProgress.appendDeadEnd(threadId, botId, taskContract.goal, `${check.where}: ${check.seen}`);
+              this.repos.taskProgress.upsert({ threadId, botId, goal: taskContract.goal, status: 'needs_you' });
+              const reasonPrefix =
+                sameErrCount >= 2
+                  ? 'Stopped after seeing the same verification error twice.'
+                  : `Stopped after ${doneCheckTries} attempts without passing verification.`;
+              const askUserText = this.scrubText(
+                `${reasonPrefix}\n\n${formattedErr}\n\nHow would you like me to proceed?`,
+              );
+              const askMsg = this.repos.messages.append({
+                threadId,
+                runId,
+                senderType: 'bot',
+                senderBotId: botId,
+                contentMd: askUserText,
+              });
+              this.emitThreadEvent(threadId, {
+                type: 'message_created',
+                threadId,
+                botId,
+                runId,
+                message: askMsg,
+              });
+              const completed = this.repos.runs.updateStatus(runId, 'completed')!;
+              this.repos.bots.update(botId, { status: 'needs_you' });
+              this.emitThreadEvent(threadId, {
+                type: 'run_status_changed',
+                threadId,
+                botId,
+                runId,
+                status: 'completed',
+              });
+              this.emitThreadEvent(threadId, {
+                type: 'bot_status_changed',
+                threadId,
+                botId,
+                status: 'needs_you',
+              });
+              return completed;
+            }
+
+            messages.push({ role: 'assistant', content: strippedReply || '(empty)' });
+            messages.push({
+              role: 'user',
+              content: `Verification check failed (try ${doneCheckTries}/3):\n${formattedErr}\n\nFix this and try again.`,
+            });
+            continue;
+          }
+
+          const finalText = this.scrubText(strippedReply || 'Done.');
           const botMsg = this.repos.messages.append({
             threadId,
             runId,
@@ -2105,6 +2781,28 @@ export class AgentHarness {
           });
 
           const completed = this.repos.runs.updateStatus(runId, 'completed')!;
+          if (
+            activeMemoryLayer === 'neurosleepnet' &&
+            this.nsnMemoryClient &&
+            !completed.tainted
+          ) {
+            void this.nsnMemoryClient
+              .recordTurn({
+                botId,
+                threadId,
+                userText: this.scrubText(queryText),
+                assistantText: finalText,
+              })
+              .catch(() => undefined);
+          }
+          if (priorProgress || executedEvidence.length > 0) {
+            this.repos.taskProgress.upsert({
+              threadId,
+              botId,
+              goal: taskContract.goal,
+              status: 'completed',
+            });
+          }
           this.repos.bots.update(botId, { status: 'idle' });
           this.emitThreadEvent(threadId, {
             type: 'run_status_changed',
@@ -2153,6 +2851,22 @@ export class AgentHarness {
           const parsed = parseAndValidateToolCall(tc, tool);
           if (!parsed.ok) {
             repairRetriesUsed += 1;
+            this.repos.runTraces.append({
+              runId,
+              botId,
+              threadId,
+              kind: 'retry',
+              stage: `tool_repair:${tc.name}`,
+              modelId: activeModelId,
+              toolName: tc.name,
+              toolArgsJson: this.scrubText(
+                tc.rawArguments ?? JSON.stringify(tc.arguments ?? {}),
+              ).slice(0, 4_000),
+              retryCount: repairRetriesUsed,
+              durationMs: 0,
+              ok: false,
+              errorText: this.scrubText(parsed.error),
+            });
             this.repos.activityEvents.append({
               botId,
               runId,
@@ -2256,6 +2970,42 @@ export class AgentHarness {
               status: 'needs_you',
             });
             return completed;
+          }
+
+          // 2b. Protected test/check file guard (bot cannot edit tests or checks that judge it)
+          if (
+            enforceTestProtection &&
+            (tool.name === 'edit_file' || tool.name === 'create_file' || tool.name === 'delete_file') &&
+            typeof parsed.arguments.path === 'string' &&
+            isProtectedTestOrCheckPath(parsed.arguments.path)
+          ) {
+            const guardErr = formatStructuredError({
+              expected: 'Edits only to implementation files, never tests or verification checks',
+              seen: `Attempted to modify protected test/check file "${parsed.arguments.path}"`,
+              where: `${tool.name}:${parsed.arguments.path}`,
+            });
+            this.repos.toolInvocations.create({
+              callId: tc.id,
+              runId,
+              threadId,
+              botId,
+              toolName: tool.name,
+              powerId: tool.powerId ?? 'general',
+              summary: `Blocked edit to protected test file ${parsed.arguments.path}`,
+              status: 'denied',
+              finishedAt: new Date().toISOString(),
+            });
+            this.auditLog.append(
+              'tool_denied',
+              { callId: tc.id, toolName: tool.name, reason: guardErr },
+              { botId, runId },
+            );
+            messages.push({
+              role: 'tool',
+              toolCallId: tc.id,
+              content: `Error:\n${guardErr}`,
+            });
+            continue;
           }
 
           // 3. SecurityGate evaluation (reads per-chat approval snapshot, send policy, command allowlist, first app use, persistent run taint, & rerun side-effect guard)
@@ -2543,6 +3293,7 @@ export class AgentHarness {
           let toolOk = true;
           let infraFailure = false;
           let invocationMeta: ToolInvocationMeta | undefined;
+          const toolExecStartMs = Date.now();
           const toolController = new AbortController();
           const onRunAbortForTool = () => toolController.abort();
           runSignal.addEventListener('abort', onRunAbortForTool, { once: true });
@@ -2767,6 +3518,21 @@ export class AgentHarness {
             checkpointId,
             citationsJson: scrubbedCitationsJson,
           });
+          this.repos.runTraces.append({
+            runId,
+            botId,
+            threadId,
+            kind: 'tool_call',
+            stage: `tool:${tool.name}`,
+            modelId: activeModelId,
+            toolName: tool.name,
+            toolArgsJson: this.scrubText(JSON.stringify(finalArgs)).slice(0, 8_000),
+            toolResultText: toolOutput.slice(0, 16_000),
+            retryCount: parsed.repaired ? 1 : 0,
+            durationMs: Date.now() - toolExecStartMs,
+            ok: toolOk,
+            errorText: toolOk ? null : toolOutput.slice(0, 1_000),
+          });
 
           this.repos.usageDaily.recordDelta({
             botId,
@@ -2815,10 +3581,31 @@ export class AgentHarness {
             citationsJson: scrubbedCitationsJson,
           });
 
+          executedEvidence.push({
+            toolName: tool.name,
+            ok: toolOk,
+            args: finalArgs,
+            result: toolOutput.slice(0, 2000),
+          });
+          if (toolOk) {
+            this.repos.taskProgress.appendStep(threadId, botId, taskContract.goal, summary);
+          } else {
+            this.repos.taskProgress.appendDeadEnd(
+              threadId,
+              botId,
+              taskContract.goal,
+              `${tool.name} failed: ${toolOutput.slice(0, 140)}`,
+            );
+          }
+
+          const maxToolResultChars = Math.max(
+            2000,
+            Math.min(8000, Math.floor((caps.contextLength || 8192) * 0.6)),
+          );
           messages.push({
             role: 'tool',
             toolCallId: tc.id,
-            content: toolOutput,
+            content: truncateToolResult(toolOutput, maxToolResultChars),
           });
 
           // 6. Fail-fast: infrastructure errors and repeated identical errors end the run.
@@ -2843,7 +3630,7 @@ export class AgentHarness {
         runId,
         senderType: 'bot',
         senderBotId: botId,
-        contentMd: `I reached my step limit (${tier.maxSteps} steps) for this turn. Let me know if you want me to continue.`,
+        contentMd: `I reached my step limit (${maxSteps} steps) for this turn. Let me know if you want me to continue.`,
       });
       this.emitThreadEvent(threadId, {
         type: 'message_created',
@@ -2946,22 +3733,60 @@ export class AgentHarness {
       );
     }
     const services = this.researchServices!;
+    const RESEARCH_JSON_STAGES = new Set(['plan', 'queries', 'extract']);
     const complete: ResearchComplete = async (system, user, o) => {
-      const res = await provider.streamChat(
-        {
-          model: bot.modelId,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          temperature: o.temperature,
-          maxTokens: o.maxTokens,
-          numCtx: 4096,
-        },
-        () => {},
-        o.signal,
-      );
-      return res.content;
+      const stageMatch = /^\[stage:([^\]]+)\]/i.exec(system);
+      const stage = stageMatch?.[1] ?? 'research';
+      const t0 = Date.now();
+      const promptMsgs: ChatMessage[] = [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ];
+      try {
+        const res = await provider.streamChat(
+          {
+            model: bot.modelId,
+            messages: promptMsgs,
+            temperature: o.temperature,
+            maxTokens: o.maxTokens,
+            numCtx: this.getContextLengthOverride() ?? undefined,
+            think: false,
+            ...(RESEARCH_JSON_STAGES.has(stage)
+              ? { responseFormat: { type: 'json_object' as const } }
+              : {}),
+          },
+          () => {},
+          o.signal,
+        );
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `research:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          replyText: this.scrubText(res.content).slice(0, 16_000),
+          thinkingText: res.thinking ? this.scrubText(res.thinking).slice(0, 8_000) : null,
+          durationMs: Date.now() - t0,
+          ok: res.finishReason !== 'aborted',
+        });
+        return res.content;
+      } catch (err) {
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `research:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          durationMs: Date.now() - t0,
+          ok: false,
+          errorText: this.scrubText(err instanceof Error ? err.message : String(err)),
+        });
+        throw err;
+      }
     };
     const pipeline = new ResearchPipeline({
       repos: this.repos,
@@ -3059,21 +3884,57 @@ export class AgentHarness {
       );
     }
     const complete: InboxComplete = async (system, user, o) => {
-      const res = await provider.streamChat(
-        {
-          model: bot.modelId,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          temperature: o.temperature,
-          maxTokens: o.maxTokens,
-          numCtx: 4096,
-        },
-        () => {},
-        o.signal,
-      );
-      return res.content;
+      const stageMatch = /^\[stage:([^\]]+)\]/i.exec(system);
+      const stage = stageMatch?.[1] ?? 'inbox';
+      const t0 = Date.now();
+      const promptMsgs: ChatMessage[] = [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ];
+      try {
+        const res = await provider.streamChat(
+          {
+            model: bot.modelId,
+            messages: promptMsgs,
+            temperature: o.temperature,
+            maxTokens: o.maxTokens,
+            numCtx: this.getContextLengthOverride() ?? undefined,
+            ...(stage === 'inbox_classify'
+              ? { responseFormat: { type: 'json_object' as const } }
+              : {}),
+          },
+          () => {},
+          o.signal,
+        );
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `inbox:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          replyText: this.scrubText(res.content).slice(0, 16_000),
+          thinkingText: res.thinking ? this.scrubText(res.thinking).slice(0, 8_000) : null,
+          durationMs: Date.now() - t0,
+          ok: res.finishReason !== 'aborted',
+        });
+        return res.content;
+      } catch (err) {
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `inbox:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          durationMs: Date.now() - t0,
+          ok: false,
+          errorText: this.scrubText(err instanceof Error ? err.message : String(err)),
+        });
+        throw err;
+      }
     };
     const pipeline = new InboxPipeline({
       repos: this.repos,
@@ -3119,6 +3980,8 @@ export class AgentHarness {
     options?: CodeRunOptions;
     wasTimedOut: () => boolean;
     runTimeoutMs: number;
+    pauseRunTimer: () => void;
+    startRunTimer: () => void;
   }): Promise<Run> {
     const { runId, bot, threadId, provider, signal } = p;
     const botId = bot.id;
@@ -3131,23 +3994,62 @@ export class AgentHarness {
         'Forge needs a working folder first. Pick a working folder in Bot Settings > Working Folder and try again.',
       );
     }
+    const CODING_JSON_STAGES = new Set(['code_plan', 'code_edit', 'code_review']);
     const complete: CodingComplete = async (system, user, o) => {
-      const res = await provider.streamChat(
-        {
-          model: bot.modelId,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          temperature: o.temperature,
-          maxTokens: o.maxTokens,
-          numCtx: 4096,
-        },
-        () => {},
-        o.signal,
-      );
-      return res.content;
+      const stageMatch = /^\[stage:([^\]]+)\]/i.exec(system);
+      const stage = stageMatch?.[1] ?? 'coding';
+      const t0 = Date.now();
+      const promptMsgs: ChatMessage[] = [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ];
+      try {
+        const res = await provider.streamChat(
+          {
+            model: bot.modelId,
+            messages: promptMsgs,
+            temperature: o.temperature,
+            maxTokens: o.maxTokens,
+            numCtx: this.getContextLengthOverride() ?? undefined,
+            think: false,
+            ...(CODING_JSON_STAGES.has(stage)
+              ? { responseFormat: { type: 'json_object' as const } }
+              : {}),
+          },
+          () => {},
+          o.signal,
+        );
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `coding:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          replyText: this.scrubText(res.content).slice(0, 16_000),
+          thinkingText: res.thinking ? this.scrubText(res.thinking).slice(0, 8_000) : null,
+          durationMs: Date.now() - t0,
+          ok: res.finishReason !== 'aborted',
+        });
+        return res.content;
+      } catch (err) {
+        this.repos.runTraces.append({
+          runId,
+          botId,
+          threadId,
+          kind: 'llm_turn',
+          stage: `coding:${stage}`,
+          modelId: bot.modelId,
+          promptJson: this.scrubText(JSON.stringify(promptMsgs)).slice(0, 16_000),
+          durationMs: Date.now() - t0,
+          ok: false,
+          errorText: this.scrubText(err instanceof Error ? err.message : String(err)),
+        });
+        throw err;
+      }
     };
+    let forgeEditSeq = 0;
     const pipeline = new CodingPipeline({
       repos: this.repos,
       services: this.codingServices,
@@ -3159,6 +4061,133 @@ export class AgentHarness {
       emit: (u) =>
         this.emitThreadEvent(threadId, { type: 'stage.update', threadId, botId, runId, ...u }),
       onTaint: () => this.repos.runs.markTainted(runId),
+      requestEditApproval: async ({ edits, combinedDiff }) => {
+        const freshBot = this.repos.bots.getById(botId) ?? bot;
+        const freshThread = this.repos.threads.getById(threadId);
+        const effectiveAutonomyLevel =
+          freshThread?.approvalLevelSnapshot ?? freshBot.autonomyLevel;
+        const freshRun = this.repos.runs.getById(runId);
+        const runTainted = freshRun?.tainted ?? false;
+        const files = edits.map((e) => e.relPath);
+        const safeDiff = this.scrubText(combinedDiff);
+        const approvalArgs: Record<string, unknown> = {
+          files,
+          diff: safeDiff.slice(0, 12_000),
+        };
+
+        const gateDecision = this.securityGate.evaluateCall({
+          autonomyLevel: effectiveAutonomyLevel,
+          allowSendAsUser: freshBot.allowSendAsUser,
+          sendPolicy: freshBot.sendPolicy,
+          sendDailyLimit: freshBot.sendDailyLimit,
+          runTainted,
+          riskClass: 'bot_local_write',
+          toolName: 'edit_file',
+          args: approvalArgs,
+          powerId: 'write_files',
+        });
+        if (gateDecision.decision === 'deny') {
+          this.auditLog.append(
+            'tool_denied',
+            { toolName: 'edit_file', files, reason: gateDecision.reason },
+            { botId, runId },
+          );
+          return 'denied';
+        }
+
+        forgeEditSeq += 1;
+        const callId = `forge_edit_${forgeEditSeq}`;
+        const fileList = files.join(', ');
+        const summaryText = this.scrubText(
+          `Apply edits to ${fileList}:\n\`\`\`diff\n${safeDiff.slice(0, 4000)}\n\`\`\``,
+        );
+        const approval = this.repos.approvals.create({
+          runId,
+          botId,
+          callId,
+          riskCategory: 'run',
+          toolName: 'edit_file',
+          argsJson: this.scrubText(JSON.stringify(approvalArgs)),
+          argsSha256: gateDecision.argsSha256,
+          summaryText,
+        });
+
+        this.repos.runs.updateStatus(runId, 'waiting_approval');
+        this.repos.bots.update(botId, { status: 'needs_you' });
+        this.auditLog.append(
+          'approval_requested',
+          {
+            approvalId: approval.id,
+            toolName: 'edit_file',
+            riskCategory: 'run',
+            files,
+            runTainted,
+            reason: 'Forge requires diff approval before writing files.',
+          },
+          { botId, runId },
+        );
+
+        p.pauseRunTimer();
+        const approvalPromise = this.waitForApproval(approval.id, runId, signal);
+
+        this.emitThreadEvent(threadId, {
+          type: 'approval_requested',
+          threadId,
+          botId,
+          runId,
+          approval,
+        });
+        this.emitThreadEvent(threadId, {
+          type: 'run_status_changed',
+          threadId,
+          botId,
+          runId,
+          status: 'waiting_approval',
+        });
+        this.emitThreadEvent(threadId, {
+          type: 'bot_status_changed',
+          threadId,
+          botId,
+          status: 'needs_you',
+        });
+
+        const resolution = await approvalPromise;
+        if (!signal.aborted && resolution.decision !== 'aborted') {
+          p.startRunTimer();
+        }
+        if (signal.aborted || resolution.decision === 'aborted') {
+          return 'aborted';
+        }
+
+        this.repos.runs.updateStatus(runId, 'running');
+        this.repos.bots.update(botId, { status: 'working' });
+        this.emitThreadEvent(threadId, {
+          type: 'run_status_changed',
+          threadId,
+          botId,
+          runId,
+          status: 'running',
+        });
+        this.emitThreadEvent(threadId, {
+          type: 'bot_status_changed',
+          threadId,
+          botId,
+          status: 'working',
+        });
+
+        if (resolution.decision === 'denied' || resolution.decision === 'expired') {
+          return 'denied';
+        }
+
+        const resolvedApproval = this.repos.approvals.getById(approval.id);
+        if (!resolvedApproval) return 'denied';
+        const verify = this.securityGate.verifyAndConsumeApproval(resolvedApproval, {
+          runId,
+          callId,
+          args: resolution.editedArgs ?? approvalArgs,
+        });
+        return verify.ok ? 'approved' : 'denied';
+      },
     });
     this.auditLog.append('coding_session_started', { mode: p.options?.mode ?? 'auto' }, { botId, runId });
     const result = await pipeline.run(p.queryText, p.options);

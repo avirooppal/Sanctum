@@ -476,6 +476,7 @@ describe('T-06: Carried-Over Sanctum Capabilities (RAG, OCR/STT, Plan Mode, Chec
           sendPolicy: 'ask_each_time',
           sendDailyLimit: 10,
           backupModelId: null,
+          memoryLayer: 'sanctum',
           createdAt: '',
           updatedAt: '',
         },

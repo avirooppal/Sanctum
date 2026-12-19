@@ -62,3 +62,19 @@ Every ticket must pass before moving to `in review`:
 1. All acceptance criteria commands in `spec/07-implementation-plan.md` pass with output captured.
 2. Zero new lint/type errors and zero boundary violations.
 3. No secrets, temporary files, or edits to `reference/sanctum/` in `git status`.
+
+---
+
+## 6. Harness Map (Where Things Live)
+
+- **Shared engine & queue:** `packages/core/harness/agent-harness.ts` (single-job FIFO `inferenceQueue`, traces, slash commands, role routing).
+- **Task contracts, done checks & test-edit guard:** `packages/core/harness/task-loop.ts` (`GOAL`/`CONSTRAINTS`/`DONE_WHEN`, `EXPECTED/SEEN/WHERE` errors, max 3 tries, 2x same-error breaker, `isProtectedTestOrCheckPath`).
+- **Tool parsing, thinking filter & truncation:** `packages/core/harness/tool-call-parser.ts` (`stripThinkingTags`, `createThinkingStreamFilter`, `truncateToolResult`, strict JSON schema validation).
+- **Model capability probe & profiles:** `packages/core/harness/model-profiles.ts` (4-check empirical probe, `Basic`/`Standard`/`Advanced`, weak-model warnings, user overrides).
+- **Bot workflows:** `assistant-role.ts` (Sage), `coding-pipeline.ts` (Forge: diff approval + folder lock + tests), `inbox-pipeline.ts` (Dawn: one-by-one classify -> draft, zero send/delete), `research-pipeline.ts` (Scout: verbatim quote verification + stage resume).
+- **Role tool allowlists & schemas:** `packages/contracts/roles.ts` (`isToolAllowedForBot`), `packages/contracts/domain.ts`, `packages/contracts/interfaces.ts`.
+- **Runtime adapters & JSON fallback:** `packages/core/providers/{ollama-provider,lmstudio-provider,loopback-openai-provider,universal-local-provider,structured-fallback}.ts`.
+- **Security & taint:** `packages/core/security/{security-gate,taint,audit-log,secret-scrubber,secrets-vault}.ts`.
+- **Storage & migrations (`001`–`013`):** `packages/core/storage/{database,repositories}.ts` and `packages/core/storage/migrations/` (`run_traces`, `user_profile_memories`, `task_progress`, `model_profiles`).
+- **Trace UI & daemon API:** `apps/daemon/server.ts` (`/v1/bots/:id/traces`, `/v1/runs/:id/traces`), `apps/desktop/renderer/components/panel/ActivityLogView.tsx`.
+- **Live harness eval:** `scripts/eval-harness-live.mjs` (`npm run eval:harness-live -- <model1> [model2 ...]`, 300s timeout, PASS/FAIL/TIMEOUT).

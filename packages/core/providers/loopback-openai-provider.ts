@@ -13,6 +13,12 @@ import {
   isTransientHttpStatus,
   isTransientNetworkError,
 } from './loopback.js';
+import {
+  applyStructuredToolFallback,
+  injectToolPromptIntoMessages,
+  probeOpenAiContextLength,
+  toOpenAiResponseFormat,
+} from './structured-fallback.js';
 
 export interface LoopbackOpenAiProviderOptions {
   readonly baseUrl: string;
@@ -121,11 +127,18 @@ export class LoopbackOpenAiProvider implements IModelProvider {
   }
 
   public async getCapabilities(model: string): Promise<ModelCapabilities> {
+    const contextLength = await probeOpenAiContextLength(
+      (suffix) => this.buildUrl(suffix),
+      this.buildHeaders(),
+      this.fetchFn,
+      model,
+      this.providerId === 'lmstudio' ? 'lmstudio' : 'openai-compatible',
+    );
     return {
       tools: true,
-      vision: /vision|llava|vl\b/i.test(model),
-      thinking: /qwen3|r1\b|reason|think/i.test(model),
-      contextLength: 32768,
+      vision: false,
+      thinking: false,
+      contextLength,
       sizeBytes: 0,
     };
   }
@@ -148,7 +161,22 @@ export class LoopbackOpenAiProvider implements IModelProvider {
       };
     }
 
-    const messages = req.messages.map((m) => {
+    const allowNativeTools = req.forceJsonToolFallback !== true;
+    return this.streamChatInternal(req, onDelta, signal, allowNativeTools);
+  }
+
+  private async streamChatInternal(
+    req: ChatRequest,
+    onDelta: (delta: StreamDelta) => void,
+    signal: AbortSignal,
+    allowNativeTools: boolean,
+  ): Promise<TurnResult> {
+    const effectiveMessages =
+      allowNativeTools || !req.tools || req.tools.length === 0
+        ? req.messages
+        : injectToolPromptIntoMessages(req.messages, req.tools);
+
+    const messages = effectiveMessages.map((m) => {
       if (m.role === 'tool') {
         return {
           role: 'tool',
@@ -174,7 +202,7 @@ export class LoopbackOpenAiProvider implements IModelProvider {
     });
 
     const tools =
-      req.tools && req.tools.length > 0
+      allowNativeTools && req.tools && req.tools.length > 0
         ? req.tools.map((t) => ({
             type: 'function',
             function: {
@@ -185,10 +213,12 @@ export class LoopbackOpenAiProvider implements IModelProvider {
           }))
         : undefined;
 
+    const responseFormat = toOpenAiResponseFormat(req.responseFormat);
     const body = JSON.stringify({
       model: req.model,
       messages,
       ...(tools ? { tools } : {}),
+      ...(responseFormat ? { response_format: responseFormat } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
       ...(req.maxTokens !== undefined ? { max_tokens: req.maxTokens } : {}),
       stream: true,
@@ -216,6 +246,14 @@ export class LoopbackOpenAiProvider implements IModelProvider {
         });
 
         if (!res.ok) {
+          if (
+            allowNativeTools &&
+            req.tools &&
+            req.tools.length > 0 &&
+            (res.status === 400 || res.status === 422 || res.status === 501)
+          ) {
+            return this.streamChatInternal(req, onDelta, signal, false);
+          }
           if (
             !emittedAnyDelta &&
             attempt < this.maxPreDeltaRetries &&
@@ -352,7 +390,7 @@ export class LoopbackOpenAiProvider implements IModelProvider {
               ? 'length'
               : 'stop';
 
-        return {
+        const baseResult: TurnResult = {
           content,
           ...(thinking ? { thinking } : {}),
           toolCalls,
@@ -362,6 +400,7 @@ export class LoopbackOpenAiProvider implements IModelProvider {
             completionTokens: completionTokens || Math.max(1, Math.ceil(content.length / 4)),
           },
         };
+        return applyStructuredToolFallback(req.tools, baseResult, onDelta);
       } catch (err) {
         if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return {

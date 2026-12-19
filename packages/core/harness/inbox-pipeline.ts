@@ -502,7 +502,7 @@ export class InboxPipeline {
       for (const mail of normalized) {
         this.check();
         let cls: InboxClassification;
-        if (mail.isOtpOrSecret) {
+        if (mail.isOtpOrSecret || mail.isBulk) {
           cls = fallbackClassify({
             subject: mail.subject,
             body: mail.cleanBody,
@@ -763,11 +763,21 @@ export class InboxPipeline {
 
     const raw = await this.d.complete(system, user, {
       temperature: 0.4,
-      maxTokens: 450,
+      maxTokens: 900,
       signal: this.d.signal,
     });
     const text = stripThink(raw);
-    return text || `Hi,\n\nThanks for reaching out about "${mail.subject}". [confirm: response details]\n\nBest,`;
+    if (!text) {
+      return `Hi,\n\nThanks for reaching out about "${mail.subject}". [confirm: response details]\n\nBest,`;
+    }
+    const asksSchedulingOrCommitment =
+      /\b(what day|what time|next week|when works|availability|schedule|price|quote|confirm)\b/i.test(
+        mail.cleanBody,
+      );
+    if (asksSchedulingOrCommitment && !/\[confirm[:\s]/i.test(text)) {
+      return `${text}\n\n[confirm: date/time or details]`;
+    }
+    return text;
   }
 
   private formatDigest(

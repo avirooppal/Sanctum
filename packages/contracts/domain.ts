@@ -71,6 +71,69 @@ export type ChatBackground = z.infer<typeof ChatBackgroundSchema>;
 export const BotVoiceProviderSchema = z.enum(['none', 'browser', 'local_tts']);
 export type BotVoiceProvider = z.infer<typeof BotVoiceProviderSchema>;
 
+// --- v2.2 Pluggable Memory Layers (Sanctum built-in, Songe, NeuroSleepNet) ---
+export const MEMORY_LAYER_IDS = ['sanctum', 'songe', 'neurosleepnet'] as const;
+export const MemoryLayerIdSchema = z.enum(MEMORY_LAYER_IDS);
+export type MemoryLayerId = z.infer<typeof MemoryLayerIdSchema>;
+
+export const NsnProfileSchema = z.enum(['minimal', 'semantic_onnx', 'graph']);
+export type NsnProfile = z.infer<typeof NsnProfileSchema>;
+
+export const MemoryLayerConfigSchema = z.object({
+  includeSanctumNotes: z.boolean().default(false),
+  nsnProfile: NsnProfileSchema.default('minimal'),
+  nsnTokenBudget: z.number().int().min(128).max(4096).default(900),
+  nsnBaseUrl: z.string().default('http://127.0.0.1:7614'),
+  songeBaseUrl: z.string().default('http://127.0.0.1:7613'),
+  songePublicModel: z.string().nullable().default(null),
+  songeAutoLearn: z.boolean().default(true),
+});
+export type MemoryLayerConfig = z.infer<typeof MemoryLayerConfigSchema>;
+
+export const DEFAULT_MEMORY_LAYER_CONFIG: MemoryLayerConfig = {
+  includeSanctumNotes: false,
+  nsnProfile: 'minimal',
+  nsnTokenBudget: 900,
+  nsnBaseUrl: 'http://127.0.0.1:7614',
+  songeBaseUrl: 'http://127.0.0.1:7613',
+  songePublicModel: null,
+  songeAutoLearn: true,
+};
+
+export function parseMemoryLayerConfig(raw: string | null | undefined): MemoryLayerConfig {
+  if (!raw) return { ...DEFAULT_MEMORY_LAYER_CONFIG };
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const res = MemoryLayerConfigSchema.safeParse(parsed);
+    return res.success ? res.data : { ...DEFAULT_MEMORY_LAYER_CONFIG };
+  } catch {
+    return { ...DEFAULT_MEMORY_LAYER_CONFIG };
+  }
+}
+
+export const MemoryLayerServiceStatusSchema = z.object({
+  id: MemoryLayerIdSchema,
+  label: z.string().min(1),
+  available: z.boolean(),
+  running: z.boolean(),
+  installed: z.boolean().default(true),
+  url: z.string().nullable().default(null),
+  version: z.string().nullable().default(null),
+  detail: z.string().nullable().default(null),
+  models: z.array(z.string()).default([]),
+  stats: z.record(z.string(), z.unknown()).default({}),
+});
+export type MemoryLayerServiceStatus = z.infer<typeof MemoryLayerServiceStatusSchema>;
+
+export const MemoryConsolidationResultSchema = z.object({
+  ok: z.boolean(),
+  layer: MemoryLayerIdSchema,
+  mode: z.string().default('default'),
+  summary: z.string(),
+  detail: z.record(z.string(), z.unknown()).default({}),
+});
+export type MemoryConsolidationResult = z.infer<typeof MemoryConsolidationResultSchema>;
+
 export const BotSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -101,6 +164,8 @@ export const BotSchema = z.object({
   roleId: RoleIdSchema.optional(),
   roleVersion: z.number().int().nullable().optional(),
   roleSettings: RoleSettingsSchema.nullable().optional(),
+  memoryLayer: MemoryLayerIdSchema.default('sanctum'),
+  memoryLayerConfigJson: z.string().nullable().optional(),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -122,6 +187,7 @@ export const ThreadSchema = z.object({
   maxTurnsPerMsg: z.number().int().positive().default(8),
   maxPingPong: z.number().int().positive().default(2),
   approvalLevelSnapshot: AutonomyLevelSchema.nullable().default(null),
+  memoryLayerOverride: MemoryLayerIdSchema.nullable().default(null),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -513,7 +579,14 @@ export const ToolInvocationSchema = z.object({
 export type ToolInvocation = z.infer<typeof ToolInvocationSchema>;
 
 // --- v1.3.1 Auto-Managed Local Companions ---
-export const COMPANION_NAMES = ['docker', 'searxng', 'firecrawl', 'bot_image'] as const;
+export const COMPANION_NAMES = [
+  'docker',
+  'searxng',
+  'firecrawl',
+  'bot_image',
+  'songe',
+  'neurosleepnet',
+] as const;
 export const CompanionNameSchema = z.enum(COMPANION_NAMES);
 export type CompanionName = z.infer<typeof CompanionNameSchema>;
 
@@ -611,6 +684,7 @@ export const NewBotDefaultsSchema = z.object({
   workingFolderPath: z.string().nullable().default(null),
   askBeforeContactingBots: z.boolean().default(true),
   computerEnabled: z.boolean().default(true),
+  memoryLayer: MemoryLayerIdSchema.default('sanctum'),
 });
 export type NewBotDefaults = z.infer<typeof NewBotDefaultsSchema>;
 
@@ -723,3 +797,76 @@ export const AskUserChoicePayloadSchema = z.object({
   allowCustom: z.boolean().default(true),
 });
 export type AskUserChoicePayload = z.infer<typeof AskUserChoicePayloadSchema>;
+
+// --- v2.1 Run Traces (prompt, reply, tool call, result, retries, duration) ---
+export const RunTraceKindSchema = z.enum(['llm_turn', 'tool_call', 'retry']);
+export type RunTraceKind = z.infer<typeof RunTraceKindSchema>;
+
+export const RunTraceSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  botId: z.string().min(1),
+  threadId: z.string().min(1),
+  seq: z.number().int().nonnegative(),
+  kind: RunTraceKindSchema,
+  stage: z.string().nullable().optional(),
+  modelId: z.string().nullable().optional(),
+  promptJson: z.string().nullable().optional(),
+  replyText: z.string().nullable().optional(),
+  thinkingText: z.string().nullable().optional(),
+  toolName: z.string().nullable().optional(),
+  toolArgsJson: z.string().nullable().optional(),
+  toolResultText: z.string().nullable().optional(),
+  retryCount: z.number().int().nonnegative().default(0),
+  durationMs: z.number().int().nonnegative().default(0),
+  ok: z.boolean().default(true),
+  errorText: z.string().nullable().optional(),
+  createdAt: IsoTimestampSchema,
+});
+export type RunTrace = z.infer<typeof RunTraceSchema>;
+
+// --- v2.1 Shared User Profile & Persistent Task Progress ---
+export const UserProfileEntrySchema = z.object({
+  id: z.string().min(1),
+  category: MemoryCategorySchema,
+  content: z.string().min(1).max(MAX_MEMORY_CHARS),
+  pinned: z.boolean().default(false),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type UserProfileEntry = z.infer<typeof UserProfileEntrySchema>;
+
+export const TaskProgressStatusSchema = z.enum(['active', 'completed', 'needs_you']);
+export type TaskProgressStatus = z.infer<typeof TaskProgressStatusSchema>;
+
+export const TaskProgressSchema = z.object({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+  botId: z.string().min(1),
+  goal: z.string().min(1),
+  completedSteps: z.array(z.string()),
+  deadEnds: z.array(z.string()),
+  status: TaskProgressStatusSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type TaskProgress = z.infer<typeof TaskProgressSchema>;
+
+// --- v2.1 Empirical Model Profiles (test-driven Basic / Standard / Advanced) ---
+export const ModelProfileTierSchema = z.enum(['basic', 'standard', 'advanced']);
+export type ModelProfileTier = z.infer<typeof ModelProfileTierSchema>;
+
+export const ModelProfileSchema = z.object({
+  providerId: ProviderIdSchema,
+  modelId: z.string().min(1),
+  contextLength: z.number().int().positive(),
+  validJsonScore: z.number().min(0).max(1),
+  toolChoiceScore: z.number().min(0).max(1),
+  instructionScore: z.number().min(0).max(1),
+  multiStepScore: z.number().min(0).max(1),
+  tier: ModelProfileTierSchema,
+  userOverrideTier: ModelProfileTierSchema.nullable().optional(),
+  userOverrideContextLength: z.number().int().positive().nullable().optional(),
+  testedAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+});
+export type ModelProfile = z.infer<typeof ModelProfileSchema>;

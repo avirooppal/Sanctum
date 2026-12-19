@@ -156,12 +156,110 @@ function closeUnbalancedDelimiters(input: string): string {
 }
 
 /**
+ * Strip inline thinking/reasoning blocks emitted by local reasoning models
+ * (`<think>...</think>`, unclosed `<think>...`, `<|thought|>...<|/thought|>`,
+ * `[THINK]...[/THINK]`, `<reasoning>...</reasoning>`).
+ */
+export function stripThinkingTags(text: string): string {
+  if (!text) return '';
+  let out = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\|thought\|>[\s\S]*?<\|\/thought\|>/gi, '')
+    .replace(/\[THINK\][\s\S]*?\[\/THINK\]/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '');
+  // If prompt template injected an opening <think> tag, strip leading reasoning up to orphan </think>
+  out = out.replace(/^[\s\S]*?<\/think>/i, '');
+  // If truncated mid-thought (unclosed opening tag), strip from the opening tag to end
+  out = out
+    .replace(/<think>[\s\S]*$/gi, '')
+    .replace(/<\|thought\|>[\s\S]*$/gi, '')
+    .replace(/\[THINK\][\s\S]*$/gi, '')
+    .replace(/<reasoning>[\s\S]*$/gi, '');
+  return out.trim();
+}
+
+/**
+ * Stateful streaming filter that suppresses `<think>...</think>` content from
+ * streamed text deltas without leaking partial tags to the UI.
+ */
+export function createThinkingStreamFilter(): {
+  push: (chunk: string) => string;
+  flush: () => string;
+} {
+  let inThink = false;
+  let carry = '';
+  const OPEN_TAG = '<think>';
+  const CLOSE_TAG = '</think>';
+
+  return {
+    push(chunk: string): string {
+      carry += chunk;
+      let emitted = '';
+      while (carry.length > 0) {
+        if (inThink) {
+          const closeIdx = carry.toLowerCase().indexOf(CLOSE_TAG);
+          if (closeIdx === -1) {
+            // Keep only tail that could be a partial </think>
+            carry = carry.slice(-(CLOSE_TAG.length - 1));
+            break;
+          }
+          carry = carry.slice(closeIdx + CLOSE_TAG.length);
+          inThink = false;
+        } else {
+          const openIdx = carry.toLowerCase().indexOf(OPEN_TAG);
+          if (openIdx === -1) {
+            const safeLen = Math.max(0, carry.length - (OPEN_TAG.length - 1));
+            if (safeLen > 0) {
+              emitted += carry.slice(0, safeLen);
+              carry = carry.slice(safeLen);
+            }
+            break;
+          }
+          if (openIdx > 0) {
+            emitted += carry.slice(0, openIdx);
+          }
+          carry = carry.slice(openIdx + OPEN_TAG.length);
+          inThink = true;
+        }
+      }
+      return emitted;
+    },
+    flush(): string {
+      if (inThink) {
+        carry = '';
+        return '';
+      }
+      const rest = carry;
+      carry = '';
+      return rest;
+    },
+  };
+}
+
+/**
+ * Shorten oversized tool results before injecting them into the LLM context
+ * while preserving both head and tail and any outer `<untrusted_*_content>` closing tag.
+ */
+export function truncateToolResult(text: string, maxChars = 4000): string {
+  if (text.length <= maxChars || maxChars < 200) return text;
+  const closeMatch = /<\/untrusted_[a-z0-9_]*content>\s*$/i.exec(text);
+  const closingTag = closeMatch ? `\n${closeMatch[0].trim()}` : '';
+  const body = closeMatch ? text.slice(0, closeMatch.index) : text;
+  const budget = Math.max(120, maxChars - closingTag.length - 48);
+  const headLen = Math.floor(budget * 0.7);
+  const tailLen = budget - headLen;
+  const omitted = body.length - headLen - tailLen;
+  if (omitted <= 0) return text;
+  return `${body.slice(0, headLen)}\n... [truncated ${omitted} chars] ...\n${body.slice(-tailLen)}${closingTag}`;
+}
+
+/**
  * Tolerant JSON repair for small local model tool calls:
- * strips markdown fences, extracts object wrapper, converts single quotes,
+ * strips thinking blocks & markdown fences, extracts object wrapper, converts single quotes,
  * quotes unquoted keys, removes trailing commas, and closes truncated delimiters.
  */
 export function repairJsonString(raw: string): string {
-  let text = raw.trim();
+  let text = stripThinkingTags(raw).trim();
 
   // Strip ```json ... ``` or ``` ... ``` fences
   const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -185,39 +283,82 @@ export function repairJsonString(raw: string): string {
   return text;
 }
 
-function validateAgainstJsonSchema(
-  args: Record<string, unknown>,
-  parameters: Record<string, unknown>,
+interface JsonSchemaNode {
+  type?: string;
+  enum?: unknown[];
+  required?: string[];
+  properties?: Record<string, JsonSchemaNode>;
+  items?: JsonSchemaNode;
+  additionalProperties?: boolean;
+}
+
+function validateValueAgainstSchema(
+  value: unknown,
+  schema: JsonSchemaNode,
+  pathLabel: string,
 ): string | null {
-  const required = Array.isArray(parameters.required)
-    ? (parameters.required as string[])
-    : [];
-  for (const key of required) {
-    if (!(key in args) || args[key] === undefined) {
-      return `Missing required argument "${key}".`;
+  if (value === undefined || value === null) return null;
+
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    if (!schema.enum.some((allowed) => Object.is(allowed, value))) {
+      return `Argument "${pathLabel}" must be one of: ${schema.enum.map((v) => JSON.stringify(v)).join(', ')}.`;
     }
   }
 
-  const props =
-    parameters.properties && typeof parameters.properties === 'object'
-      ? (parameters.properties as Record<string, { type?: string }>)
-      : {};
-
-  for (const [key, value] of Object.entries(args)) {
-    const propSchema = props[key];
-    if (!propSchema?.type || value === undefined || value === null) continue;
-    const expected = propSchema.type;
+  if (schema.type) {
     const actual = Array.isArray(value) ? 'array' : typeof value;
-    if (expected === 'integer') {
+    if (schema.type === 'integer') {
       if (typeof value !== 'number' || !Number.isInteger(value)) {
-        return `Argument "${key}" must be an integer.`;
+        return `Argument "${pathLabel}" must be an integer.`;
       }
-    } else if (expected !== actual) {
-      return `Argument "${key}" must be of type ${expected} (got ${actual}).`;
+    } else if (schema.type !== actual) {
+      return `Argument "${pathLabel}" must be of type ${schema.type} (got ${actual}).`;
+    }
+  }
+
+  if (schema.type === 'array' && Array.isArray(value) && schema.items) {
+    for (let i = 0; i < value.length; i += 1) {
+      const err = validateValueAgainstSchema(value[i], schema.items, `${pathLabel}[${i}]`);
+      if (err) return err;
+    }
+  }
+
+  if (
+    (schema.type === 'object' || schema.properties || schema.required) &&
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+  ) {
+    const obj = value as Record<string, unknown>;
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    for (const key of required) {
+      if (!(key in obj) || obj[key] === undefined) {
+        return `Missing required argument "${pathLabel ? `${pathLabel}.${key}` : key}".`;
+      }
+    }
+    const props = schema.properties ?? {};
+    for (const [key, propVal] of Object.entries(obj)) {
+      const propSchema = props[key];
+      const nextPath = pathLabel ? `${pathLabel}.${key}` : key;
+      if (!propSchema) {
+        if (schema.additionalProperties === false) {
+          return `Unexpected argument "${nextPath}".`;
+        }
+        continue;
+      }
+      const err = validateValueAgainstSchema(propVal, propSchema, nextPath);
+      if (err) return err;
     }
   }
 
   return null;
+}
+
+function validateAgainstJsonSchema(
+  args: Record<string, unknown>,
+  parameters: Record<string, unknown>,
+): string | null {
+  return validateValueAgainstSchema(args, parameters as JsonSchemaNode, '');
 }
 
 export function buildSchemaHint(schema: ToolSchemaSpec, error: string): string {

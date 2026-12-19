@@ -15,6 +15,7 @@ import {
   ROLE_PROFILES,
   getRoleProfile,
   type Bot,
+  type MemoryLayerId,
   type ProviderId,
   type RoleId,
 } from '@sanctum/contracts';
@@ -104,6 +105,9 @@ export function CreateBotModal({
     initialBot ? getBotAvatarId(initialBot) : 'cat-playing',
   );
   const [modelId, setModelId] = useState(initialBot?.modelId ?? defaultModelId);
+  const [memoryLayer, setMemoryLayer] = useState<MemoryLayerId>(
+    initialBot?.memoryLayer ?? 'sanctum',
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -169,6 +173,7 @@ export function CreateBotModal({
           avatar: encodeBotAvatar(accent, avatarId),
           providerId: initialBot.providerId,
           modelId: modelId.trim() || initialBot.modelId || defaultModelId,
+          memoryLayer,
         });
       } else {
         await onCreate({
@@ -186,6 +191,7 @@ export function CreateBotModal({
           autonomyLevel: selectedRole?.defaults.autonomyLevel ?? 'ask_first',
           allowSendAsUser: false,
           computerEnabled: selectedRole?.defaults.computerEnabled ?? true,
+          memoryLayer,
           ...(workingFolderPath.trim()
             ? { workingFolderMode: 'custom' as const, workingFolderPath: workingFolderPath.trim() }
             : {}),
@@ -365,6 +371,43 @@ export function CreateBotModal({
               B+ local model.
             </div>
           )}
+
+          <div className="form-field">
+            <span className="form-label">Memory engine</span>
+            <div
+              className="filter-pills"
+              role="radiogroup"
+              aria-label="Memory engine"
+              data-testid="bot-memory-layer-picker"
+            >
+              {(
+                [
+                  { id: 'sanctum', label: 'Standard notes' },
+                  { id: 'songe', label: 'Songe (proxy)' },
+                  { id: 'neurosleepnet', label: 'NeuroSleepNet' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={memoryLayer === opt.id}
+                  data-testid={`memory-layer-choice-${opt.id}`}
+                  className={`filter-pill ${memoryLayer === opt.id ? 'active' : ''}`}
+                  onClick={() => setMemoryLayer(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="row-sub" style={{ marginTop: 4 }}>
+              {memoryLayer === 'songe'
+                ? 'Routes chat through Songe at 127.0.0.1:7613 for continual learning.'
+                : memoryLayer === 'neurosleepnet'
+                  ? 'Retrieves bounded EvidencePacks from NSN sidecar (127.0.0.1:7614) with sleep consolidation.'
+                  : 'Built-in SQLite notes with 70% rolling compaction.'}
+            </div>
+          </div>
 
           <div className="form-field">
             <span className="form-label">Appearance</span>

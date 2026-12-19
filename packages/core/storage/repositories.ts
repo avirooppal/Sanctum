@@ -39,6 +39,7 @@ import {
   type LocalRuntime,
   type LocalRuntimeKind,
   type MemoryCategory,
+  type MemoryLayerId,
   type MemoryProvenance,
   type Message,
   type NewBotDefaults,
@@ -50,8 +51,15 @@ import {
   type RoutineRun,
   type RoutineRunOutcome,
   type RoutineTriggerType,
+  type ModelProfile,
+  type ModelProfileTier,
   type Run,
   type RunStatus,
+  type RunTrace,
+  type RunTraceKind,
+  type TaskProgress,
+  type TaskProgressStatus,
+  type UserProfileEntry,
   type SearchResult,
   type SendPolicy,
   type SenderType,
@@ -148,6 +156,8 @@ interface BotRow {
   role_id?: RoleId;
   role_version?: number | null;
   role_settings_json?: string | null;
+  memory_layer?: MemoryLayerId;
+  memory_layer_config_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -184,6 +194,8 @@ function mapBot(row: BotRow): Bot {
     roleId: row.role_id ?? 'custom',
     roleVersion: row.role_version ?? null,
     roleSettings: row.role_settings_json ? (JSON.parse(row.role_settings_json) as RoleSettings) : null,
+    memoryLayer: row.memory_layer ?? 'sanctum',
+    memoryLayerConfigJson: row.memory_layer_config_json ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -201,6 +213,7 @@ interface ThreadRow {
   max_turns_per_msg: number;
   max_ping_pong: number;
   approval_level_snapshot?: AutonomyLevel | null;
+  memory_layer_override?: MemoryLayerId | null;
   created_at: string;
   updated_at: string;
 }
@@ -218,6 +231,7 @@ function mapThread(row: ThreadRow): Thread {
     maxTurnsPerMsg: row.max_turns_per_msg,
     maxPingPong: row.max_ping_pong,
     approvalLevelSnapshot: row.approval_level_snapshot ?? null,
+    memoryLayerOverride: row.memory_layer_override ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -702,10 +716,14 @@ export interface CreateBotInput {
   readonly roleId?: RoleId;
   readonly roleVersion?: number | null;
   readonly roleSettings?: RoleSettings | null;
+  readonly memoryLayer?: MemoryLayerId;
+  readonly memoryLayerConfigJson?: string | null;
 }
 
 export interface UpdateBotInput {
   readonly roleSettings?: RoleSettings | null;
+  readonly memoryLayer?: MemoryLayerId;
+  readonly memoryLayerConfigJson?: string | null;
   readonly name?: string;
   readonly job?: string;
   readonly instructions?: string;
@@ -793,6 +811,7 @@ export interface CreateThreadInput {
   readonly maxTurnsPerMsg?: number;
   readonly maxPingPong?: number;
   readonly approvalLevelSnapshot?: AutonomyLevel | null;
+  readonly memoryLayerOverride?: MemoryLayerId | null;
   readonly createdAt?: string;
 }
 
@@ -803,6 +822,7 @@ export interface UpdateThreadInput {
   readonly workspaceSlot?: number | null;
   readonly isActiveTab?: boolean;
   readonly approvalLevelSnapshot?: AutonomyLevel | null;
+  readonly memoryLayerOverride?: MemoryLayerId | null;
 }
 
 export interface AssignThreadToSlotResult {
@@ -1018,8 +1038,9 @@ export class StorageRepositories {
             send_policy, send_daily_limit, backup_model_id,
             runtime_id, voice_enabled, voice_provider, voice_id, voice_tts_url, voice_stt_url,
             role_id, role_version, role_settings_json,
+            memory_layer, memory_layer_config_json,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -1049,6 +1070,8 @@ export class StorageRepositories {
           input.roleId ?? 'custom',
           input.roleVersion ?? null,
           input.roleSettings ? JSON.stringify(input.roleSettings) : null,
+          input.memoryLayer ?? 'sanctum',
+          input.memoryLayerConfigJson ?? null,
           now,
           now,
         );
@@ -1124,6 +1147,20 @@ export class StorageRepositories {
         this.db
           .prepare('UPDATE bots SET role_settings_json = ? WHERE id = ?')
           .run(patch.roleSettings ? JSON.stringify(patch.roleSettings) : null, id);
+      }
+      if (patch.memoryLayer !== undefined || patch.memoryLayerConfigJson !== undefined) {
+        this.db
+          .prepare(
+            'UPDATE bots SET memory_layer = ?, memory_layer_config_json = ?, updated_at = ? WHERE id = ?',
+          )
+          .run(
+            patch.memoryLayer ?? existing.memoryLayer ?? 'sanctum',
+            patch.memoryLayerConfigJson !== undefined
+              ? patch.memoryLayerConfigJson
+              : (existing.memoryLayerConfigJson ?? null),
+            now,
+            id,
+          );
       }
       this.db
         .prepare(
@@ -1201,6 +1238,8 @@ export class StorageRepositories {
           sendPolicy: source.sendPolicy,
           sendDailyLimit: source.sendDailyLimit,
           backupModelId: source.backupModelId ?? null,
+          memoryLayer: source.memoryLayer ?? 'sanctum',
+          memoryLayerConfigJson: source.memoryLayerConfigJson ?? null,
         });
 
         // Clone bot_skills
@@ -1774,8 +1813,8 @@ export class StorageRepositories {
           .prepare(
             `INSERT INTO threads (
               id, kind, title, primary_bot_id, tab_open, tab_order, workspace_slot, is_active_tab,
-              max_turns_per_msg, max_ping_pong, approval_level_snapshot, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              max_turns_per_msg, max_ping_pong, approval_level_snapshot, memory_layer_override, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
@@ -1789,6 +1828,7 @@ export class StorageRepositories {
             input.maxTurnsPerMsg ?? 8,
             input.maxPingPong ?? 2,
             approvalLevelSnapshot,
+            input.memoryLayerOverride ?? null,
             now,
             now,
           );
@@ -1956,11 +1996,16 @@ export class StorageRepositories {
             ? (patch.approvalLevelSnapshot ? normalizeAutonomyLevel(patch.approvalLevelSnapshot) : null)
             : (existing.approvalLevelSnapshot ?? null);
 
+        const nextMemoryLayerOverride =
+          patch.memoryLayerOverride !== undefined
+            ? patch.memoryLayerOverride
+            : (existing.memoryLayerOverride ?? null);
+
         this.db
           .prepare(
             `UPDATE threads
              SET title = ?, tab_open = ?, tab_order = ?, workspace_slot = ?, is_active_tab = ?,
-                 approval_level_snapshot = ?, updated_at = ?
+                 approval_level_snapshot = ?, memory_layer_override = ?, updated_at = ?
              WHERE id = ?`,
           )
           .run(
@@ -1970,6 +2015,7 @@ export class StorageRepositories {
             nextWorkspaceSlot,
             nextIsActiveTab ? 1 : 0,
             nextApprovalSnapshot,
+            nextMemoryLayerOverride,
             now,
             id,
           );
@@ -4216,6 +4262,458 @@ export class StorageRepositories {
       if (!this.hasTable('ssh_tunnels')) return false;
       const info = this.db.prepare('DELETE FROM ssh_tunnels WHERE id = ?').run(id);
       return info.changes > 0;
+    },
+  };
+
+  // --- Run Traces (v2.1: prompt, reply, tool call, result, retries, duration) ---
+  public readonly runTraces = {
+    append: (input: {
+      runId: string;
+      botId: string;
+      threadId: string;
+      kind: RunTraceKind;
+      stage?: string | null;
+      modelId?: string | null;
+      promptJson?: string | null;
+      replyText?: string | null;
+      thinkingText?: string | null;
+      toolName?: string | null;
+      toolArgsJson?: string | null;
+      toolResultText?: string | null;
+      retryCount?: number;
+      durationMs?: number;
+      ok?: boolean;
+      errorText?: string | null;
+    }): RunTrace => {
+      const id = generateId('trc');
+      const now = new Date().toISOString();
+      const seqRow = this.db
+        .prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM run_traces WHERE run_id = ?')
+        .get(input.runId) as { max_seq: number } | undefined;
+      const seq = (seqRow?.max_seq ?? 0) + 1;
+      const okInt = input.ok === false ? 0 : 1;
+      const retryCount = Math.max(0, Math.floor(input.retryCount ?? 0));
+      const durationMs = Math.max(0, Math.floor(input.durationMs ?? 0));
+
+      this.db
+        .prepare(
+          `INSERT INTO run_traces (
+            id, run_id, bot_id, thread_id, seq, kind, stage, model_id,
+            prompt_json, reply_text, thinking_text, tool_name, tool_args_json,
+            tool_result_text, retry_count, duration_ms, ok, error_text, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.runId,
+          input.botId,
+          input.threadId,
+          seq,
+          input.kind,
+          input.stage ?? null,
+          input.modelId ?? null,
+          input.promptJson ?? null,
+          input.replyText ?? null,
+          input.thinkingText ?? null,
+          input.toolName ?? null,
+          input.toolArgsJson ?? null,
+          input.toolResultText ?? null,
+          retryCount,
+          durationMs,
+          okInt,
+          input.errorText ?? null,
+          now,
+        );
+
+      return {
+        id,
+        runId: input.runId,
+        botId: input.botId,
+        threadId: input.threadId,
+        seq,
+        kind: input.kind,
+        stage: input.stage ?? null,
+        modelId: input.modelId ?? null,
+        promptJson: input.promptJson ?? null,
+        replyText: input.replyText ?? null,
+        thinkingText: input.thinkingText ?? null,
+        toolName: input.toolName ?? null,
+        toolArgsJson: input.toolArgsJson ?? null,
+        toolResultText: input.toolResultText ?? null,
+        retryCount,
+        durationMs,
+        ok: okInt === 1,
+        errorText: input.errorText ?? null,
+        createdAt: now,
+      };
+    },
+
+    listByBot: (botId: string, limit = 100): RunTrace[] => {
+      if (!this.hasTable('run_traces')) return [];
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM run_traces WHERE bot_id = ? ORDER BY created_at DESC, seq DESC LIMIT ?`,
+        )
+        .all(botId, Math.max(1, Math.min(500, limit))) as Array<Record<string, unknown>>;
+      return rows.map((r) => ({
+        id: String(r.id),
+        runId: String(r.run_id),
+        botId: String(r.bot_id),
+        threadId: String(r.thread_id),
+        seq: Number(r.seq),
+        kind: r.kind as RunTraceKind,
+        stage: (r.stage as string | null) ?? null,
+        modelId: (r.model_id as string | null) ?? null,
+        promptJson: (r.prompt_json as string | null) ?? null,
+        replyText: (r.reply_text as string | null) ?? null,
+        thinkingText: (r.thinking_text as string | null) ?? null,
+        toolName: (r.tool_name as string | null) ?? null,
+        toolArgsJson: (r.tool_args_json as string | null) ?? null,
+        toolResultText: (r.tool_result_text as string | null) ?? null,
+        retryCount: Number(r.retry_count ?? 0),
+        durationMs: Number(r.duration_ms ?? 0),
+        ok: Number(r.ok ?? 1) === 1,
+        errorText: (r.error_text as string | null) ?? null,
+        createdAt: String(r.created_at),
+      }));
+    },
+
+    listByRun: (runId: string): RunTrace[] => {
+      if (!this.hasTable('run_traces')) return [];
+      const rows = this.db
+        .prepare(`SELECT * FROM run_traces WHERE run_id = ? ORDER BY seq ASC`)
+        .all(runId) as Array<Record<string, unknown>>;
+      return rows.map((r) => ({
+        id: String(r.id),
+        runId: String(r.run_id),
+        botId: String(r.bot_id),
+        threadId: String(r.thread_id),
+        seq: Number(r.seq),
+        kind: r.kind as RunTraceKind,
+        stage: (r.stage as string | null) ?? null,
+        modelId: (r.model_id as string | null) ?? null,
+        promptJson: (r.prompt_json as string | null) ?? null,
+        replyText: (r.reply_text as string | null) ?? null,
+        thinkingText: (r.thinking_text as string | null) ?? null,
+        toolName: (r.tool_name as string | null) ?? null,
+        toolArgsJson: (r.tool_args_json as string | null) ?? null,
+        toolResultText: (r.tool_result_text as string | null) ?? null,
+        retryCount: Number(r.retry_count ?? 0),
+        durationMs: Number(r.duration_ms ?? 0),
+        ok: Number(r.ok ?? 1) === 1,
+        errorText: (r.error_text as string | null) ?? null,
+        createdAt: String(r.created_at),
+      }));
+    },
+  };
+
+  // --- Shared User Profile Memories (v2.1: shared across all bots) ---
+  public readonly userProfile = {
+    create: (input: {
+      category: MemoryCategory;
+      content: string;
+      pinned?: boolean;
+    }): UserProfileEntry => {
+      const id = generateId('uprof');
+      const now = new Date().toISOString();
+      const content = input.content.trim().slice(0, MAX_MEMORY_CHARS);
+      if (!content) {
+        throw new StorageError('validation_error', 'User profile entry cannot be empty.');
+      }
+      this.db
+        .prepare(
+          `INSERT INTO user_profile_memories (id, category, content, pinned, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, input.category, content, input.pinned ? 1 : 0, now, now);
+      return {
+        id,
+        category: input.category,
+        content,
+        pinned: Boolean(input.pinned),
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+
+    list: (): UserProfileEntry[] => {
+      if (!this.hasTable('user_profile_memories')) return [];
+      const rows = this.db
+        .prepare('SELECT * FROM user_profile_memories ORDER BY pinned DESC, updated_at DESC')
+        .all() as Array<Record<string, unknown>>;
+      return rows.map((r) => ({
+        id: String(r.id),
+        category: r.category as MemoryCategory,
+        content: String(r.content),
+        pinned: Number(r.pinned ?? 0) === 1,
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+      }));
+    },
+
+    delete: (id: string): boolean => {
+      if (!this.hasTable('user_profile_memories')) return false;
+      const info = this.db.prepare('DELETE FROM user_profile_memories WHERE id = ?').run(id);
+      return info.changes > 0;
+    },
+
+    selectForPrompt: (queryText: string, budgetTokens = 500): UserProfileEntry[] => {
+      const all = this.userProfile.list();
+      if (all.length === 0) return [];
+      const qWords = new Set(
+        queryText
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length >= 3),
+      );
+      const scored = all.map((m) => {
+        let score = m.pinned ? 10 : 0;
+        const lower = m.content.toLowerCase();
+        for (const w of qWords) {
+          if (lower.includes(w)) score += 2;
+        }
+        return { m, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      const out: UserProfileEntry[] = [];
+      let used = 0;
+      for (const { m } of scored) {
+        const est = Math.max(1, Math.ceil(m.content.length / 4));
+        if (used + est > budgetTokens && out.length > 0) break;
+        out.push(m);
+        used += est;
+      }
+      return out;
+    },
+  };
+
+  // --- Persistent Task Progress & Dead Ends (v2.1: survives restarts) ---
+  public readonly taskProgress = {
+    get: (threadId: string, botId: string): TaskProgress | null => {
+      if (!this.hasTable('task_progress')) return null;
+      const r = this.db
+        .prepare('SELECT * FROM task_progress WHERE thread_id = ? AND bot_id = ?')
+        .get(threadId, botId) as Record<string, unknown> | undefined;
+      if (!r) return null;
+      let completedSteps: string[] = [];
+      let deadEnds: string[] = [];
+      try {
+        completedSteps = JSON.parse(String(r.completed_steps_json ?? '[]')) as string[];
+      } catch {
+        completedSteps = [];
+      }
+      try {
+        deadEnds = JSON.parse(String(r.dead_ends_json ?? '[]')) as string[];
+      } catch {
+        deadEnds = [];
+      }
+      return {
+        id: String(r.id),
+        threadId: String(r.thread_id),
+        botId: String(r.bot_id),
+        goal: String(r.goal),
+        completedSteps,
+        deadEnds,
+        status: r.status as TaskProgressStatus,
+        updatedAt: String(r.updated_at),
+      };
+    },
+
+    upsert: (input: {
+      threadId: string;
+      botId: string;
+      goal: string;
+      completedSteps?: string[];
+      deadEnds?: string[];
+      status?: TaskProgressStatus;
+    }): TaskProgress => {
+      const existing = this.taskProgress.get(input.threadId, input.botId);
+      const now = new Date().toISOString();
+      const id = existing?.id ?? generateId('tprog');
+      const completedSteps = (input.completedSteps ?? existing?.completedSteps ?? []).slice(-20);
+      const deadEnds = (input.deadEnds ?? existing?.deadEnds ?? []).slice(-20);
+      const status: TaskProgressStatus = input.status ?? existing?.status ?? 'active';
+      this.db
+        .prepare(
+          `INSERT INTO task_progress (id, thread_id, bot_id, goal, completed_steps_json, dead_ends_json, status, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(thread_id, bot_id) DO UPDATE SET
+             goal = excluded.goal,
+             completed_steps_json = excluded.completed_steps_json,
+             dead_ends_json = excluded.dead_ends_json,
+             status = excluded.status,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          id,
+          input.threadId,
+          input.botId,
+          input.goal.slice(0, 400),
+          JSON.stringify(completedSteps),
+          JSON.stringify(deadEnds),
+          status,
+          now,
+        );
+      return {
+        id,
+        threadId: input.threadId,
+        botId: input.botId,
+        goal: input.goal.slice(0, 400),
+        completedSteps,
+        deadEnds,
+        status,
+        updatedAt: now,
+      };
+    },
+
+    appendStep: (threadId: string, botId: string, goal: string, step: string): TaskProgress => {
+      const existing = this.taskProgress.get(threadId, botId);
+      const steps = [...(existing?.completedSteps ?? [])];
+      const clean = step.trim().slice(0, 240);
+      if (clean && !steps.includes(clean)) steps.push(clean);
+      return this.taskProgress.upsert({
+        threadId,
+        botId,
+        goal: existing?.goal ?? goal,
+        completedSteps: steps,
+        deadEnds: existing?.deadEnds ?? [],
+        status: 'active',
+      });
+    },
+
+    appendDeadEnd: (threadId: string, botId: string, goal: string, deadEnd: string): TaskProgress => {
+      const existing = this.taskProgress.get(threadId, botId);
+      const ends = [...(existing?.deadEnds ?? [])];
+      const clean = deadEnd.trim().slice(0, 240);
+      if (clean && !ends.includes(clean)) ends.push(clean);
+      return this.taskProgress.upsert({
+        threadId,
+        botId,
+        goal: existing?.goal ?? goal,
+        completedSteps: existing?.completedSteps ?? [],
+        deadEnds: ends,
+        status: existing?.status ?? 'active',
+      });
+    },
+  };
+
+  // --- Empirical Model Profiles (v2.1) ---
+  public readonly modelProfiles = {
+    get: (providerId: ProviderId, modelId: string): ModelProfile | null => {
+      if (!this.hasTable('model_profiles')) return null;
+      const r = this.db
+        .prepare('SELECT * FROM model_profiles WHERE provider_id = ? AND model_id = ?')
+        .get(providerId, modelId) as Record<string, unknown> | undefined;
+      if (!r) return null;
+      return {
+        providerId: r.provider_id as ProviderId,
+        modelId: String(r.model_id),
+        contextLength: Number(r.context_length),
+        validJsonScore: Number(r.valid_json_score),
+        toolChoiceScore: Number(r.tool_choice_score),
+        instructionScore: Number(r.instruction_score),
+        multiStepScore: Number(r.multi_step_score),
+        tier: r.tier as ModelProfileTier,
+        userOverrideTier: (r.user_override_tier as ModelProfileTier | null) ?? null,
+        userOverrideContextLength:
+          r.user_override_context_length !== null && r.user_override_context_length !== undefined
+            ? Number(r.user_override_context_length)
+            : null,
+        testedAt: String(r.tested_at),
+        updatedAt: String(r.updated_at),
+      };
+    },
+
+    list: (): ModelProfile[] => {
+      if (!this.hasTable('model_profiles')) return [];
+      const rows = this.db
+        .prepare('SELECT * FROM model_profiles ORDER BY updated_at DESC')
+        .all() as Array<Record<string, unknown>>;
+      return rows.map((r) => ({
+        providerId: r.provider_id as ProviderId,
+        modelId: String(r.model_id),
+        contextLength: Number(r.context_length),
+        validJsonScore: Number(r.valid_json_score),
+        toolChoiceScore: Number(r.tool_choice_score),
+        instructionScore: Number(r.instruction_score),
+        multiStepScore: Number(r.multi_step_score),
+        tier: r.tier as ModelProfileTier,
+        userOverrideTier: (r.user_override_tier as ModelProfileTier | null) ?? null,
+        userOverrideContextLength:
+          r.user_override_context_length !== null && r.user_override_context_length !== undefined
+            ? Number(r.user_override_context_length)
+            : null,
+        testedAt: String(r.tested_at),
+        updatedAt: String(r.updated_at),
+      }));
+    },
+
+    upsert: (input: Omit<ModelProfile, 'updatedAt'>): ModelProfile => {
+      const existing = this.modelProfiles.get(input.providerId, input.modelId);
+      const now = new Date().toISOString();
+      const userOverrideTier =
+        input.userOverrideTier !== undefined
+          ? input.userOverrideTier
+          : (existing?.userOverrideTier ?? null);
+      const userOverrideContextLength =
+        input.userOverrideContextLength !== undefined
+          ? input.userOverrideContextLength
+          : (existing?.userOverrideContextLength ?? null);
+      this.db
+        .prepare(
+          `INSERT INTO model_profiles (
+            provider_id, model_id, context_length, valid_json_score, tool_choice_score,
+            instruction_score, multi_step_score, tier, user_override_tier,
+            user_override_context_length, tested_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(provider_id, model_id) DO UPDATE SET
+            context_length = excluded.context_length,
+            valid_json_score = excluded.valid_json_score,
+            tool_choice_score = excluded.tool_choice_score,
+            instruction_score = excluded.instruction_score,
+            multi_step_score = excluded.multi_step_score,
+            tier = excluded.tier,
+            user_override_tier = excluded.user_override_tier,
+            user_override_context_length = excluded.user_override_context_length,
+            tested_at = excluded.tested_at,
+            updated_at = excluded.updated_at`,
+        )
+        .run(
+          input.providerId,
+          input.modelId,
+          input.contextLength,
+          input.validJsonScore,
+          input.toolChoiceScore,
+          input.instructionScore,
+          input.multiStepScore,
+          input.tier,
+          userOverrideTier,
+          userOverrideContextLength,
+          input.testedAt,
+          now,
+        );
+      return this.modelProfiles.get(input.providerId, input.modelId)!;
+    },
+
+    setOverride: (
+      providerId: ProviderId,
+      modelId: string,
+      override: {
+        userOverrideTier?: ModelProfileTier | null;
+        userOverrideContextLength?: number | null;
+      },
+    ): ModelProfile | null => {
+      const existing = this.modelProfiles.get(providerId, modelId);
+      if (!existing) return null;
+      return this.modelProfiles.upsert({
+        ...existing,
+        ...(override.userOverrideTier !== undefined
+          ? { userOverrideTier: override.userOverrideTier }
+          : {}),
+        ...(override.userOverrideContextLength !== undefined
+          ? { userOverrideContextLength: override.userOverrideContextLength }
+          : {}),
+      });
     },
   };
 }

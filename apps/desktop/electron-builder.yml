@@ -36,6 +36,8 @@ extraResources:
     to: daemon/node_modules/file-uri-to-path
   - from: node_modules/zod
     to: daemon/node_modules/zod
+  - from: scripts/nsn-sidecar.py
+    to: daemon/scripts/nsn-sidecar.py
 
 extraMetadata:
   main: dist/main/index.js

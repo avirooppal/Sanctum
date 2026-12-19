@@ -27,6 +27,10 @@ import type {
   LocalRuntime,
   LocalRuntimeKind,
   MemoryCategory,
+  MemoryConsolidationResult,
+  MemoryLayerConfig,
+  MemoryLayerId,
+  MemoryLayerServiceStatus,
   MemoryProvenance,
   Message,
   ModelInfo,
@@ -43,6 +47,7 @@ import type {
   ReviewFindingStatus,
   RoleId,
   RoleSettings,
+  RunTrace,
   RoomSummary,
   Routine,
   RoutineTriggerType,
@@ -167,6 +172,8 @@ export interface GlobalStopResult {
 }
 
 export interface CreateBotInput {
+  readonly memoryLayer?: MemoryLayerId;
+  readonly memoryLayerConfigJson?: string | null;
   readonly name: string;
   readonly job?: string;
   readonly instructions?: string;
@@ -369,6 +376,7 @@ export type SettingsTabId =
   | 'runtimes'
   | 'apps'
   | 'bots'
+  | 'memory'
   | 'appearance'
   | 'secrets'
   | 'remote'
@@ -916,6 +924,57 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly getMemoryLayersStatus?: (
+    botId?: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      layers?: MemoryLayerServiceStatus[];
+      message?: string;
+    }>
+  >;
+  readonly setBotMemoryLayer?: (
+    botId: string,
+    memoryLayer: MemoryLayerId,
+    config?: Partial<MemoryLayerConfig>,
+  ) => Promise<
+    DaemonIpcResponse<{
+      bot?: Bot;
+      config?: MemoryLayerConfig;
+      message?: string;
+    }>
+  >;
+  readonly setThreadMemoryLayer?: (
+    botId: string,
+    threadId: string,
+    memoryLayerOverride: MemoryLayerId | null,
+  ) => Promise<
+    DaemonIpcResponse<{
+      thread?: Thread;
+      message?: string;
+    }>
+  >;
+  readonly consolidateMemoryLayer?: (
+    botId: string,
+    layer?: MemoryLayerId,
+    mode?: 'quick' | 'deep',
+  ) => Promise<DaemonIpcResponse<MemoryConsolidationResult & { message?: string }>>;
+  readonly exportMemoryLayer?: (
+    botId: string,
+    layer?: MemoryLayerId,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      layer?: string;
+      filePath?: string | null;
+      markdown?: string;
+      itemCount?: number;
+      message?: string;
+    }>
+  >;
+  readonly clearMemoryLayerData?: (
+    botId: string,
+    layer?: MemoryLayerId,
+  ) => Promise<DaemonIpcResponse<{ ok?: boolean; layer?: string; message?: string }>>;
   readonly listUsage: (
     botId: string,
   ) => Promise<DaemonIpcResponse<{ usage?: UsageDaily[]; message?: string }>>;
@@ -923,6 +982,10 @@ export interface SanctumBridgeApi {
     botId: string,
     limit?: number,
   ) => Promise<DaemonIpcResponse<{ events?: ActivityEvent[]; message?: string }>>;
+  readonly listTraces?: (
+    botId: string,
+    limit?: number,
+  ) => Promise<DaemonIpcResponse<{ traces?: RunTrace[]; message?: string }>>;
   readonly updateOverlay: (state: OverlayStateSnapshot) => Promise<{ ok: boolean }>;
   readonly focusBot: (botId: string | null) => Promise<{ ok: boolean }>;
   readonly onProtocolEvent: (listener: (event: ProtocolEvent) => void) => () => void;

@@ -1,6 +1,15 @@
 export const HARNESS_MODULE = 'harness' as const;
 
 export {
+  assessModelSuitabilityForBot,
+  deriveProfileTier,
+  effectiveProfileConfig,
+  probeModelCapabilities,
+  type ModelProfileScores,
+  type ProfileExecutionConfig,
+} from './model-profiles.js';
+
+export {
   MAX_ACTIVE_TOOLS_PER_TURN,
   TIER_CONFIGS,
   selectModelTier,
@@ -9,9 +18,25 @@ export {
 } from './model-tiering.js';
 
 export {
+  buildTaskContract,
+  defaultDoneCheck,
+  formatStructuredError,
+  formatTaskContractBlock,
+  isProtectedTestOrCheckPath,
+  type DoneCheckEvidence,
+  type DoneCheckFn,
+  type DoneCheckResult,
+  type ExecutedToolEvidence,
+  type TaskContract,
+} from './task-loop.js';
+
+export {
   repairJsonString,
   parseAndValidateToolCall,
   buildSchemaHint,
+  stripThinkingTags,
+  createThinkingStreamFilter,
+  truncateToolResult,
   type ToolSchemaSpec,
   type ToolCallParseResult,
 } from './tool-call-parser.js';
