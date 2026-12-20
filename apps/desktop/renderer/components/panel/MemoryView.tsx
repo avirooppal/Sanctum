@@ -110,14 +110,62 @@ export function MemoryView({
     try {
       const res = await window.sanctum.setBotMemoryLayer(bot.id, next, layerConfig);
       if (!res.ok) {
-        setError(res.data.message ?? 'Could not switch memory engine.');
+        setError(res.data.message ?? 'Could not switch memory stack.');
         return;
       }
       if (res.data.bot && onBotUpdated) onBotUpdated(res.data.bot);
-      setLayerNotice(`Switched memory engine to ${next === 'sanctum' ? 'Standard notes' : next === 'songe' ? 'Songe' : 'NeuroSleepNet'}.`);
+      setLayerNotice(
+        `Switched memory stack to ${
+          next === 'sanctum' ? 'Standard notes' : layerConfig.customLabel || 'Custom memory'
+        }.`,
+      );
       void refreshLayerStatuses();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not switch memory engine.');
+      setError(err instanceof Error ? err.message : 'Could not switch memory stack.');
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleSaveCustomConfig = async () => {
+    if (!bot || !window.sanctum?.setBotMemoryLayer) return;
+    setLayerBusy(true);
+    setError(null);
+    setLayerNotice(null);
+    try {
+      const res = await window.sanctum.setBotMemoryLayer(bot.id, 'custom', layerConfig);
+      if (!res.ok) {
+        setError(res.data.message ?? 'Could not save custom memory stack config.');
+        return;
+      }
+      if (res.data.bot && onBotUpdated) onBotUpdated(res.data.bot);
+      setLayerNotice(`Saved ${layerConfig.customLabel || 'Custom memory'} settings.`);
+      await refreshLayerStatuses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save custom memory stack config.');
+    } finally {
+      setLayerBusy(false);
+    }
+  };
+
+  const handleTestCustomConfig = async () => {
+    if (!window.sanctum?.testMemoryLayer) return;
+    setLayerBusy(true);
+    setError(null);
+    setLayerNotice(null);
+    try {
+      const res = await window.sanctum.testMemoryLayer(layerConfig);
+      if (res.ok && res.data.ok) {
+        setLayerNotice(
+          layerConfig.customMode === 'openai_proxy'
+            ? `Connected (${res.data.models?.length ?? 0} model(s)).`
+            : `Connected to ${layerConfig.customLabel || 'custom memory'}.`,
+        );
+      } else {
+        setError(res.data.detail ?? res.data.message ?? 'Connection failed.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Connection failed.');
     } finally {
       setLayerBusy(false);
     }
@@ -137,41 +185,13 @@ export function MemoryView({
     }
   };
 
-  const handleStartLayerService = async (name: 'songe' | 'neurosleepnet') => {
-    if (!window.sanctum?.startCompanion) return;
-    setLayerBusy(true);
-    setError(null);
-    setLayerNotice(null);
-    try {
-      const res = await window.sanctum.startCompanion(name);
-      if (res.ok && res.data.companion) {
-        if (res.data.companion.status === 'running') {
-          setLayerNotice(res.data.companion.detail ?? `${name} is running.`);
-        } else {
-          setError(res.data.companion.detail ?? `Could not start ${name}.`);
-        }
-      } else {
-        setError(res.data.message ?? `Could not start ${name}.`);
-      }
-      await refreshLayerStatuses();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `Could not start ${name}.`);
-    } finally {
-      setLayerBusy(false);
-    }
-  };
-
   const handleConsolidate = async () => {
     if (!bot || !window.sanctum?.consolidateMemoryLayer) return;
     setLayerBusy(true);
     setError(null);
     setLayerNotice(null);
     try {
-      const res = await window.sanctum.consolidateMemoryLayer(
-        bot.id,
-        activeLayer,
-        activeLayer === 'songe' ? 'quick' : undefined,
-      );
+      const res = await window.sanctum.consolidateMemoryLayer(bot.id, activeLayer);
       if (res.ok) {
         setLayerNotice(res.data.summary);
       } else {
@@ -274,13 +294,13 @@ export function MemoryView({
       {bot && (
         <div className="panel-card" data-testid="memory-engine-card">
           <div className="panel-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-            <div className="row-title">Memory engine</div>
+            <div className="row-title">Memory stack</div>
             <div
               role="radiogroup"
-              aria-label="Memory engine"
+              aria-label="Memory stack"
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
+                gridTemplateColumns: 'repeat(2, 1fr)',
                 gap: 4,
                 padding: 3,
                 borderRadius: 10,
@@ -290,8 +310,7 @@ export function MemoryView({
               {(
                 [
                   { id: 'sanctum', label: 'Standard' },
-                  { id: 'songe', label: 'Songe' },
-                  { id: 'neurosleepnet', label: 'NSN' },
+                  { id: 'custom', label: 'Custom' },
                 ] as const
               ).map((opt) => {
                 const selected = activeLayer === opt.id;
@@ -323,7 +342,7 @@ export function MemoryView({
             </div>
           </div>
 
-          {activeLayer !== 'sanctum' && (
+          {activeLayer === 'custom' && (
             <>
               <div className="panel-row" data-testid="memory-engine-status">
                 <div className="panel-row-main" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -341,28 +360,16 @@ export function MemoryView({
                   />
                   <div>
                     <div className="row-title">
-                      {activeStatus?.running ? 'Connected' : 'Stopped'}
+                      {layerConfig.customLabel || 'Custom memory'}
                     </div>
                     <div className="row-sub">
                       {activeStatus?.running
-                        ? activeLayer === 'songe'
-                          ? 'Songe proxy active'
-                          : 'NSN sidecar active'
-                        : 'Service offline'}
+                        ? 'Connected'
+                        : (activeStatus?.detail ?? 'Configure loopback URL below')}
                     </div>
                   </div>
                 </div>
-                {!activeStatus?.running ? (
-                  <button
-                    type="button"
-                    className="btn btn-neutral btn-sm"
-                    disabled={layerBusy}
-                    data-testid="memory-engine-start-btn"
-                    onClick={() => void handleStartLayerService(activeLayer)}
-                  >
-                    Start
-                  </button>
-                ) : (
+                {layerConfig.customMode === 'http_api' && layerConfig.consolidateEndpoint.trim() && (
                   <button
                     type="button"
                     className="btn btn-neutral btn-sm"
@@ -370,15 +377,86 @@ export function MemoryView({
                     data-testid="memory-engine-consolidate-btn"
                     onClick={() => void handleConsolidate()}
                   >
-                    {activeLayer === 'songe' ? 'Run Dream' : 'Consolidate'}
+                    Consolidate
                   </button>
                 )}
+              </div>
+
+              <div className="panel-row panel-row-col" style={{ gap: 8 }}>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="bot-custom-mem-label">
+                    Stack name
+                  </label>
+                  <input
+                    id="bot-custom-mem-label"
+                    className="form-input"
+                    value={layerConfig.customLabel}
+                    placeholder="e.g. Mem0, Zep, Letta"
+                    onChange={(e) =>
+                      setLayerConfig((prev) => ({ ...prev, customLabel: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="form-field">
+                  <span className="form-label">Mode</span>
+                  <div className="filter-pills">
+                    {(
+                      [
+                        { id: 'http_api', label: 'HTTP API' },
+                        { id: 'openai_proxy', label: 'OpenAI Proxy' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`filter-pill ${layerConfig.customMode === m.id ? 'active' : ''}`}
+                        onClick={() => setLayerConfig((prev) => ({ ...prev, customMode: m.id }))}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="bot-custom-mem-url">
+                    Loopback URL
+                  </label>
+                  <input
+                    id="bot-custom-mem-url"
+                    className="form-input"
+                    value={layerConfig.baseUrl}
+                    placeholder="http://127.0.0.1:8088"
+                    onChange={(e) =>
+                      setLayerConfig((prev) => ({ ...prev, baseUrl: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="panel-actions-end" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className="btn btn-neutral btn-sm"
+                    disabled={layerBusy || !layerConfig.baseUrl.trim()}
+                    onClick={() => void handleTestCustomConfig()}
+                  >
+                    Test
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={layerBusy}
+                    onClick={() => void handleSaveCustomConfig()}
+                  >
+                    Save
+                  </button>
+                </div>
               </div>
 
               <div className="panel-row">
                 <div className="panel-row-main">
                   <div className="row-title">Include pinned notes</div>
-                  <div className="row-sub">Combine built-in notes with {activeLayer === 'songe' ? 'Songe' : 'NSN'}</div>
+                  <div className="row-sub">
+                    Combine built-in notes with {layerConfig.customLabel || 'Custom memory'}
+                  </div>
                 </div>
                 <PanelSwitch
                   checked={layerConfig.includeSanctumNotes}

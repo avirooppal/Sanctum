@@ -1,0 +1,140 @@
+{
+  "model": "qwen3:1.7b",
+  "startedAt": "2026-12-17T14:11:29.456Z",
+  "timeline": [
+    {
+      "tSec": 2.24,
+      "name": "scene1_bot_picker_start",
+      "detail": ""
+    },
+    {
+      "tSec": 7.46,
+      "name": "scene1_bot_picker_end",
+      "detail": ""
+    },
+    {
+      "tSec": 8.09,
+      "name": "scene2_sage_start",
+      "detail": ""
+    },
+    {
+      "tSec": 36.84,
+      "name": "scene2_sage_turn1_done",
+      "detail": "ok=true"
+    },
+    {
+      "tSec": 134.97,
+      "name": "scene2_sage_end",
+      "detail": "ok=true"
+    },
+    {
+      "tSec": 135.68,
+      "name": "scene3_forge_start",
+      "detail": ""
+    },
+    {
+      "tSec": 168.9,
+      "name": "scene3_forge_approval_visible",
+      "detail": ""
+    },
+    {
+      "tSec": 169.3,
+      "name": "scene3_forge_clicked_approve",
+      "detail": ""
+    },
+    {
+      "tSec": 171.91,
+      "name": "scene3_forge_end",
+      "detail": "ok=true"
+    },
+    {
+      "tSec": 229.66,
+      "name": "scene4_dawn_start",
+      "detail": ""
+    },
+    {
+      "tSec": 623.49,
+      "name": "scene4_dawn_end",
+      "detail": "ok=true"
+    },
+    {
+      "tSec": 623.5,
+      "name": "scene5_scout_start",
+      "detail": ""
+    },
+    {
+      "tSec": 696.24,
+      "name": "scene5_scout_end",
+      "detail": "ok=true"
+    }
+  ],
+  "shots": [
+    {
+      "id": "01-bot-picker",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\01-bot-picker.png",
+      "ok": true
+    },
+    {
+      "id": "02-sage-chat-memory",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\02-sage-chat-memory.png",
+      "ok": true
+    },
+    {
+      "id": "04-forge-approval-diff",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\04-forge-approval-diff.png",
+      "ok": true
+    },
+    {
+      "id": "05-forge-approved-test-pass",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\05-forge-approved-test-pass.png",
+      "ok": true
+    },
+    {
+      "id": "06-dawn-inbox-draft",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\06-dawn-inbox-draft.png",
+      "ok": true
+    },
+    {
+      "id": "07-scout-cited-report",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\shots\\07-scout-cited-report.png",
+      "ok": true
+    }
+  ],
+  "clips": [
+    {
+      "id": "01-bot-picker",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\clips\\01-bot-picker.mp4",
+      "frames": 69,
+      "durationSec": 3.02
+    },
+    {
+      "id": "02-sage",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\clips\\02-sage.mp4",
+      "frames": 2632,
+      "durationSec": 49.93
+    },
+    {
+      "id": "03-forge",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\clips\\03-forge.mp4",
+      "frames": 1946,
+      "durationSec": 35.84
+    },
+    {
+      "id": "04-dawn",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\clips\\04-dawn.mp4",
+      "frames": 8713,
+      "durationSec": 149.26
+    },
+    {
+      "id": "05-scout",
+      "path": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\capture\\clips\\05-scout.mp4",
+      "frames": 1460,
+      "durationSec": 29.56
+    }
+  ],
+  "notes": [
+    "Sage saved memories count: 0"
+  ],
+  "errors": [],
+  "finishedAt": "2026-12-17T14:23:13.074Z"
+}

@@ -1183,11 +1183,18 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
     );
   });
 
-  // --- v2.2 Pluggable Memory Layers (Sanctum, Songe, NeuroSleepNet) ---
+  // --- v2.3 Memory Stack (Standard built-in notes or user-defined Custom stack) ---
   ipcMain.handle('sanctum:get-memory-layers-status', async (_event, botId?: string) => {
     const qs = botId ? `?botId=${encodeURIComponent(botId)}` : '';
     return requireDaemon().httpRequest('GET', `/v1/memory-layers/status${qs}`);
   });
+
+  ipcMain.handle(
+    'sanctum:test-memory-layer',
+    async (_event, config: Record<string, unknown>) => {
+      return requireDaemon().httpRequest('POST', '/v1/memory-layers/test', { config });
+    },
+  );
 
   ipcMain.handle(
     'sanctum:set-bot-memory-layer',

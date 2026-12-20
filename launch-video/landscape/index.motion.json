@@ -1,0 +1,10 @@
+{
+  "duration": 42,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#kidding-block", "bySec": 3.5 },
+    { "kind": "staysInFrame", "selector": "#card-name" },
+    { "kind": "staysInFrame", "selector": "#card-inst" },
+    { "kind": "staysInFrame", "selector": "#card-mem" },
+    { "kind": "appearsBy", "selector": "#outro-brand", "bySec": 38.5 }
+  ]
+}

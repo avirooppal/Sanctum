@@ -1,0 +1,489 @@
+{
+  "ok": true,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 10,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "composition_file_too_large",
+        "severity": "warning",
+        "message": "This HTML composition file has 467 lines. Smaller sub-compositions are easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Split coherent scenes or layers into separate .html files under compositions/, then mount them from the parent with data-composition-src so each file stays small enough to inspect, revise, and validate independently."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 11 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-01\"> is a timeline element that contains nested <div id=\"hook-stack\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-01",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-01\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-02-copy\"> is a timeline element that contains nested <div id=\"split-copy-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-02-copy",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-02-copy\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"app-border-clip\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#app-border-clip",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"app-border-clip\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-sage\"> is a timeline element that contains nested <div id=\"cap-sage-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-sage",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-sage\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-scout\"> is a timeline element that contains nested <div id=\"cap-scout-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-scout",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-scout\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-forge\"> is a timeline element that contains nested <div id=\"cap-forge-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-forge",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-forge\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-06\"> is a timeline element that contains nested <div id=\"custom-head\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-06",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-06\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-07\"> is a timeline element that contains nested <img id=\"outro-logo\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-07",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-07\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "duration": 42,
+    "samples": [
+      2.333,
+      7,
+      11.667,
+      16.333,
+      21,
+      25.667,
+      30.333,
+      35,
+      39.667,
+      41.967
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 0,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "specPath": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.motion.json",
+    "samples": 300
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      2.333,
+      11.667,
+      21,
+      30.333,
+      39.667
+    ],
+    "checked": 41,
+    "passed": 41
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 1,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 25 text elements stay under it for 0.5 s or more, the smallest \"01 · Identity\" at 15 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "01 · Identity",
+        "selector": "#card-name > span:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 144,
+          "y": 444.39,
+          "width": 128.7,
+          "height": 20
+        },
+        "time": 30.25,
+        "times": [
+          3,
+          6.375,
+          6.375,
+          6.375,
+          6.375,
+          6.375,
+          6.375,
+          30,
+          30,
+          30.25,
+          30.25,
+          30.25,
+          30.25,
+          30.5,
+          30.5,
+          30.5,
+          30.5,
+          30.5,
+          30.75,
+          30.75,
+          30.75,
+          30.75,
+          30.75,
+          30.75,
+          38.25
+        ],
+        "fontPx": 15,
+        "floorPx": 28,
+        "seconds": 6.875,
+        "elements": [
+          {
+            "selector": "#card-name > span:nth-of-type(1)",
+            "text": "01 · Identity",
+            "fontPx": 15,
+            "time": 30.25,
+            "seconds": 6.875
+          },
+          {
+            "selector": "#card-name > span:nth-of-type(2)",
+            "text": "Contact name",
+            "fontPx": 15,
+            "time": 30.25,
+            "seconds": 6.875
+          },
+          {
+            "selector": "#card-name > span:nth-of-type(3)",
+            "text": "Bot accent & avatar",
+            "fontPx": 15,
+            "time": 30.25,
+            "seconds": 6.875
+          },
+          {
+            "selector": "#card-inst > span:nth-of-type(1)",
+            "text": "02 · Behavior",
+            "fontPx": 15,
+            "time": 30.5,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#card-inst > span:nth-of-type(2)",
+            "text": "System instructions",
+            "fontPx": 15,
+            "time": 30.5,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#card-mem > span:nth-of-type(1)",
+            "text": "03 · Memory Stack",
+            "fontPx": 15,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "#card-mem > span:nth-of-type(2)",
+            "text": "Choose or bring any stack",
+            "fontPx": 15,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "#split-copy-in > span:nth-of-type(1)",
+            "text": "Calm Local Messenger",
+            "fontPx": 16,
+            "time": 6.375,
+            "seconds": 5.625
+          },
+          {
+            "selector": "#custom-head > span:nth-of-type(1)",
+            "text": "Full Control · Zero Lock-In",
+            "fontPx": 16,
+            "time": 30,
+            "seconds": 7.125
+          },
+          {
+            "selector": "div.mono-box",
+            "text": "“Talk like a calm friend. Keep answers direct, check in when I code late, and ask before touching files.”",
+            "fontPx": 17,
+            "time": 30.5,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#mem-opt-std",
+            "text": "Standard Notes",
+            "fontPx": 17,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "#mem-opt-cus",
+            "text": "Custom Stack",
+            "fontPx": 17,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "span.stack-url",
+            "text": "http://127.0.0.1:8088 · Connected",
+            "fontPx": 17,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "span.stack-desc",
+            "text": "Built-in SQLite notes, or plug in any loopback HTTP Memory API or OpenAI proxy.",
+            "fontPx": 17,
+            "time": 30.75,
+            "seconds": 6.375
+          },
+          {
+            "selector": "div.contact-chips-row > span:nth-of-type(1)",
+            "text": "Sage",
+            "fontPx": 18,
+            "time": 6.375,
+            "seconds": 5.625
+          },
+          {
+            "selector": "div.contact-chips-row > span:nth-of-type(2)",
+            "text": "Scout",
+            "fontPx": 18,
+            "time": 6.375,
+            "seconds": 5.625
+          },
+          {
+            "selector": "div.contact-chips-row > span:nth-of-type(3)",
+            "text": "Forge",
+            "fontPx": 18,
+            "time": 6.375,
+            "seconds": 5.625
+          },
+          {
+            "selector": "div.contact-chips-row > span:nth-of-type(4)",
+            "text": "Dawn",
+            "fontPx": 18,
+            "time": 6.375,
+            "seconds": 5.625
+          },
+          {
+            "selector": "#kidding-block > div:nth-of-type(1) > span:nth-of-type(2)",
+            "text": "127.0.0.1 · self-hosted models · zero cloud",
+            "fontPx": 19,
+            "time": 3,
+            "seconds": 3.125
+          },
+          {
+            "selector": "#outro-pill > span:nth-of-type(2)",
+            "text": "Local models · Custom memory · Zero cloud",
+            "fontPx": 19,
+            "time": 38.25,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#custom-name-val",
+            "text": "Late-Night Buddy",
+            "fontPx": 22,
+            "time": 30.25,
+            "seconds": 6.875
+          },
+          {
+            "selector": "#card-inst > div:nth-of-type(2) > span:nth-of-type(1)",
+            "text": "Autonomy ceiling",
+            "fontPx": 22,
+            "time": 30.5,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#card-inst > div:nth-of-type(2) > span:nth-of-type(2)",
+            "text": "Ask first",
+            "fontPx": 22,
+            "time": 30.5,
+            "seconds": 6.625
+          },
+          {
+            "selector": "p.custom-sub",
+            "text": "From its name and persona to its exact instructions and how memory works.",
+            "fontPx": 26,
+            "time": 30,
+            "seconds": 7.125
+          },
+          {
+            "selector": "p.split-body",
+            "text": "Locally self-hosted models live in your contact list, ready to talk, think, or help whenever the room gets quiet.",
+            "fontPx": 27,
+            "time": 6.375,
+            "seconds": 5.625
+          }
+        ]
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 336
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

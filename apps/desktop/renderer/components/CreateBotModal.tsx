@@ -373,18 +373,17 @@ export function CreateBotModal({
           )}
 
           <div className="form-field">
-            <span className="form-label">Memory engine</span>
+            <span className="form-label">Memory stack</span>
             <div
               className="filter-pills"
               role="radiogroup"
-              aria-label="Memory engine"
+              aria-label="Memory stack"
               data-testid="bot-memory-layer-picker"
             >
               {(
                 [
                   { id: 'sanctum', label: 'Standard notes' },
-                  { id: 'songe', label: 'Songe (proxy)' },
-                  { id: 'neurosleepnet', label: 'NeuroSleepNet' },
+                  { id: 'custom', label: 'Custom stack' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -401,11 +400,9 @@ export function CreateBotModal({
               ))}
             </div>
             <div className="row-sub" style={{ marginTop: 4 }}>
-              {memoryLayer === 'songe'
-                ? 'Routes chat through Songe at 127.0.0.1:7613 for continual learning.'
-                : memoryLayer === 'neurosleepnet'
-                  ? 'Retrieves bounded EvidencePacks from NSN sidecar (127.0.0.1:7614) with sleep consolidation.'
-                  : 'Built-in SQLite notes with 70% rolling compaction.'}
+              {memoryLayer === 'custom'
+                ? 'Configure any loopback memory API or OpenAI-compatible proxy in Settings > Memory Stack.'
+                : 'Built-in SQLite notes with 70% rolling compaction.'}
             </div>
           </div>
 

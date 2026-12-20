@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,9 +31,6 @@ export interface CompanionManagerOptions {
   readonly searxngImage?: string;
   readonly firecrawlImage?: string;
   readonly dockerStartTimeoutMs?: number;
-  readonly songePort?: number;
-  readonly nsnPort?: number;
-  readonly nsnScriptPath?: string;
   readonly exec?: ExecFn;
   readonly spawnDetached?: (exePath: string) => void;
   readonly fileExists?: (p: string) => boolean;
@@ -83,11 +80,7 @@ export class CompanionManager {
   private readonly searxngImage: string;
   private readonly firecrawlImage: string;
   private readonly dockerStartTimeoutMs: number;
-  private readonly songePort: number;
-  private readonly nsnPort: number;
-  private readonly nsnScriptPath: string;
   private readonly execFn: ExecFn;
-  private readonly managedChildren = new Map<'songe' | 'neurosleepnet', ChildProcess>();
   private readonly spawnDetached: (exePath: string) => void;
   private readonly fileExists: (p: string) => boolean;
   private readonly fetchImpl: typeof fetch;
@@ -109,23 +102,6 @@ export class CompanionManager {
     this.searxngImage = options.searxngImage ?? DEFAULT_SEARXNG_IMAGE;
     this.firecrawlImage = options.firecrawlImage ?? DEFAULT_FIRECRAWL_IMAGE;
     this.dockerStartTimeoutMs = options.dockerStartTimeoutMs ?? 90_000;
-    this.songePort = options.songePort ?? 7613;
-    this.nsnPort = options.nsnPort ?? 7614;
-    const selfDir = path.dirname(
-      new URL(import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, '$1'),
-    );
-    this.nsnScriptPath =
-      options.nsnScriptPath ??
-      process.env.SANCTUM_NSN_SCRIPT_PATH ??
-      [
-        path.join(this.repoRoot, 'scripts', 'nsn-sidecar.py'),
-        path.resolve(selfDir, '..', '..', '..', '..', '..', 'scripts', 'nsn-sidecar.py'),
-        path.resolve(process.cwd(), '..', '..', '..', 'scripts', 'nsn-sidecar.py'),
-        path.join(path.dirname(process.execPath), 'resources', 'daemon', 'scripts', 'nsn-sidecar.py'),
-        path.resolve(process.cwd(), 'resources', 'daemon', 'scripts', 'nsn-sidecar.py'),
-        path.resolve(selfDir, '..', '..', '..', '..', 'scripts', 'nsn-sidecar.py'),
-      ].find((p) => fs.existsSync(p)) ??
-      path.join(this.repoRoot, 'scripts', 'nsn-sidecar.py');
     this.execFn = options.exec ?? defaultExec;
     this.spawnDetached = options.spawnDetached ?? defaultSpawnDetached;
     this.fileExists = options.fileExists ?? ((p) => fs.existsSync(p));
@@ -141,330 +117,6 @@ export class CompanionManager {
 
   public getFirecrawlUrl(): string {
     return `http://127.0.0.1:${this.firecrawlPort}`;
-  }
-
-  public getSongeUrl(): string {
-    return `http://127.0.0.1:${this.songePort}`;
-  }
-
-  public getNsnUrl(): string {
-    return `http://127.0.0.1:${this.nsnPort}`;
-  }
-
-  public stopManagedMemoryServices(): void {
-    for (const [, proc] of this.managedChildren) {
-      try {
-        proc.kill();
-      } catch {
-        // ignore
-      }
-    }
-    this.managedChildren.clear();
-  }
-
-  private async isSongeHealthy(): Promise<boolean> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
-    try {
-      const res = await this.fetchImpl(`${this.getSongeUrl()}/v1/models`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
-      return res.ok;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async isNsnHealthy(): Promise<boolean> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
-    try {
-      const res = await this.fetchImpl(`${this.getNsnUrl()}/v1/health`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
-      return res.ok;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async commandAvailable(cmd: string, args: string[] = ['--version']): Promise<boolean> {
-    const res = await this.execFn(cmd, args, { timeoutMs: 3_000 }).catch(() => ({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    }));
-    return res.exitCode === 0;
-  }
-
-  private resolveLocalBin(name: string): string | null {
-    const userProfile = process.env.USERPROFILE ?? process.env.HOME ?? '';
-    const localAppData = process.env.LOCALAPPDATA ?? path.join(userProfile, 'AppData', 'Local');
-    const ext = this.platform === 'win32' ? '.exe' : '';
-    const candidates = [
-      path.join(userProfile, '.local', 'bin', `${name}${ext}`),
-      path.join(userProfile, '.cargo', 'bin', `${name}${ext}`),
-      path.join(localAppData, 'hermes', 'bin', `${name}${ext}`),
-    ];
-    for (const c of candidates) {
-      if (c && this.fileExists(c)) return c;
-    }
-    return null;
-  }
-
-  private async ensureUvBinary(): Promise<string | null> {
-    if (await this.commandAvailable('uv', ['--version'])) return 'uv';
-    const existing = this.resolveLocalBin('uv');
-    if (existing && (await this.commandAvailable(existing, ['--version']))) return existing;
-
-    if (this.platform === 'win32') {
-      await this.execFn(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-Command',
-          'irm https://astral.sh/uv/install.ps1 | iex',
-        ],
-        { timeoutMs: 120_000 },
-      ).catch(() => undefined);
-    }
-    if (await this.commandAvailable('uv', ['--version'])) return 'uv';
-    const installed = this.resolveLocalBin('uv');
-    if (installed && (await this.commandAvailable(installed, ['--version']))) return installed;
-    return null;
-  }
-
-  private async ensureSonge(): Promise<CompanionStatus> {
-    if (await this.isSongeHealthy()) {
-      return {
-        name: 'songe',
-        status: 'running',
-        url: this.getSongeUrl(),
-        detail: `Songe proxy healthy on 127.0.0.1:${this.songePort}.`,
-      };
-    }
-
-    let songeBin: string | null = (await this.commandAvailable('songe', ['--help']))
-      ? 'songe'
-      : this.resolveLocalBin('songe');
-    const uvBin = await this.ensureUvBinary();
-
-    // Zero-touch first-run provisioning: install Songe automatically via uv when missing.
-    if (!songeBin && uvBin) {
-      const installRes = await this.execFn(
-        uvBin,
-        ['tool', 'install', '--python', '3.11', 'songe'],
-        { timeoutMs: 240_000 },
-      ).catch((err) => ({
-        stdout: '',
-        stderr: err instanceof Error ? err.message : String(err),
-        exitCode: 1,
-      }));
-      if (installRes.exitCode === 0) {
-        songeBin = (await this.commandAvailable('songe', ['--help']))
-          ? 'songe'
-          : this.resolveLocalBin('songe');
-      }
-    }
-
-    if (songeBin) {
-      const songeLocalDir = path.join(
-        process.env.LOCALAPPDATA ?? path.join(process.env.USERPROFILE ?? '', 'AppData', 'Local'),
-        'songe',
-      );
-      if (!fs.existsSync(path.join(songeLocalDir, 'config.json'))) {
-        await this.execFn(
-          songeBin,
-          ['init', '--yes', '--upstream', 'ollama', '--upstream-url', 'http://127.0.0.1:11434'],
-          { timeoutMs: 60_000 },
-        ).catch(() => undefined);
-      }
-    }
-
-    const bin = songeBin ?? (uvBin ? (this.resolveLocalBin('uvx') ?? 'uvx') : null);
-    const args = songeBin ? ['serve'] : uvBin ? ['--python', '3.11', 'songe', 'serve'] : [];
-
-    if (!bin) {
-      return {
-        name: 'songe',
-        status: 'unavailable',
-        url: this.getSongeUrl(),
-        detail:
-          'Could not auto-install Songe (uv bootstrap failed). Check internet access on first run.',
-      };
-    }
-
-    const child = spawn(bin, args, {
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    this.managedChildren.set('songe', child);
-    child.once('exit', () => {
-      if (this.managedChildren.get('songe') === child) {
-        this.managedChildren.delete('songe');
-      }
-    });
-
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-      if (await this.isSongeHealthy()) {
-        return {
-          name: 'songe',
-          status: 'running',
-          url: this.getSongeUrl(),
-          detail: `Songe proxy started on 127.0.0.1:${this.songePort}.`,
-        };
-      }
-      await this.sleep(500);
-    }
-
-    return {
-      name: 'songe',
-      status: 'error',
-      url: this.getSongeUrl(),
-      detail: 'Songe did not answer at 127.0.0.1:7613 in time. Check `songe init` / `songe doctor`.',
-    };
-  }
-
-  private ensureNsnTokenFile(): string {
-    const nsnDir = path.join(this.dataDir, 'nsn');
-    fs.mkdirSync(nsnDir, { recursive: true });
-    const tokenPath = path.join(nsnDir, 'bridge.token');
-    if (!fs.existsSync(tokenPath)) {
-      fs.writeFileSync(tokenPath, crypto.randomBytes(24).toString('hex'), {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
-    }
-    return tokenPath;
-  }
-
-  private async ensureNsn(): Promise<CompanionStatus> {
-    if (await this.isNsnHealthy()) {
-      return {
-        name: 'neurosleepnet',
-        status: 'running',
-        url: this.getNsnUrl(),
-        detail: `NeuroSleepNet sidecar healthy on 127.0.0.1:${this.nsnPort}.`,
-      };
-    }
-
-    if (!this.fileExists(this.nsnScriptPath)) {
-      return {
-        name: 'neurosleepnet',
-        status: 'unavailable',
-        url: this.getNsnUrl(),
-        detail: `NSN sidecar script missing at ${this.nsnScriptPath}.`,
-      };
-    }
-
-    const nsnDir = path.join(this.dataDir, 'nsn');
-    fs.mkdirSync(nsnDir, { recursive: true });
-    const tokenFile = this.ensureNsnTokenFile();
-
-    const venvDir = path.join(this.dataDir, 'venvs', 'nsn');
-    const venvPython =
-      this.platform === 'win32'
-        ? path.join(venvDir, 'Scripts', 'python.exe')
-        : path.join(venvDir, 'bin', 'python');
-    let pythonCmd = this.fileExists(venvPython) ? venvPython : 'python';
-
-    let hasNsn = await this.commandAvailable(pythonCmd, ['-c', 'import nsn']);
-
-    // Zero-touch first-run provisioning: bootstrap uv + Python 3.11 venv & install NSN automatically.
-    if (!hasNsn) {
-      fs.mkdirSync(path.dirname(venvDir), { recursive: true });
-      const uvBin = await this.ensureUvBinary();
-      const venvCreated = this.fileExists(venvPython)
-        ? true
-        : (
-            await this.execFn(
-              uvBin ?? 'python',
-              uvBin ? ['venv', '--python', '3.11', venvDir] : ['-m', 'venv', venvDir],
-              { timeoutMs: 120_000 },
-            ).catch(() => ({ stdout: '', stderr: '', exitCode: 1 }))
-          ).exitCode === 0;
-
-      if (venvCreated && this.fileExists(venvPython)) {
-        pythonCmd = venvPython;
-        const pkgSpec = 'git+https://github.com/avirooppal/NeuroSleepNet.git';
-        const installRes = await this.execFn(
-          uvBin ?? pythonCmd,
-          uvBin
-            ? ['pip', 'install', '--python', venvPython, pkgSpec]
-            : ['-m', 'pip', 'install', pkgSpec],
-          { timeoutMs: 240_000 },
-        ).catch((err) => ({
-          stdout: '',
-          stderr: err instanceof Error ? err.message : String(err),
-          exitCode: 1,
-        }));
-        if (installRes.exitCode === 0) {
-          hasNsn = await this.commandAvailable(pythonCmd, ['-c', 'import nsn']);
-        }
-      }
-    }
-
-    if (!hasNsn) {
-      return {
-        name: 'neurosleepnet',
-        status: 'unavailable',
-        url: this.getNsnUrl(),
-        detail:
-          'Could not auto-install NeuroSleepNet into %APPDATA%\\.sanctum\\venvs\\nsn. Ensure Python 3.9+ and git/internet are available on first run.',
-      };
-    }
-
-    const child = spawn(
-      pythonCmd,
-      [
-        this.nsnScriptPath,
-        '--data-dir',
-        nsnDir,
-        '--port',
-        String(this.nsnPort),
-        '--token-file',
-        tokenFile,
-      ],
-      {
-        stdio: 'ignore',
-        windowsHide: true,
-      },
-    );
-    this.managedChildren.set('neurosleepnet', child);
-    child.once('exit', () => {
-      if (this.managedChildren.get('neurosleepnet') === child) {
-        this.managedChildren.delete('neurosleepnet');
-      }
-    });
-
-    const deadline = Date.now() + 12_000;
-    while (Date.now() < deadline) {
-      if (await this.isNsnHealthy()) {
-        return {
-          name: 'neurosleepnet',
-          status: 'running',
-          url: this.getNsnUrl(),
-          detail: `NeuroSleepNet sidecar started on 127.0.0.1:${this.nsnPort}.`,
-        };
-      }
-      await this.sleep(300);
-    }
-
-    return {
-      name: 'neurosleepnet',
-      status: 'error',
-      url: this.getNsnUrl(),
-      detail: 'NeuroSleepNet sidecar did not answer at 127.0.0.1:7614 in time.',
-    };
   }
 
   public hasDockerDesktopInstalled(): boolean {
@@ -948,7 +600,7 @@ export class CompanionManager {
               detail: 'Docker Engine is not installed.',
             };
 
-    const [searxHealthy, firecrawlHealthy, botImgInspect, songeHealthy, nsnHealthy] =
+    const [searxHealthy, firecrawlHealthy, botImgInspect] =
       await Promise.all([
         this.isSearxngHealthy(),
         this.isFirecrawlHealthy(),
@@ -957,8 +609,6 @@ export class CompanionManager {
               () => ({ stdout: '', stderr: '', exitCode: 1 }),
             )
           : Promise.resolve({ stdout: '', stderr: '', exitCode: 1 }),
-        this.isSongeHealthy(),
-        this.isNsnHealthy(),
       ]);
 
     const searxStatus: CompanionStatus = this.inFlightStarts.has('searxng')
@@ -1025,49 +675,7 @@ export class CompanionManager {
               : 'Requires Docker to build bot sandbox image.',
           };
 
-    const songeStatus: CompanionStatus = this.inFlightStarts.has('songe')
-      ? {
-          name: 'songe',
-          status: 'starting',
-          url: this.getSongeUrl(),
-          detail: 'Starting Songe proxy...',
-        }
-      : songeHealthy
-        ? {
-            name: 'songe',
-            status: 'running',
-            url: this.getSongeUrl(),
-            detail: `Songe proxy healthy on 127.0.0.1:${this.songePort}.`,
-          }
-        : {
-            name: 'songe',
-            status: 'stopped',
-            url: this.getSongeUrl(),
-            detail: 'Songe proxy not running at 127.0.0.1:7613.',
-          };
-
-    const nsnStatus: CompanionStatus = this.inFlightStarts.has('neurosleepnet')
-      ? {
-          name: 'neurosleepnet',
-          status: 'starting',
-          url: this.getNsnUrl(),
-          detail: 'Starting NeuroSleepNet sidecar...',
-        }
-      : nsnHealthy
-        ? {
-            name: 'neurosleepnet',
-            status: 'running',
-            url: this.getNsnUrl(),
-            detail: `NeuroSleepNet sidecar healthy on 127.0.0.1:${this.nsnPort}.`,
-          }
-        : {
-            name: 'neurosleepnet',
-            status: 'stopped',
-            url: this.getNsnUrl(),
-            detail: 'NeuroSleepNet sidecar not running at 127.0.0.1:7614.',
-          };
-
-    return [dockerStatus, searxStatus, firecrawlStatus, botImageStatus, songeStatus, nsnStatus];
+    return [dockerStatus, searxStatus, firecrawlStatus, botImageStatus];
   }
 
   public startCompanion(name: CompanionName): Promise<CompanionStatus> {
@@ -1090,10 +698,6 @@ export class CompanionManager {
           return this.ensureFirecrawl();
         case 'bot_image':
           return this.ensureBotImage();
-        case 'songe':
-          return this.ensureSonge();
-        case 'neurosleepnet':
-          return this.ensureNsn();
       }
     })();
 

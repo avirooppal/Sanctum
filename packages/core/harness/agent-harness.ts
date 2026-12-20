@@ -40,13 +40,12 @@ import {
   type MemoryCategory,
 } from '@sanctum/contracts';
 import {
-  formatNsnEvidenceBlock,
+  formatCustomMemoryBlock,
   formatSkillSummarySection,
   type CheckpointStore,
+  type CustomMemoryClient,
   type HostFolderSandbox,
-  type NsnMemoryClient,
   type RewindResult,
-  type SongeMemoryClient,
 } from '../capabilities/index.js';
 import {
   StorageError,
@@ -213,10 +212,8 @@ export interface AgentHarnessOptions {
   readonly resolveMailSource?: (botId: string) => MailSource | null;
   /** Sandbox command runner + read-only git diff for the Coding Buddy role (spec/09 §6). */
   readonly codingServices?: CodingServices;
-  /** Optional NeuroSleepNet loopback sidecar client for `memoryLayer === 'neurosleepnet'`. */
-  readonly nsnMemoryClient?: NsnMemoryClient;
-  /** Optional Songe loopback proxy client for `memoryLayer === 'songe'`. */
-  readonly songeMemoryClient?: SongeMemoryClient;
+  /** Optional universal loopback client for `memoryLayer === 'custom'`. */
+  readonly customMemoryClient?: CustomMemoryClient;
 }
 
 interface PendingApprovalWaiter {
@@ -268,8 +265,7 @@ export class AgentHarness {
   private readonly researchServices?: ResearchServices;
   private readonly resolveMailSource?: (botId: string) => MailSource | null;
   private readonly codingServices?: CodingServices;
-  private readonly nsnMemoryClient?: NsnMemoryClient;
-  private readonly songeMemoryClient?: SongeMemoryClient;
+  private readonly customMemoryClient?: CustomMemoryClient;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
@@ -329,8 +325,7 @@ export class AgentHarness {
     this.researchServices = options.researchServices;
     this.resolveMailSource = options.resolveMailSource;
     this.codingServices = options.codingServices;
-    this.nsnMemoryClient = options.nsnMemoryClient;
-    this.songeMemoryClient = options.songeMemoryClient;
+    this.customMemoryClient = options.customMemoryClient;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -1856,11 +1851,15 @@ export class AgentHarness {
       let provider =
         this.runtimeRegistry?.resolveForBot(bot, Object.fromEntries(this.providers)) ??
         this.providers.get(bot.providerId);
-      if (activeMemoryLayer === 'songe') {
+      if (
+        activeMemoryLayer === 'custom' &&
+        memoryLayerConfig.customMode === 'openai_proxy' &&
+        memoryLayerConfig.baseUrl.trim()
+      ) {
         provider = new UniversalLocalProvider({
-          runtimeId: 'songe_proxy',
+          runtimeId: 'custom_memory_proxy',
           kind: 'openai-compatible',
-          baseUrl: this.songeMemoryClient?.getBaseUrl() ?? memoryLayerConfig.songeBaseUrl,
+          baseUrl: memoryLayerConfig.baseUrl.trim().replace(/\/+$/, ''),
         });
       }
       if (!provider) {
@@ -1950,12 +1949,18 @@ export class AgentHarness {
       }
 
       let activeModelId = bot.modelId;
-      if (activeMemoryLayer === 'songe' && this.songeMemoryClient) {
-        activeModelId = await this.songeMemoryClient
-          .resolveModelId(memoryLayerConfig, bot.modelId)
-          .catch(() => memoryLayerConfig.songePublicModel ?? bot.modelId);
-      } else if (activeMemoryLayer === 'songe' && memoryLayerConfig.songePublicModel) {
-        activeModelId = memoryLayerConfig.songePublicModel;
+      if (
+        activeMemoryLayer === 'custom' &&
+        memoryLayerConfig.customMode === 'openai_proxy' &&
+        memoryLayerConfig.baseUrl.trim()
+      ) {
+        if (this.customMemoryClient) {
+          activeModelId = await this.customMemoryClient
+            .resolveModelId(memoryLayerConfig, bot.modelId)
+            .catch(() => memoryLayerConfig.publicModel ?? bot.modelId);
+        } else if (memoryLayerConfig.publicModel) {
+          activeModelId = memoryLayerConfig.publicModel;
+        }
       }
       let usedBackupModel = false;
       const canFallbackToBackup = (): boolean =>
@@ -2021,8 +2026,8 @@ export class AgentHarness {
       const forceJsonToolFallback = !caps.tools && toolDefs.length > 0;
 
       // Build system prompt with ranked per-bot memories (<= 1,500 tokens) + shared user profile
-      // When an external memory layer (Songe or NeuroSleepNet) is active, bypass Sanctum's
-      // built-in bot_memories by default unless includeSanctumNotes is explicitly enabled.
+      // When a custom memory stack is active, bypass Sanctum's built-in bot_memories
+      // by default unless includeSanctumNotes is explicitly enabled.
       const includeSanctumNotes =
         activeMemoryLayer === 'sanctum' || memoryLayerConfig.includeSanctumNotes;
       const { memories } = includeSanctumNotes
@@ -2035,28 +2040,33 @@ export class AgentHarness {
       const sharedProfile = includeSanctumNotes
         ? this.repos.userProfile.selectForPrompt(queryText, 500)
         : [];
-      let nsnEvidenceSection = '';
-      if (activeMemoryLayer === 'neurosleepnet' && this.nsnMemoryClient) {
-        const nsnStartMs = Date.now();
+      let customMemorySection = '';
+      if (
+        activeMemoryLayer === 'custom' &&
+        memoryLayerConfig.customMode === 'http_api' &&
+        memoryLayerConfig.baseUrl.trim() &&
+        this.customMemoryClient
+      ) {
+        const memStartMs = Date.now();
         try {
-          const pack = await this.nsnMemoryClient.retrieveEvidencePack({
+          const pack = await this.customMemoryClient.retrieveEvidencePack(memoryLayerConfig, {
             botId,
             threadId,
             query: this.scrubText(queryText),
-            tokenBudget: memoryLayerConfig.nsnTokenBudget,
+            tokenBudget: memoryLayerConfig.tokenBudget,
             signal: runSignal,
           });
-          nsnEvidenceSection = formatNsnEvidenceBlock(pack);
+          customMemorySection = formatCustomMemoryBlock(memoryLayerConfig.customLabel, pack);
           this.repos.runTraces.append({
             runId,
             botId,
             threadId,
             kind: 'tool_call',
-            stage: 'memory:nsn_retrieve',
+            stage: 'memory:custom_retrieve',
             modelId: activeModelId,
-            toolName: 'nsn_retrieve',
+            toolName: 'custom_memory_retrieve',
             toolResultText: `${pack.itemCount} item(s), ${pack.tokenCount} tokens`,
-            durationMs: Date.now() - nsnStartMs,
+            durationMs: Date.now() - memStartMs,
             ok: true,
           });
         } catch (err) {
@@ -2065,10 +2075,10 @@ export class AgentHarness {
             botId,
             threadId,
             kind: 'tool_call',
-            stage: 'memory:nsn_retrieve',
+            stage: 'memory:custom_retrieve',
             modelId: activeModelId,
-            toolName: 'nsn_retrieve',
-            durationMs: Date.now() - nsnStartMs,
+            toolName: 'custom_memory_retrieve',
+            durationMs: Date.now() - memStartMs,
             ok: false,
             errorText: this.scrubText(err instanceof Error ? err.message : String(err)),
           });
@@ -2135,8 +2145,8 @@ export class AgentHarness {
             bot.instructions && bot.instructions.trim() && bot.instructions.trim() !== CHIEF_OF_STAFF_INSTRUCTIONS
               ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
               : ''
-          }${sharedProfileSection}${memorySection}${nsnEvidenceSection}${progressSection}${profileGuidance}${taskContractSection}${verificationRule}`
-        : `${composeBotPersona(bot)}${assistantSection}${sharedProfileSection}${memorySection}${nsnEvidenceSection}${progressSection}${profileGuidance}${skillsSection}${folderContextSection}${sandboxContextSection}${taskContractSection}${verificationRule}`;
+          }${sharedProfileSection}${memorySection}${customMemorySection}${progressSection}${profileGuidance}${taskContractSection}${verificationRule}`
+        : `${composeBotPersona(bot)}${assistantSection}${sharedProfileSection}${memorySection}${customMemorySection}${progressSection}${profileGuidance}${skillsSection}${folderContextSection}${sandboxContextSection}${taskContractSection}${verificationRule}`;
 
       // Build conversation messages from thread history
       const history = this.repos.messages.listByThread(threadId);
@@ -2563,18 +2573,17 @@ export class AgentHarness {
         const invokeStreamChat = (modelId: string) => {
           const thinkFilter = createThinkingStreamFilter();
           const currentRunForLearn = this.repos.runs.getById(runId);
-          const songeHeaders =
-            activeMemoryLayer === 'songe'
-              ? (this.songeMemoryClient?.buildProxyHeaders({
+          const customProxyHeaders =
+            activeMemoryLayer === 'custom' &&
+            memoryLayerConfig.customMode === 'openai_proxy' &&
+            memoryLayerConfig.baseUrl.trim()
+              ? (this.customMemoryClient?.buildProxyHeaders(memoryLayerConfig, {
                   botId,
                   threadId,
                   tainted: Boolean(currentRunForLearn?.tainted),
-                  autoLearn: memoryLayerConfig.songeAutoLearn,
                 }) ?? {
                   'x-session-id': `${botId}:${threadId}`,
-                  ...(currentRunForLearn?.tainted || !memoryLayerConfig.songeAutoLearn
-                    ? { 'x-songe-learn': 'off' }
-                    : {}),
+                  ...(currentRunForLearn?.tainted ? { 'x-memory-tainted': '1' } : {}),
                 })
               : undefined;
           return provider
@@ -2586,7 +2595,7 @@ export class AgentHarness {
                 ...(isSimpleAssistantChat ? { think: false } : {}),
                 ...(this.getContextLengthOverride() ? { numCtx: effectiveContextLength } : {}),
                 ...(forceJsonToolFallback ? { forceJsonToolFallback: true } : {}),
-                ...(songeHeaders ? { extraHeaders: songeHeaders } : {}),
+                ...(customProxyHeaders ? { extraHeaders: customProxyHeaders } : {}),
               },
               (delta) => {
                 if (delta.type === 'text' && delta.text) {
@@ -2782,12 +2791,14 @@ export class AgentHarness {
 
           const completed = this.repos.runs.updateStatus(runId, 'completed')!;
           if (
-            activeMemoryLayer === 'neurosleepnet' &&
-            this.nsnMemoryClient &&
+            activeMemoryLayer === 'custom' &&
+            memoryLayerConfig.customMode === 'http_api' &&
+            memoryLayerConfig.baseUrl.trim() &&
+            this.customMemoryClient &&
             !completed.tainted
           ) {
-            void this.nsnMemoryClient
-              .recordTurn({
+            void this.customMemoryClient
+              .recordTurn(memoryLayerConfig, {
                 botId,
                 threadId,
                 userText: this.scrubText(queryText),

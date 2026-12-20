@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Sanctum — Launch Video (9:16)</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-500.woff2") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-600.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-700.woff2") format("woff2");
+        font-weight: 700;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-500.woff2") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+
+      :root {
+        --bg-black: #000000;
+        --bg-stage: #0d0d0f;
+        --bg-surface: #18181a;
+        --bg-pill: #252528;
+        --border-subtle: #2c2c30;
+        --border-pill: #3a3a40;
+        --ink-primary: #f2f2f5;
+        --ink-secondary: #a1a1aa;
+        --accent-sage: #34d399;
+        --accent-forge: #60a5fa;
+        --accent-amber: #f5a623;
+        --accent-dawn: #fb923c;
+        --accent-scout: #a78bfa;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: var(--bg-black);
+        color: var(--ink-primary);
+        font-family: "Inter", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-stage);
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+
+      /* Scene 01: Opening black typewriter */
+      .intro-stage {
+        z-index: 30;
+        background: var(--bg-black);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 96px;
+      }
+
+      .typewriter-line {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: nowrap;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 46px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        color: var(--ink-primary);
+      }
+
+      .tw-char {
+        display: inline-block;
+        white-space: pre;
+        opacity: 0;
+      }
+
+      .tw-cursor {
+        display: inline-block;
+        width: 3px;
+        height: 56px;
+        margin-left: 8px;
+        background: var(--ink-primary);
+      }
+
+      /* Centered vertical app viewport focused on active chat/modal (inside mobile safe zone) */
+      .app-viewport-mask {
+        position: absolute;
+        z-index: 10;
+        left: 96px;
+        top: 604px;
+        width: 840px;
+        height: 760px;
+        border-radius: 22px;
+        border: 1px solid var(--border-subtle);
+        overflow: hidden;
+        background: #1c1c1e;
+      }
+
+      .camera-rig {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 50% 50%;
+      }
+
+      /* Cover crop centered cleanly on active chat/modal area without clipping left bubble edge */
+      .media-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 54% 50%;
+        display: block;
+      }
+
+      .media-video-center {
+        object-position: 50% 50%;
+      }
+
+      .media-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: 54% 48%;
+        display: block;
+      }
+
+      /* Top caption region (inside mobile safe zone) */
+      .caption-layer {
+        z-index: 20;
+      }
+
+      .top-caption {
+        position: absolute;
+        left: 96px;
+        top: 292px;
+        width: 840px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 18px;
+      }
+
+      .tag-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .bot-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 22px;
+        border-radius: 9999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border-pill);
+        font-size: 26px;
+        font-weight: 600;
+        color: var(--ink-primary);
+      }
+
+      .bot-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 9999px;
+        display: inline-block;
+      }
+
+      .caption-title {
+        font-size: 50px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        color: var(--ink-primary);
+        line-height: 1.16;
+      }
+
+      .approval-callout {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 18px;
+        border-radius: 9999px;
+        background: #2b2112;
+        border: 1px solid #5c3f14;
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--accent-amber);
+      }
+
+      /* Bottom footer region below app window (inside mobile safe zone) */
+      .bottom-meta {
+        position: absolute;
+        left: 96px;
+        top: 1396px;
+        width: 840px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .bottom-sub {
+        font-size: 28px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+        letter-spacing: -0.01em;
+      }
+
+      .sped-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 9px 16px;
+        border-radius: 9999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-pill);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 18px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+      }
+
+      /* Scene 07: End Card */
+      .outro-stage {
+        z-index: 30;
+        background: var(--bg-stage);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 30px;
+        padding: 0 96px;
+        text-align: center;
+      }
+
+      .outro-logo {
+        width: 128px;
+        height: 128px;
+        border-radius: 28px;
+        border: 1px solid var(--border-pill);
+        display: block;
+      }
+
+      .outro-brand {
+        font-size: 92px;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: var(--ink-primary);
+        line-height: 1.05;
+      }
+
+      .outro-sub {
+        font-size: 42px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        color: var(--ink-secondary);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="sanctum-launch-portrait"
+      data-start="0"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+      data-duration="42"
+    >
+      <audio id="bgm" src="assets/bgm.mp3" data-start="0" data-duration="42" data-track-index="10"></audio>
+
+      <!-- SCENE 01: Black typewriter (0.0 - 3.5s) -->
+      <section id="scene-01" class="clip intro-stage" data-start="0" data-duration="3.5" data-track-index="6">
+        <div id="intro-wrap" class="typewriter-line" aria-label="i just killed loneliness">
+          <span id="tw-chars"></span>
+          <span id="tw-cursor" class="tw-cursor"></span>
+        </div>
+      </section>
+
+      <!-- App Viewport -->
+      <div class="app-viewport-mask">
+        <div id="cam-picker" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-picker"
+            class="clip media-video media-video-center"
+            src="assets/clip-picker.mp4"
+            data-start="3.5"
+            data-duration="4.0"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+        </div>
+
+        <div id="cam-sage" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-sage"
+            class="clip media-video"
+            src="assets/clip-sage.mp4"
+            data-start="7.5"
+            data-duration="4.3"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+          <img
+            id="img-sage-final"
+            class="clip media-img"
+            src="assets/02-sage-chat-memory.png"
+            alt="Sage recalling Nimbus and 9am standups"
+            data-start="11.8"
+            data-duration="2.7"
+            data-track-index="2"
+          />
+        </div>
+
+        <div id="cam-forge" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-forge"
+            class="clip media-video"
+            src="assets/clip-forge.mp4"
+            data-start="14.5"
+            data-duration="3.0"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+          <img
+            id="img-forge-approve"
+            class="clip media-img"
+            src="assets/04-forge-approval-diff.png"
+            alt="Forge inline approval card with unified diff"
+            data-start="17.5"
+            data-duration="3.5"
+            data-track-index="2"
+          />
+          <img
+            id="img-forge-pass"
+            class="clip media-img"
+            src="assets/05-forge-approved-test-pass.png"
+            alt="Forge approved diff and passing test output"
+            data-start="21.0"
+            data-duration="3.5"
+            data-track-index="2"
+          />
+        </div>
+
+        <div id="cam-dawn" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-dawn"
+            class="clip media-video"
+            src="assets/clip-dawn.mp4"
+            data-start="24.5"
+            data-duration="3.8"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+          <img
+            id="img-dawn-final"
+            class="clip media-img"
+            src="assets/06-dawn-inbox-draft.png"
+            alt="Dawn inbox digest and drafted replies"
+            data-start="28.3"
+            data-duration="3.2"
+            data-track-index="2"
+          />
+        </div>
+
+        <div id="cam-scout" class="camera-rig" data-layout-allow-overflow>
+          <img
+            id="img-scout"
+            class="clip media-img"
+            src="assets/07-scout-cited-report.png"
+            alt="Scout live search and honest gap report"
+            data-start="31.5"
+            data-duration="5.5"
+            data-track-index="1"
+          />
+        </div>
+      </div>
+
+      <!-- Captions -->
+      <section id="cap-picker" class="clip caption-layer" data-start="3.5" data-duration="4.0" data-track-index="5">
+        <div id="cap-picker-in" class="top-caption">
+          <h2 class="caption-title">meet the bots that live in your PC</h2>
+        </div>
+        <div id="foot-picker" class="bottom-meta">
+          <p class="bottom-sub">Sage, Forge, Dawn, and Scout.</p>
+        </div>
+      </section>
+
+      <section id="cap-sage" class="clip caption-layer" data-start="7.5" data-duration="7.0" data-track-index="5">
+        <div id="cap-sage-in" class="top-caption">
+          <div class="tag-row">
+            <span class="bot-tag" data-layout-ignore><span class="bot-dot" style="background: var(--accent-sage)"></span>Sage</span>
+          </div>
+          <h2 class="caption-title">Talks it out. Keeps track of what matters.</h2>
+        </div>
+        <div id="foot-sage" class="bottom-meta">
+          <p class="bottom-sub">Everyday assistant on your PC</p>
+          <span id="sped-sage" class="sped-pill" data-layout-ignore>sped up</span>
+        </div>
+      </section>
+
+      <section id="cap-forge" class="clip caption-layer" data-start="14.5" data-duration="10.0" data-track-index="5">
+        <div id="cap-forge-in" class="top-caption">
+          <div class="tag-row">
+            <span class="bot-tag" data-layout-ignore><span class="bot-dot" style="background: var(--accent-forge)"></span>Forge</span>
+            <span id="forge-ok-badge" class="approval-callout" data-layout-ignore>Needs your approval</span>
+          </div>
+          <h2 class="caption-title">Proposes the diff. Waits for your OK.</h2>
+        </div>
+        <div id="foot-forge" class="bottom-meta">
+          <p class="bottom-sub">Applies edit and runs the test</p>
+          <span id="sped-forge" class="sped-pill" data-layout-ignore>sped up</span>
+        </div>
+      </section>
+
+      <section id="cap-dawn" class="clip caption-layer" data-start="24.5" data-duration="7.0" data-track-index="5">
+        <div id="cap-dawn-in" class="top-caption">
+          <div class="tag-row">
+            <span class="bot-tag" data-layout-ignore><span class="bot-dot" style="background: var(--accent-dawn)"></span>Dawn</span>
+          </div>
+          <h2 class="caption-title">Triages mail. Drafts replies in your voice.</h2>
+        </div>
+        <div id="foot-dawn" class="bottom-meta">
+          <p class="bottom-sub">Never sends without your OK</p>
+          <span id="sped-dawn" class="sped-pill" data-layout-ignore>sped up</span>
+        </div>
+      </section>
+
+      <section id="cap-scout" class="clip caption-layer" data-start="31.5" data-duration="5.5" data-track-index="5">
+        <div id="cap-scout-in" class="top-caption">
+          <div class="tag-row">
+            <span class="bot-tag" data-layout-ignore><span class="bot-dot" style="background: var(--accent-scout)"></span>Scout</span>
+          </div>
+          <h2 class="caption-title">Searches live. Refuses to invent citations.</h2>
+        </div>
+        <div id="foot-scout" class="bottom-meta">
+          <p class="bottom-sub">Shows exact sources and gaps</p>
+        </div>
+      </section>
+
+      <!-- SCENE 07: End Card (37.0 - 42.0s) -->
+      <section id="scene-07" class="clip outro-stage" data-start="37.0" data-duration="5.0" data-track-index="6">
+        <img id="outro-logo" class="outro-logo" src="assets/logo.jpg" alt="Sanctum logo" />
+        <h1 id="outro-brand" class="outro-brand">Sanctum.</h1>
+        <p id="outro-sub" class="outro-sub">Your bots. Your PC.</p>
+      </section>
+    </div>
+
+    <script>
+      const phrase = "i just killed loneliness";
+      const twHost = document.getElementById("tw-chars");
+      const chars = [];
+      for (const ch of phrase) {
+        const span = document.createElement("span");
+        span.className = "tw-char";
+        span.textContent = ch;
+        twHost.appendChild(span);
+        chars.push(span);
+      }
+
+      const tl = gsap.timeline({ paused: true });
+
+      // Scene 01
+      chars.forEach((el, idx) => {
+        tl.to(el, { opacity: 1, duration: 0.01 }, 0.35 + idx * 0.085);
+      });
+      tl.fromTo(
+        "#tw-cursor",
+        { opacity: 1 },
+        { opacity: 0, duration: 0.35, repeat: 8, yoyo: true, ease: "steps(1)" },
+        0.1,
+      );
+      tl.to("#intro-wrap", { opacity: 0, duration: 0.35, ease: "power2.in" }, 3.1);
+
+      // Scene 02: Bot Picker
+      tl.fromTo("#cap-picker-in", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 3.55);
+      tl.fromTo("#cam-picker", { scale: 1.0, y: 0 }, { scale: 1.08, y: -12, duration: 3.8, ease: "power1.inOut" }, 3.6);
+      tl.to("#cap-picker-in", { opacity: 0, duration: 0.3 }, 7.15);
+
+      // Scene 03: Sage
+      tl.fromTo("#cap-sage-in", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 7.55);
+      tl.fromTo("#cam-sage", { scale: 1.0, y: 0 }, { scale: 1.07, y: 12, duration: 6.4, ease: "power1.inOut" }, 7.6);
+      tl.to("#sped-sage", { opacity: 0, duration: 0.25 }, 11.7);
+      tl.to("#cap-sage-in", { opacity: 0, duration: 0.3 }, 14.15);
+
+      // Scene 04: Forge
+      tl.fromTo("#cap-forge-in", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 14.55);
+      tl.fromTo("#forge-ok-badge", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.3, ease: "power2.out" }, 17.5);
+      tl.to("#forge-ok-badge", { opacity: 0, duration: 0.25 }, 20.85);
+      tl.to("#sped-forge", { opacity: 0, duration: 0.25 }, 17.35);
+      tl.fromTo("#cam-forge", { scale: 1.0, y: 0 }, { scale: 1.08, y: -8, duration: 9.2, ease: "power1.inOut" }, 14.7);
+      tl.to("#cap-forge-in", { opacity: 0, duration: 0.3 }, 24.15);
+
+      // Scene 05: Dawn
+      tl.fromTo("#cap-dawn-in", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 24.55);
+      tl.fromTo("#cam-dawn", { scale: 1.0, y: 0 }, { scale: 1.08, y: -12, duration: 6.5, ease: "power1.inOut" }, 24.6);
+      tl.to("#sped-dawn", { opacity: 0, duration: 0.25 }, 28.2);
+      tl.to("#cap-dawn-in", { opacity: 0, duration: 0.3 }, 31.15);
+
+      // Scene 06: Scout
+      tl.fromTo("#cap-scout-in", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 31.55);
+      tl.fromTo("#cam-scout", { scale: 1.0, y: 0 }, { scale: 1.08, y: -12, duration: 5.2, ease: "power1.inOut" }, 31.6);
+      tl.to("#cap-scout-in", { opacity: 0, duration: 0.3 }, 36.65);
+
+      // Scene 07: End Card
+      tl.fromTo("#outro-logo", { opacity: 0, y: 18, scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.65, ease: "power3.out" }, 37.2);
+      tl.fromTo("#outro-brand", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.65, ease: "power3.out" }, 37.45);
+      tl.fromTo("#outro-sub", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.65, ease: "power3.out" }, 37.8);
+
+      window.__timelines["sanctum-launch-portrait"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

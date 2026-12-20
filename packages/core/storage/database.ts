@@ -15,6 +15,7 @@ import { V21_RUN_TRACES_MIGRATION } from './migrations/011_v21_run_traces.js';
 import { V21_PROFILE_AND_PROGRESS_MIGRATION } from './migrations/012_v21_profile_and_progress.js';
 import { V21_MODEL_PROFILES_MIGRATION } from './migrations/013_v21_model_profiles.js';
 import { V22_MEMORY_LAYERS_MIGRATION } from './migrations/014_v22_memory_layers.js';
+import { V23_CUSTOM_MEMORY_STACK_MIGRATION } from './migrations/015_v23_custom_memory_stack.js';
 
 export const CORE_MIGRATIONS: readonly Migration[] = [
   INITIAL_SCHEMA_MIGRATION,
@@ -31,6 +32,7 @@ export const CORE_MIGRATIONS: readonly Migration[] = [
   V21_PROFILE_AND_PROGRESS_MIGRATION,
   V21_MODEL_PROFILES_MIGRATION,
   V22_MEMORY_LAYERS_MIGRATION,
+  V23_CUSTOM_MEMORY_STACK_MIGRATION,
 ];
 
 export interface OpenDatabaseOptions {

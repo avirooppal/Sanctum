@@ -832,6 +832,17 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly testMemoryLayer: (
+    config: Partial<MemoryLayerConfig>,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      version?: string | null;
+      models?: string[];
+      detail?: string | null;
+      message?: string;
+    }>
+  >;
   readonly setBotMemoryLayer: (
     botId: string,
     memoryLayer: MemoryLayerId,
@@ -856,7 +867,7 @@ export interface SanctumBridgeApi {
   readonly consolidateMemoryLayer: (
     botId: string,
     layer?: MemoryLayerId,
-    mode?: 'quick' | 'deep',
+    mode?: string,
   ) => Promise<DaemonIpcResponse<MemoryConsolidationResult & { message?: string }>>;
   readonly exportMemoryLayer: (
     botId: string,
@@ -1142,6 +1153,7 @@ const sanctumApi: SanctumBridgeApi = {
   listCompanions: () => ipcRenderer.invoke('sanctum:list-companions'),
   startCompanion: (name) => ipcRenderer.invoke('sanctum:start-companion', name),
   getMemoryLayersStatus: (botId) => ipcRenderer.invoke('sanctum:get-memory-layers-status', botId),
+  testMemoryLayer: (config) => ipcRenderer.invoke('sanctum:test-memory-layer', config),
   setBotMemoryLayer: (botId, memoryLayer, config) =>
     ipcRenderer.invoke('sanctum:set-bot-memory-layer', botId, memoryLayer, config),
   setThreadMemoryLayer: (botId, threadId, memoryLayerOverride) =>

@@ -932,6 +932,17 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly testMemoryLayer?: (
+    config: Partial<MemoryLayerConfig>,
+  ) => Promise<
+    DaemonIpcResponse<{
+      ok?: boolean;
+      version?: string | null;
+      models?: string[];
+      detail?: string | null;
+      message?: string;
+    }>
+  >;
   readonly setBotMemoryLayer?: (
     botId: string,
     memoryLayer: MemoryLayerId,
@@ -956,7 +967,7 @@ export interface SanctumBridgeApi {
   readonly consolidateMemoryLayer?: (
     botId: string,
     layer?: MemoryLayerId,
-    mode?: 'quick' | 'deep',
+    mode?: string,
   ) => Promise<DaemonIpcResponse<MemoryConsolidationResult & { message?: string }>>;
   readonly exportMemoryLayer?: (
     botId: string,

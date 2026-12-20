@@ -201,13 +201,11 @@ export function SettingsTab({
             </div>
             <div className="row-trailing">
               <span className="row-sub">
-                {bot.memoryLayer === 'songe'
-                  ? 'Songe'
-                  : bot.memoryLayer === 'neurosleepnet'
-                    ? 'NeuroSleepNet'
-                    : memories.length > 0
-                      ? `${memories.length} ${memories.length === 1 ? 'note' : 'notes'}`
-                      : 'Nothing yet'}
+                {bot.memoryLayer === 'custom'
+                  ? 'Custom stack'
+                  : memories.length > 0
+                    ? `${memories.length} ${memories.length === 1 ? 'note' : 'notes'}`
+                    : 'Nothing yet'}
               </span>
               <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
             </div>

@@ -71,33 +71,52 @@ export type ChatBackground = z.infer<typeof ChatBackgroundSchema>;
 export const BotVoiceProviderSchema = z.enum(['none', 'browser', 'local_tts']);
 export type BotVoiceProvider = z.infer<typeof BotVoiceProviderSchema>;
 
-// --- v2.2 Pluggable Memory Layers (Sanctum built-in, Songe, NeuroSleepNet) ---
-export const MEMORY_LAYER_IDS = ['sanctum', 'songe', 'neurosleepnet'] as const;
+// --- v2.3 Memory Stack (Standard built-in notes or user-defined Custom stack) ---
+export const MEMORY_LAYER_IDS = ['sanctum', 'custom'] as const;
 export const MemoryLayerIdSchema = z.enum(MEMORY_LAYER_IDS);
 export type MemoryLayerId = z.infer<typeof MemoryLayerIdSchema>;
 
-export const NsnProfileSchema = z.enum(['minimal', 'semantic_onnx', 'graph']);
-export type NsnProfile = z.infer<typeof NsnProfileSchema>;
+export const CUSTOM_MEMORY_MODES = ['http_api', 'openai_proxy'] as const;
+export const CustomMemoryModeSchema = z.enum(CUSTOM_MEMORY_MODES);
+export type CustomMemoryMode = z.infer<typeof CustomMemoryModeSchema>;
 
 export const MemoryLayerConfigSchema = z.object({
   includeSanctumNotes: z.boolean().default(false),
-  nsnProfile: NsnProfileSchema.default('minimal'),
-  nsnTokenBudget: z.number().int().min(128).max(4096).default(900),
-  nsnBaseUrl: z.string().default('http://127.0.0.1:7614'),
-  songeBaseUrl: z.string().default('http://127.0.0.1:7613'),
-  songePublicModel: z.string().nullable().default(null),
-  songeAutoLearn: z.boolean().default(true),
+  customLabel: z.string().max(64).default('Custom memory'),
+  customMode: CustomMemoryModeSchema.default('http_api'),
+  baseUrl: z.string().max(300).default(''),
+  healthEndpoint: z.string().max(200).default('/v1/health'),
+  retrieveEndpoint: z.string().max(200).default('/v1/retrieve'),
+  observeEndpoint: z.string().max(200).default('/v1/observe-turn'),
+  consolidateEndpoint: z.string().max(200).default(''),
+  exportEndpoint: z.string().max(200).default(''),
+  clearEndpoint: z.string().max(200).default(''),
+  authHeader: z.string().max(64).default('authorization'),
+  authToken: z.string().max(512).default(''),
+  publicModel: z.string().max(200).nullable().default(null),
+  tokenBudget: z.number().int().min(64).max(8192).default(900),
+  sessionHeader: z.string().max(64).default('x-session-id'),
+  extraHeaders: z.record(z.string(), z.string()).default({}),
 });
 export type MemoryLayerConfig = z.infer<typeof MemoryLayerConfigSchema>;
 
 export const DEFAULT_MEMORY_LAYER_CONFIG: MemoryLayerConfig = {
   includeSanctumNotes: false,
-  nsnProfile: 'minimal',
-  nsnTokenBudget: 900,
-  nsnBaseUrl: 'http://127.0.0.1:7614',
-  songeBaseUrl: 'http://127.0.0.1:7613',
-  songePublicModel: null,
-  songeAutoLearn: true,
+  customLabel: 'Custom memory',
+  customMode: 'http_api',
+  baseUrl: '',
+  healthEndpoint: '/v1/health',
+  retrieveEndpoint: '/v1/retrieve',
+  observeEndpoint: '/v1/observe-turn',
+  consolidateEndpoint: '',
+  exportEndpoint: '',
+  clearEndpoint: '',
+  authHeader: 'authorization',
+  authToken: '',
+  publicModel: null,
+  tokenBudget: 900,
+  sessionHeader: 'x-session-id',
+  extraHeaders: {},
 };
 
 export function parseMemoryLayerConfig(raw: string | null | undefined): MemoryLayerConfig {
@@ -584,8 +603,6 @@ export const COMPANION_NAMES = [
   'searxng',
   'firecrawl',
   'bot_image',
-  'songe',
-  'neurosleepnet',
 ] as const;
 export const CompanionNameSchema = z.enum(COMPANION_NAMES);
 export type CompanionName = z.infer<typeof CompanionNameSchema>;
@@ -685,6 +702,7 @@ export const NewBotDefaultsSchema = z.object({
   askBeforeContactingBots: z.boolean().default(true),
   computerEnabled: z.boolean().default(true),
   memoryLayer: MemoryLayerIdSchema.default('sanctum'),
+  memoryLayerConfig: MemoryLayerConfigSchema.optional(),
 });
 export type NewBotDefaults = z.infer<typeof NewBotDefaultsSchema>;
 

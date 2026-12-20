@@ -1,0 +1,1113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Sanctum — Local AI Contacts (16:9)</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-500.woff2") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-600.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-700.woff2") format("woff2");
+        font-weight: 700;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-400.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-500.woff2") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-600.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+
+      :root {
+        --bg-black: #050506;
+        --bg-stage: #0d0d10;
+        --bg-surface: #16161a;
+        --bg-elevated: #1e1e24;
+        --bg-pill: #25252c;
+        --border-subtle: #2c2c34;
+        --border-strong: #3d3d47;
+        --ink-primary: #f4f4f7;
+        --ink-secondary: #b8b8c4;
+        --ink-muted: #9898a6;
+        --accent-sage: #34d399;
+        --accent-forge: #60a5fa;
+        --accent-amber: #f5a623;
+        --accent-dawn: #fb923c;
+        --accent-scout: #c084fc;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-black);
+        color: var(--ink-primary);
+        font-family: "Inter", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-stage);
+      }
+
+      .stage-bg {
+        position: absolute;
+        inset: 0;
+        background: var(--bg-stage);
+        z-index: 0;
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+
+      /* ---------------- SCENE 01: Deadpan Hook + "Kidding" Reveal ---------------- */
+      .intro-stage {
+        z-index: 30;
+        background: var(--bg-black);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0 140px;
+      }
+
+      .hook-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 28px;
+        max-width: 1520px;
+      }
+
+      .typewriter-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .typewriter-line {
+        display: inline-flex;
+        align-items: center;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 62px;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        color: var(--ink-primary);
+      }
+
+      .tw-char {
+        display: inline-block;
+        white-space: pre;
+        opacity: 0;
+      }
+
+      .tw-cursor {
+        display: inline-block;
+        width: 4px;
+        height: 64px;
+        margin-left: 8px;
+        background: var(--accent-sage);
+      }
+
+      .strike-bar {
+        position: absolute;
+        left: 0;
+        right: 16px;
+        top: 52%;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--accent-amber);
+        transform-origin: 0% 50%;
+        opacity: 0;
+      }
+
+      .kidding-block {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+        text-align: center;
+        opacity: 0;
+      }
+
+      .kidding-headline {
+        font-size: 52px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.16;
+        color: var(--ink-primary);
+      }
+
+      .kidding-accent {
+        color: var(--accent-sage);
+      }
+
+      .mono-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 20px;
+        border-radius: 9999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 19px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+      }
+
+      .dot-live {
+        width: 9px;
+        height: 9px;
+        border-radius: 9999px;
+        background: var(--accent-sage);
+        display: inline-block;
+      }
+
+      /* ---------------- SCENE 02: Split WhatsApp Analogy + Live Contacts ---------------- */
+      .split-copy-layer {
+        z-index: 22;
+      }
+
+      .split-copy-col {
+        position: absolute;
+        left: 96px;
+        top: 136px;
+        width: 650px;
+        height: 808px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 26px;
+      }
+
+      .kicker-pill {
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent-sage);
+      }
+
+      .split-title {
+        font-size: 58px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.08;
+        color: var(--ink-primary);
+      }
+
+      .split-body {
+        font-size: 27px;
+        font-weight: 400;
+        line-height: 1.42;
+        letter-spacing: -0.01em;
+        color: var(--ink-secondary);
+      }
+
+      .contact-chips-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 6px;
+      }
+
+      .contact-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--ink-primary);
+      }
+
+      /* Untimed media viewport on right for Scene 02 (avoids video inside timed parent) */
+      .split-media-viewport {
+        position: absolute;
+        z-index: 12;
+        left: 804px;
+        top: 146px;
+        width: 1020px;
+        height: 788px;
+        border-radius: 20px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .split-frame-border {
+        position: absolute;
+        left: 804px;
+        top: 146px;
+        width: 1020px;
+        height: 788px;
+        border-radius: 20px;
+        border: 1px solid var(--border-strong);
+        pointer-events: none;
+      }
+
+      /* ---------------- SCENES 03-05: Full App Viewport + Top Caption Bar ---------------- */
+      .app-viewport-mask {
+        position: absolute;
+        z-index: 10;
+        left: 160px;
+        top: 136px;
+        width: 1600px;
+        height: 896px;
+        border-radius: 18px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .app-frame-border {
+        position: absolute;
+        left: 160px;
+        top: 136px;
+        width: 1600px;
+        height: 896px;
+        border-radius: 18px;
+        border: 1px solid var(--border-subtle);
+        pointer-events: none;
+      }
+
+      .camera-rig {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 50% 50%;
+      }
+
+      .media-video,
+      .media-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .caption-layer {
+        z-index: 20;
+      }
+
+      .caption-bar {
+        position: absolute;
+        left: 160px;
+        top: 32px;
+        width: 1600px;
+        height: 84px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+
+      .caption-left {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+
+      .caption-right {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .bot-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 18px;
+        border-radius: 9999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border-strong);
+        font-size: 21px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        letter-spacing: -0.01em;
+        flex-shrink: 0;
+      }
+
+      .bot-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        display: inline-block;
+      }
+
+      .caption-text {
+        font-size: 36px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        color: var(--ink-primary);
+        line-height: 1.15;
+      }
+
+      .meta-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 15px;
+        border-radius: 9999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+        flex-shrink: 0;
+      }
+
+      .verified-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: #132920;
+        border: 1px solid #23533d;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--accent-sage);
+        flex-shrink: 0;
+      }
+
+      .approval-callout {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: #2b2112;
+        border: 1px solid #5c3f14;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--accent-amber);
+        flex-shrink: 0;
+      }
+
+      /* ---------------- SCENE 06: Customize Every Single Part ---------------- */
+      .custom-stage {
+        z-index: 26;
+        background: var(--bg-stage);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 72px 110px;
+        gap: 44px;
+      }
+
+      .custom-header {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 16px;
+      }
+
+      .custom-header .kicker-pill {
+        align-self: center;
+      }
+
+      .custom-title {
+        font-size: 58px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.1;
+        color: var(--ink-primary);
+      }
+
+      .custom-sub {
+        font-size: 26px;
+        font-weight: 400;
+        color: var(--ink-secondary);
+        letter-spacing: -0.01em;
+      }
+
+      .custom-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        width: 100%;
+      }
+
+      .spec-panel {
+        background: var(--bg-surface);
+        border: 2px solid var(--border-subtle);
+        border-radius: 20px;
+        padding: 34px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        min-height: 500px;
+      }
+
+      .spec-step {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+      }
+
+      .spec-heading {
+        font-size: 32px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--ink-primary);
+      }
+
+      .field-label {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        letter-spacing: 0.01em;
+      }
+
+      .field-box {
+        padding: 16px 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .mono-box {
+        padding: 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 17px;
+        line-height: 1.5;
+        color: var(--ink-primary);
+        min-height: 164px;
+      }
+
+      .swatch-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .swatch-dot {
+        width: 34px;
+        height: 34px;
+        border-radius: 9999px;
+        border: 2px solid transparent;
+      }
+
+      .swatch-active {
+        border-color: #ffffff;
+      }
+
+      .seg-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 6px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-subtle);
+      }
+
+      .seg-opt {
+        padding: 12px 14px;
+        border-radius: 8px;
+        text-align: center;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        background: transparent;
+      }
+
+      .stack-detail {
+        padding: 16px 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .stack-url {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 17px;
+        font-weight: 500;
+        color: var(--accent-sage);
+      }
+
+      .stack-desc {
+        font-size: 17px;
+        line-height: 1.4;
+        color: var(--ink-secondary);
+      }
+
+      /* ---------------- SCENE 07: Brand Close ---------------- */
+      .outro-stage {
+        z-index: 30;
+        background: var(--bg-stage);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+      }
+
+      .outro-logo {
+        width: 116px;
+        height: 116px;
+        border-radius: 26px;
+        border: 1px solid var(--border-strong);
+        display: block;
+      }
+
+      .outro-brand {
+        font-size: 88px;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: var(--ink-primary);
+        line-height: 1.04;
+      }
+
+      .outro-sub {
+        font-size: 36px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        color: var(--ink-secondary);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="sanctum-launch"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-duration="42"
+    >
+      <div class="stage-bg"></div>
+
+      <!-- Ambient BGM (exact 42.0s) -->
+      <audio id="bgm" src="assets/bgm.mp3" data-start="0" data-duration="42" data-track-index="10"></audio>
+
+      <!-- ================= SCENE 01: Deadpan Hook + Kidding Reveal (0.0 - 6.2s) ================= -->
+      <section id="scene-01" class="clip intro-stage" data-start="0" data-duration="6.2" data-track-index="6">
+        <div id="hook-stack" class="hook-stack">
+          <div id="tw-wrap" class="typewriter-wrap">
+            <div class="typewriter-line" aria-label="I just killed loneliness.">
+              <span id="tw-chars"></span>
+              <span id="tw-cursor" class="tw-cursor" data-layout-ignore></span>
+            </div>
+            <div id="strike-bar" class="strike-bar" data-layout-ignore></div>
+          </div>
+
+          <div id="kidding-block" class="kidding-block">
+            <h1 class="kidding-headline">
+              Kidding. It’s just <span class="kidding-accent">local AI bots</span> living as contacts.
+            </h1>
+            <div class="mono-badge">
+              <span class="dot-live" data-layout-ignore></span>
+              <span>127.0.0.1 · self-hosted models · zero cloud</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 02: WhatsApp Analogy + Live Contacts (6.2 - 12.2s) ================= -->
+      <section id="scene-02-copy" class="clip split-copy-layer" data-start="6.2" data-duration="6.0" data-track-index="5">
+        <div id="split-copy-in" class="split-copy-col">
+          <span class="kicker-pill">Calm Local Messenger</span>
+          <h2 class="split-title">Like WhatsApp — without real humans.</h2>
+          <p class="split-body">
+            Locally self-hosted models live in your contact list, ready to talk, think, or help whenever the room gets quiet.
+          </p>
+          <div class="contact-chips-row">
+            <span class="contact-chip"><span class="bot-dot" style="background: var(--accent-sage)" data-layout-ignore></span>Sage</span>
+            <span class="contact-chip"><span class="bot-dot" style="background: var(--accent-scout)" data-layout-ignore></span>Scout</span>
+            <span class="contact-chip"><span class="bot-dot" style="background: var(--accent-forge)" data-layout-ignore></span>Forge</span>
+            <span class="contact-chip"><span class="bot-dot" style="background: var(--accent-dawn)" data-layout-ignore></span>Dawn</span>
+          </div>
+        </div>
+        <div id="split-border" class="split-frame-border" data-layout-ignore></div>
+      </section>
+
+      <!-- Untimed right-hand media container for Scene 02 -->
+      <div class="split-media-viewport">
+        <div id="cam-picker" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-picker"
+            class="clip media-video"
+            src="assets/clip-picker.mp4"
+            data-start="6.2"
+            data-duration="4.0"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+          <img
+            id="img-picker-hold"
+            class="clip media-img"
+            src="assets/01-bot-picker.png"
+            alt="Sanctum bot contacts and role picker"
+            data-start="10.2"
+            data-duration="2.0"
+            data-track-index="2"
+          />
+        </div>
+      </div>
+
+      <!-- ================= SCENES 03-05: Full App Media Viewport (12.2 - 29.8s) ================= -->
+      <div class="app-viewport-mask">
+        <!-- Scene 03: Everyday Conversation Agent (Sage, 12.2 - 19.2s) -->
+        <div id="cam-sage" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-sage"
+            class="clip media-video"
+            src="assets/clip-sage.mp4"
+            data-start="12.2"
+            data-duration="7.0"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+        </div>
+
+        <!-- Scene 04: Research Agent (Scout, 19.2 - 25.0s) -->
+        <div id="cam-scout" class="camera-rig" data-layout-allow-overflow>
+          <img
+            id="img-scout"
+            class="clip media-img"
+            src="assets/07-scout-cited-report.png"
+            alt="Scout research agent cited report"
+            data-start="19.2"
+            data-duration="5.8"
+            data-track-index="1"
+          />
+        </div>
+
+        <!-- Scene 05: Coding & Approval Agent (Forge, 25.0 - 29.8s) -->
+        <div id="cam-forge" class="camera-rig" data-layout-allow-overflow>
+          <video
+            id="vid-forge"
+            class="clip media-video"
+            src="assets/clip-forge.mp4"
+            data-start="25.0"
+            data-duration="2.4"
+            data-track-index="1"
+            muted
+            playsinline
+          ></video>
+          <img
+            id="img-forge-approve"
+            class="clip media-img"
+            src="assets/04-forge-approval-diff.png"
+            alt="Forge inline approval diff card"
+            data-start="27.4"
+            data-duration="2.4"
+            data-track-index="2"
+          />
+        </div>
+      </div>
+
+      <div id="app-border-clip" class="clip" data-start="12.2" data-duration="17.6" data-track-index="4" data-layout-ignore>
+        <div class="app-frame-border"></div>
+      </div>
+
+      <!-- Scene 03 Caption: Everyday Conversation Agent -->
+      <section id="cap-sage" class="clip caption-layer" data-start="12.2" data-duration="7.0" data-track-index="5">
+        <div id="cap-sage-in" class="caption-bar">
+          <div class="caption-left">
+            <span class="bot-tag" data-layout-ignore>
+              <span class="bot-dot" style="background: var(--accent-sage)"></span>Everyday Chat · Sage
+            </span>
+            <h2 class="caption-text">Talks it out. Keeps you company. Remembers what matters.</h2>
+          </div>
+          <div class="caption-right">
+            <span class="meta-pill" data-layout-ignore>local LLM · sped up</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scene 04 Caption: Research Agent -->
+      <section id="cap-scout" class="clip caption-layer" data-start="19.2" data-duration="5.8" data-track-index="5">
+        <div id="cap-scout-in" class="caption-bar">
+          <div class="caption-left">
+            <span class="bot-tag" data-layout-ignore>
+              <span class="bot-dot" style="background: var(--accent-scout)"></span>Research Agent · Scout
+            </span>
+            <h2 class="caption-text">Searches the web. Verifies quotes. Refuses fake citations.</h2>
+          </div>
+          <div class="caption-right">
+            <span id="scout-verified" class="verified-pill" data-layout-ignore>Verbatim verified</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scene 05 Caption: Coding & Inbox Helpers -->
+      <section id="cap-forge" class="clip caption-layer" data-start="25.0" data-duration="4.8" data-track-index="5">
+        <div id="cap-forge-in" class="caption-bar">
+          <div class="caption-left">
+            <span class="bot-tag" data-layout-ignore>
+              <span class="bot-dot" style="background: var(--accent-forge)"></span>Coding &amp; Tasks · Forge
+            </span>
+            <h2 class="caption-text">Proposes diffs and runs tests — always asks your OK first.</h2>
+          </div>
+          <div class="caption-right">
+            <span id="forge-ok-badge" class="approval-callout" data-layout-ignore>Inline approval</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 06: Customize Every Single Part (29.8 - 37.2s) ================= -->
+      <section id="scene-06" class="clip custom-stage" data-start="29.8" data-duration="7.4" data-track-index="6">
+        <div id="custom-head" class="custom-header">
+          <span class="kicker-pill">Full Control · Zero Lock-In</span>
+          <h2 class="custom-title">Customize every single part of every bot.</h2>
+          <p class="custom-sub">From its name and persona to its exact instructions and how memory works.</p>
+        </div>
+
+        <div class="custom-grid">
+          <!-- Column 1: Name & Identity -->
+          <div id="card-name" class="spec-panel">
+            <span class="spec-step">01 · Identity</span>
+            <h3 class="spec-heading">Name &amp; Persona</h3>
+            <span class="field-label">Contact name</span>
+            <div class="field-box">
+              <span id="custom-name-val">Late-Night Buddy</span>
+              <span class="meta-pill" data-layout-ignore>qwen3:4b</span>
+            </div>
+            <span class="field-label">Bot accent &amp; avatar</span>
+            <div class="swatch-row" data-layout-ignore>
+              <span class="swatch-dot swatch-active" style="background: #34d399"></span>
+              <span class="swatch-dot" style="background: #60a5fa"></span>
+              <span class="swatch-dot" style="background: #f5a623"></span>
+              <span class="swatch-dot" style="background: #c084fc"></span>
+              <span class="swatch-dot" style="background: #fb923c"></span>
+            </div>
+          </div>
+
+          <!-- Column 2: Instructions -->
+          <div id="card-inst" class="spec-panel">
+            <span class="spec-step">02 · Behavior</span>
+            <h3 class="spec-heading">Instructions &amp; Rules</h3>
+            <span class="field-label">System instructions</span>
+            <div class="mono-box">
+              “Talk like a calm friend. Keep answers direct, check in when I code late, and ask before touching files.”
+            </div>
+            <div class="field-box">
+              <span>Autonomy ceiling</span>
+              <span style="color: var(--accent-amber)">Ask first</span>
+            </div>
+          </div>
+
+          <!-- Column 3: Memory Stack -->
+          <div id="card-mem" class="spec-panel">
+            <span class="spec-step">03 · Memory Stack</span>
+            <h3 class="spec-heading">How Memory Works</h3>
+            <span class="field-label">Choose or bring any stack</span>
+            <div class="seg-toggle">
+              <div id="mem-opt-std" class="seg-opt">Standard Notes</div>
+              <div id="mem-opt-cus" class="seg-opt">Custom Stack</div>
+            </div>
+            <div class="stack-detail">
+              <span class="stack-url">http://127.0.0.1:8088 · Connected</span>
+              <span class="stack-desc">
+                Built-in SQLite notes, or plug in any loopback HTTP Memory API or OpenAI proxy.
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 07: End Card (37.2 - 42.0s) ================= -->
+      <section id="scene-07" class="clip outro-stage" data-start="37.2" data-duration="4.8" data-track-index="7">
+        <img id="outro-logo" class="outro-logo" src="assets/logo.jpg" alt="Sanctum logo" />
+        <h1 id="outro-brand" class="outro-brand">Sanctum.</h1>
+        <p id="outro-sub" class="outro-sub">Your AI contacts. Self-hosted on your PC.</p>
+        <div id="outro-pill" class="mono-badge">
+          <span class="dot-live" data-layout-ignore></span>
+          <span>Local models · Custom memory · Zero cloud</span>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const phrase = "I just killed loneliness.";
+      const twHost = document.getElementById("tw-chars");
+      const chars = [];
+      for (const ch of phrase) {
+        const span = document.createElement("span");
+        span.className = "tw-char";
+        span.textContent = ch;
+        twHost.appendChild(span);
+        chars.push(span);
+      }
+
+      const tl = gsap.timeline({ paused: true });
+
+      // ---------------- Scene 01: Deadpan Hook + Kidding Reveal (0.0 - 6.2s) ----------------
+      chars.forEach((el, idx) => {
+        tl.to(el, { opacity: 1, duration: 0.01 }, 0.25 + idx * 0.072);
+      });
+      tl.fromTo(
+        "#tw-cursor",
+        { opacity: 1 },
+        { opacity: 0, duration: 0.32, repeat: 8, yoyo: true, ease: "steps(1)" },
+        0.1,
+      );
+
+      // Strike through "I just killed loneliness." and reveal "Kidding..."
+      tl.fromTo(
+        "#strike-bar",
+        { scaleX: 0, opacity: 1 },
+        { scaleX: 1, opacity: 1, duration: 0.38, ease: "power3.inOut" },
+        2.55,
+      );
+      tl.to("#tw-wrap", { opacity: 0.52, scale: 0.9, y: -6, duration: 0.42, ease: "power2.out" }, 2.65);
+      tl.fromTo(
+        "#kidding-block",
+        { opacity: 0, y: 22 },
+        { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" },
+        2.85,
+      );
+      tl.to("#hook-stack", { opacity: 0, y: -14, duration: 0.35, ease: "power2.in" }, 5.8);
+
+      // ---------------- Scene 02: WhatsApp Analogy + Live Contacts (6.2 - 12.2s) ----------------
+      tl.fromTo(
+        "#split-copy-in",
+        { opacity: 0, x: -26 },
+        { opacity: 1, x: 0, duration: 0.55, ease: "power3.out" },
+        6.25,
+      );
+      tl.fromTo(
+        "#cam-picker",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.08, x: -18, y: -10, duration: 5.7, ease: "power1.inOut" },
+        6.25,
+      );
+      tl.to("#split-copy-in", { opacity: 0, x: -16, duration: 0.3 }, 11.85);
+
+      // ---------------- Scene 03: Everyday Conversation Agent - Sage (12.2 - 19.2s) ----------------
+      tl.fromTo(
+        "#cap-sage-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        12.25,
+      );
+      tl.fromTo(
+        "#cam-sage",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.13, x: -64, y: 26, duration: 6.6, ease: "power1.inOut" },
+        12.25,
+      );
+      tl.to("#cap-sage-in", { opacity: 0, duration: 0.3 }, 18.85);
+
+      // ---------------- Scene 04: Research Agent - Scout (19.2 - 25.0s) ----------------
+      tl.fromTo(
+        "#cap-scout-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        19.25,
+      );
+      tl.fromTo(
+        "#scout-verified",
+        { opacity: 0, scale: 0.92 },
+        { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" },
+        19.7,
+      );
+      tl.fromTo(
+        "#cam-scout",
+        { scale: 1.01, x: 0, y: 0 },
+        { scale: 1.13, x: -52, y: -16, duration: 5.4, ease: "power1.inOut" },
+        19.25,
+      );
+      tl.to("#cap-scout-in", { opacity: 0, duration: 0.3 }, 24.65);
+
+      // ---------------- Scene 05: Coding & Tasks - Forge (25.0 - 29.8s) ----------------
+      tl.fromTo(
+        "#cap-forge-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.42, ease: "power3.out" },
+        25.05,
+      );
+      tl.fromTo(
+        "#cam-forge",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.08, x: -32, y: 6, duration: 2.35, ease: "power1.inOut" },
+        25.05,
+      );
+      tl.fromTo(
+        "#forge-ok-badge",
+        { opacity: 0.5, scale: 0.94 },
+        { opacity: 1, scale: 1.02, duration: 0.3, ease: "power2.out" },
+        27.4,
+      );
+      tl.to(
+        "#cam-forge",
+        { scale: 1.15, x: -54, y: 18, duration: 2.25, ease: "power1.inOut" },
+        27.45,
+      );
+      tl.to("#cap-forge-in", { opacity: 0, duration: 0.28 }, 29.48);
+
+      // ---------------- Scene 06: Customize Every Single Part (29.8 - 37.2s) ----------------
+      tl.set("#mem-opt-std", { backgroundColor: "#34d399", color: "#06140e" }, 29.8);
+      tl.set("#mem-opt-cus", { backgroundColor: "rgba(0,0,0,0)", color: "#b8b8c4" }, 29.8);
+
+      tl.fromTo(
+        "#custom-head",
+        { opacity: 0, y: 18 },
+        { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" },
+        29.85,
+      );
+      tl.fromTo(
+        "#card-name",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#34d399", duration: 0.5, ease: "power3.out" },
+        30.15,
+      );
+      tl.fromTo(
+        "#card-inst",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#2c2c34", duration: 0.5, ease: "power3.out" },
+        30.4,
+      );
+      tl.fromTo(
+        "#card-mem",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#2c2c34", duration: 0.5, ease: "power3.out" },
+        30.65,
+      );
+
+      // Spotlight sweep across the 3 customization pillars: Identity -> Instructions -> Custom Memory Stack
+      tl.to("#card-name", { borderColor: "#2c2c34", duration: 0.3 }, 32.0);
+      tl.to("#card-inst", { borderColor: "#60a5fa", y: -6, duration: 0.35, ease: "power2.out" }, 32.0);
+      tl.to("#card-inst", { borderColor: "#2c2c34", y: 0, duration: 0.3 }, 33.7);
+      tl.to("#card-mem", { borderColor: "#34d399", y: -6, duration: 0.35, ease: "power2.out" }, 33.7);
+
+      // Flip Memory Stack toggle from Standard Notes -> Custom Stack
+      tl.to(
+        "#mem-opt-std",
+        { backgroundColor: "rgba(0,0,0,0)", color: "#b8b8c4", duration: 0.28 },
+        33.85,
+      );
+      tl.to(
+        "#mem-opt-cus",
+        { backgroundColor: "#34d399", color: "#06140e", duration: 0.28 },
+        33.85,
+      );
+
+      tl.to(
+        ["#custom-head", "#card-name", "#card-inst", "#card-mem"],
+        { opacity: 0, y: -12, duration: 0.35, ease: "power2.in" },
+        36.8,
+      );
+
+      // ---------------- Scene 07: Brand Close (37.2 - 42.0s) ----------------
+      tl.fromTo(
+        "#outro-logo",
+        { opacity: 0, y: 18, scale: 0.92 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "power3.out" },
+        37.3,
+      );
+      tl.fromTo(
+        "#outro-brand",
+        { opacity: 0, y: 16 },
+        { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" },
+        37.55,
+      );
+      tl.fromTo(
+        "#outro-sub",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" },
+        37.82,
+      );
+      tl.fromTo(
+        "#outro-pill",
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" },
+        38.1,
+      );
+
+      window.__timelines["sanctum-launch"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

@@ -72,9 +72,8 @@ import {
   estimateSkillPromptTokens,
   extractDocumentText,
   isRichDocumentExtension,
-  type NsnMemoryClient,
+  type CustomMemoryClient,
   type SkillPreview,
-  type SongeMemoryClient,
 } from '@sanctum/core/capabilities';
 import type { ConnectorRegistry, McpClientManager } from '@sanctum/core/connectors';
 import {
@@ -135,8 +134,7 @@ export interface DaemonServerOptions {
   readonly sshTunnelManager?: SshTunnelManager;
   readonly localBrowserRuntime?: LocalBrowserRuntime;
   readonly webhookUrl?: string | null;
-  readonly nsnMemoryClient?: NsnMemoryClient;
-  readonly songeMemoryClient?: SongeMemoryClient;
+  readonly customMemoryClient?: CustomMemoryClient;
 }
 
 export interface DaemonServerAddress {
@@ -314,8 +312,7 @@ export class DaemonServer {
   private readonly sshTunnelManager?: SshTunnelManager;
   private readonly localBrowserRuntime?: LocalBrowserRuntime;
   private readonly webhookUrl: string | null;
-  private readonly nsnMemoryClient?: NsnMemoryClient;
-  private readonly songeMemoryClient?: SongeMemoryClient;
+  private readonly customMemoryClient?: CustomMemoryClient;
 
   private httpServer: http.Server | null = null;
   private pipeServer: http.Server | null = null;
@@ -349,8 +346,7 @@ export class DaemonServer {
     this.sshTunnelManager = options.sshTunnelManager;
     this.localBrowserRuntime = options.localBrowserRuntime;
     this.webhookUrl = options.webhookUrl ?? null;
-    this.nsnMemoryClient = options.nsnMemoryClient;
-    this.songeMemoryClient = options.songeMemoryClient;
+    this.customMemoryClient = options.customMemoryClient;
   }
 
   public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
@@ -3329,15 +3325,42 @@ export class DaemonServer {
         return;
       }
 
-      // --- v2.2 Pluggable Memory Layers (Sanctum, Songe, NeuroSleepNet) ---
+      // --- v2.3 Memory Stack (Standard built-in notes or user-defined Custom stack) ---
       if (method === 'GET' && pathname === '/v1/memory-layers/status') {
         const botId = url.searchParams.get('botId') ?? undefined;
+        let customConfig = this.harness.repos.settings.getNewBotDefaults().memoryLayerConfig ?? null;
+        if (botId) {
+          const bot = this.harness.repos.bots.getById(botId);
+          if (bot?.memoryLayerConfigJson) {
+            customConfig = parseMemoryLayerConfig(bot.memoryLayerConfigJson);
+          }
+        }
         const statuses = await buildMemoryLayerStatuses({
-          nsnClient: this.nsnMemoryClient,
-          songeClient: this.songeMemoryClient,
-          botId,
+          customClient: this.customMemoryClient,
+          customConfig,
         });
         sendJson(res, 200, { layers: statuses });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/memory-layers/test') {
+        const body = await readJsonBody(req).catch(() => ({} as Record<string, unknown>));
+        const cfgParsed = MemoryLayerConfigSchema.safeParse(body.config ?? {});
+        if (!cfgParsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid custom memory stack configuration.');
+          return;
+        }
+        if (!this.customMemoryClient) {
+          sendError(res, 503, 'provider_unavailable', 'Custom memory client is not configured.');
+          return;
+        }
+        const health = await this.customMemoryClient.health(cfgParsed.data);
+        sendJson(res, health.ok ? 200 : 502, {
+          ok: health.ok,
+          version: health.version,
+          models: health.models,
+          detail: health.detail,
+        });
         return;
       }
 
@@ -3353,7 +3376,7 @@ export class DaemonServer {
         const body = await readJsonBody(req);
         const layerParsed = MemoryLayerIdSchema.safeParse(body.memoryLayer);
         if (!layerParsed.success) {
-          sendError(res, 400, 'validation_error', 'Invalid memoryLayer. Must be sanctum, songe, or neurosleepnet.');
+          sendError(res, 400, 'validation_error', 'Invalid memoryLayer. Must be sanctum or custom.');
           return;
         }
         const currentCfg = parseMemoryLayerConfig(existingBot.memoryLayerConfigJson);
@@ -3417,22 +3440,14 @@ export class DaemonServer {
           typeof body.layer === 'string' && MemoryLayerIdSchema.safeParse(body.layer).success
             ? MemoryLayerIdSchema.parse(body.layer)
             : (existingBot.memoryLayer ?? 'sanctum');
-        if (targetLayer === 'neurosleepnet') {
-          if (!this.nsnMemoryClient) {
-            sendError(res, 503, 'provider_unavailable', 'NeuroSleepNet client is not configured.');
+        if (targetLayer === 'custom') {
+          if (!this.customMemoryClient) {
+            sendError(res, 503, 'provider_unavailable', 'Custom memory client is not configured.');
             return;
           }
-          const result = await this.nsnMemoryClient.consolidate(botId);
-          sendJson(res, result.ok ? 200 : 502, result);
-          return;
-        }
-        if (targetLayer === 'songe') {
-          if (!this.songeMemoryClient) {
-            sendError(res, 503, 'provider_unavailable', 'Songe client is not configured.');
-            return;
-          }
-          const mode = body.mode === 'quick' ? 'quick' : 'deep';
-          const result = await this.songeMemoryClient.triggerSleep(mode);
+          const cfg = parseMemoryLayerConfig(existingBot.memoryLayerConfigJson);
+          const mode = typeof body.mode === 'string' ? body.mode : 'default';
+          const result = await this.customMemoryClient.consolidate(cfg, { botId, mode });
           sendJson(res, result.ok ? 200 : 502, result);
           return;
         }
@@ -3465,53 +3480,23 @@ export class DaemonServer {
         ];
         let itemCount = 0;
 
-        if (targetLayer === 'neurosleepnet' && this.nsnMemoryClient) {
-          const exported = await this.nsnMemoryClient.exportMemory(botId);
-          const data = exported.data ?? {};
-          const tables =
-            data.tables && typeof data.tables === 'object'
-              ? (data.tables as Record<string, unknown>)
-              : data;
-          const facts = Array.isArray(tables.facts) ? tables.facts : [];
-          const events = Array.isArray(tables.events) ? tables.events : [];
-          lines.push(`## Structured Facts (${facts.length})`);
-          if (facts.length === 0) {
-            lines.push('_No structured facts saved yet._');
-          } else {
-            for (const f of facts as Array<Record<string, unknown>>) {
-              const s = String(f.subject ?? '');
-              const p = String(f.predicate ?? '');
-              const v = String(f.value ?? f.content ?? JSON.stringify(f));
-              const status = f.status ? ` [${String(f.status)}]` : '';
-              lines.push(`- ${s && p ? `**${s}** · ${p}: ${v}` : v}${status}`);
-              itemCount += 1;
-            }
+        if (targetLayer === 'custom') {
+          const cfg = parseMemoryLayerConfig(existingBot.memoryLayerConfigJson);
+          lines.push(`## Custom Memory Stack — ${cfg.customLabel || 'Custom memory'}`);
+          if (cfg.baseUrl.trim()) {
+            lines.push(`- **Mode:** \`${cfg.customMode}\``);
+            lines.push(`- **Endpoint:** \`${cfg.baseUrl.trim()}\``);
           }
-          lines.push('', `## Remembered Conversation Events (${events.length})`);
-          if (events.length === 0) {
-            lines.push('_No events recorded yet._');
-          } else {
-            for (const ev of (events as Array<Record<string, unknown>>).slice(-60)) {
-              const role = String(ev.role ?? 'note');
-              const content = String(ev.content ?? '').replace(/\s+/g, ' ').trim();
-              lines.push(`- **[${role}]** ${content}`);
+          if (this.customMemoryClient && cfg.exportEndpoint.trim() && cfg.baseUrl.trim()) {
+            const exported = await this.customMemoryClient.exportMemory(cfg, { botId });
+            if (exported.ok) {
+              lines.push('', '```json', JSON.stringify(exported.data, null, 2), '```');
               itemCount += 1;
+            } else {
+              lines.push('- Could not export data from the custom endpoint.');
             }
-          }
-        } else if (targetLayer === 'songe') {
-          lines.push('## Songe Continual Learning Store');
-          lines.push(
-            'Songe stores recorded sessions and learned Quick/Deep Dream preferences inside `%LOCALAPPDATA%\\songe\\experience.sqlite3`.',
-          );
-          const songeDb = path.join(
-            process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
-            'songe',
-            'experience.sqlite3',
-          );
-          if (fs.existsSync(songeDb)) {
-            lines.push(`- Local store found: \`${songeDb}\``);
           } else {
-            lines.push('- Local store not initialized yet.');
+            lines.push('- No export endpoint configured for this custom stack.');
           }
         } else {
           const notes = this.harness.repos.memories.listByBot(botId);
@@ -3548,14 +3533,10 @@ export class DaemonServer {
           return;
         }
         const targetLayer = url.searchParams.get('layer') ?? existingBot.memoryLayer ?? 'sanctum';
-        if (targetLayer === 'neurosleepnet' && this.nsnMemoryClient) {
-          const ok = await this.nsnMemoryClient.clearNamespace(botId);
-          sendJson(res, ok ? 200 : 502, { ok, layer: 'neurosleepnet' });
-          return;
-        }
-        if (targetLayer === 'songe' && this.songeMemoryClient) {
-          const ok = await this.songeMemoryClient.forget();
-          sendJson(res, ok ? 200 : 502, { ok, layer: 'songe' });
+        if (targetLayer === 'custom' && this.customMemoryClient) {
+          const cfg = parseMemoryLayerConfig(existingBot.memoryLayerConfigJson);
+          const ok = await this.customMemoryClient.clearNamespace(cfg, { botId });
+          sendJson(res, ok ? 200 : 502, { ok, layer: 'custom' });
           return;
         }
         sendJson(res, 200, { ok: true, layer: 'sanctum' });

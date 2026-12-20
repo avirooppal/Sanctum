@@ -156,7 +156,7 @@ export class UniversalLocalProvider implements IModelProvider {
     if (extraHeaders) {
       for (const [k, v] of Object.entries(extraHeaders)) {
         const lower = k.toLowerCase();
-        if (lower === 'x-session-id' || lower.startsWith('x-songe-')) {
+        if (lower === 'x-session-id' || lower.startsWith('x-custom-') || lower.startsWith('x-memory-')) {
           headers[lower] = v;
         }
       }

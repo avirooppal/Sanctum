@@ -128,14 +128,11 @@ export {
 } from './builtin-skills.js';
 
 export {
-  DEFAULT_SONGE_URL,
-  DEFAULT_NSN_URL,
-  ensureNsnBridgeToken,
-  NsnMemoryClient,
-  SongeMemoryClient,
-  formatNsnEvidenceBlock,
+  CustomMemoryClient,
+  assertLoopbackMemoryUrl,
+  formatCustomMemoryBlock,
   buildMemoryLayerStatuses,
-  type NsnRetrieveResult,
-  type NsnMemoryClientOptions,
-  type SongeMemoryClientOptions,
+  type CustomMemoryRetrieveResult,
+  type CustomMemoryHealthResult,
+  type CustomMemoryClientOptions,
 } from './memory-layers.js';

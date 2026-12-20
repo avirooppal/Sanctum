@@ -1,0 +1,1111 @@
+cd4ce759a7e186206b16258369d8197143669a3ca3a8401627e1bfc46934b6ba
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+<script data-hf-media-codec-map>window.__HF_MEDIA_SOURCE_FACTS__={"/assets/clip-picker.mp4":{"width":1280,"height":720,"bitDepth":8,"bitrate":225754,"frameRate":30,"variableFrameRate":false,"hasAudio":false,"bytes":120886,"codec":"h264"},"/assets/clip-sage.mp4":{"width":1280,"height":720,"bitDepth":8,"bitrate":328035,"frameRate":30,"variableFrameRate":false,"hasAudio":false,"bytes":298701,"codec":"h264"},"/assets/clip-forge.mp4":{"width":1280,"height":720,"bitDepth":8,"bitrate":362791,"frameRate":30,"variableFrameRate":false,"hasAudio":false,"bytes":467088,"codec":"h264"}};</script><script data-hf-gsap-fallback>
+(function(){
+  var cdnBase="/api/vendor/npm/gsap@3.15.0/dist/";
+  var loaded={};
+  function loadFallback(file){
+    if(loaded[file])return loaded[file];
+    return loaded[file]=new Promise(function(ok,fail){
+      var s=document.createElement("script");
+      s.src=cdnBase+file;s.hfGsapFallback=true;s.onload=ok;s.onerror=fail;
+      document.head.appendChild(s);
+    });
+  }
+  document.addEventListener("error",function(e){
+    var t=e.target;
+    if(!t||t.tagName!=="SCRIPT"||!t.src||t.hfGsapFallback||(t.hasAttribute&&t.hasAttribute("data-hf-gsap-plugin")))return;
+    var m=t.src.match(/gsap[^/]*\/dist\/(.+\.js)/);
+    if(m)loadFallback(m[1]).catch(function(){
+      reportError(new Error("GSAP could not load from "+t.src+" or "+cdnBase+m[1]+", so this preview's animations will not play."));
+    });
+  },true);
+})();
+</script>
+<meta name="hyperframes-gsap-base-url" content="/api/vendor/npm"><meta name="hf-no-path-tween">
+<meta name="hyperframes-studio-preview"><script>(function(){var seen=window.__hfPreviewErrors=[],kinds=window.__hfPreviewErrorKinds=[],known={SyntaxError:1,TypeError:1,ReferenceError:1,RangeError:1},runtime="/api/runtime.js";
+function fromExtension(e){try{var extension=/\b(?:chrome|moz|safari|safari-web)-extension:\/\//,thrown=e.error,stack=thrown==null?"":thrown.stack;
+if(typeof stack!=="string"&&thrown instanceof DOMException)stack="";
+return String(e.filename).search(extension)===0&&typeof stack==="string"&&stack.split("\n").every(function(line){return !/:\d+:\d+\)?\s*$/.test(line)||extension.test(line)})}catch(_){return false}}
+addEventListener("error",function(e){if(fromExtension(e)){e.stopImmediatePropagation();return}
+var message=e.message||String(e);seen.push(message);
+var name,path="";
+try{name=e.error&&e.error.constructor&&e.error.constructor.name;var url=e.filename&&new URL(e.filename,window.location.href);if(url&&url.origin===window.location.origin)path=url.pathname}catch(_){}
+var kind={name:known[name]===1?name:"other",origin:!path?"unknown":path===runtime?"runtime":path.indexOf("/api/projects/")===0?"project":"studio"};kinds.push(kind);
+if(!document.querySelector('meta[name="hyperframes-preview-for-another-site"]'))try{parent.postMessage({source:"hf-preview",type:"preview-error",message:message,origin:kind.origin},"*")}catch(_){}});})();</script>
+<script data-hyperframes-preview-runtime="1" src="/api/runtime.js"></script>
+<base href="/api/projects/landscape/preview/">
+<script type="importmap">{"imports":{"/":"/api/projects/landscape/preview/","/api/projects/landscape/preview/":"/api/projects/landscape/preview/"}}</script><style data-hf-scene-fonts="">@font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-400.woff2?hf-rev=b33j9z746u-mx8nc72j.kh-i9c") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-500.woff2?hf-rev=b33j9z7472-mx8nc72w.39e-iq8") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-600.woff2?hf-rev=b33j9z7477-mx8nc737.lw6-iv8") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "Inter";
+        src: url("assets/fonts/inter-700.woff2?hf-rev=b33j9z747b-mx8nc73h.m1-isk") format("woff2");
+        font-weight: 700;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-400.woff2?hf-rev=b33j9z747j-mx8nc6oe.llq-gc0") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-500.woff2?hf-rev=b33j9z747q-mx8nc6or.lhb-gug") format("woff2");
+        font-weight: 500;
+        font-style: normal;
+        font-display: block;
+      }
+@font-face {
+        font-family: "JetBrains Mono";
+        src: url("assets/fonts/jbmono-600.woff2?hf-rev=b33j9z747t-mx8nc6p4.ld-gv8") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: block;
+      }</style><style data-hyperframes-text-rendering="true">html,body,*{text-rendering:geometricPrecision}</style><script data-hf-after-fonts-fallback="">document.addEventListener("DOMContentLoaded", function () {
+  if (window.__hfAfterFontsClaimed) return;
+  var T = "text/hf-after-fonts";
+  var all = [].slice.call(document.querySelectorAll('script[type="text/hf-after-fonts"], script[type="text/hf-after-fonts+module"]'));
+  if (!all.length) return;
+  console.warn("[hyperframes] the runtime has no web-font gate; composition scripts run without waiting for fonts");
+  var late = function (el) { return el.type !== T || el.matches('[defer][src], [defer][data-hf-inlined-src]'); };
+  var queue = all.filter(function (el) { return !late(el); }).concat(all.filter(late));
+  (function next() {
+    var el = queue.shift();
+    if (!el) return;
+    var s = document.createElement("script");
+    for (var i = 0; i < el.attributes.length; i++) s.setAttribute(el.attributes[i].name, el.attributes[i].value);
+    if (el.type === T) s.removeAttribute("type"); else s.type = "module";
+    s.async = el.hasAttribute("async");
+    s.text = el.text;
+    var waits = s.type !== "module" && s.hasAttribute("src") && !s.async && !s.noModule;
+    if (waits) { s.addEventListener("load", next); s.addEventListener("error", next); }
+    el.replaceWith(s);
+    if (!waits) next();
+  })();
+});
+//# sourceURL=hyperframes://after-fonts-fallback</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1920, height=1080">
+    <title>Sanctum — Local AI Contacts (16:9)</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg-black: #050506;
+        --bg-stage: #0d0d10;
+        --bg-surface: #16161a;
+        --bg-elevated: #1e1e24;
+        --bg-pill: #25252c;
+        --border-subtle: #2c2c34;
+        --border-strong: #3d3d47;
+        --ink-primary: #f4f4f7;
+        --ink-secondary: #b8b8c4;
+        --ink-muted: #9898a6;
+        --accent-sage: #34d399;
+        --accent-forge: #60a5fa;
+        --accent-amber: #f5a623;
+        --accent-dawn: #fb923c;
+        --accent-scout: #c084fc;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-black);
+        color: var(--ink-primary);
+        font-family: "Inter", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-stage);
+      }
+
+      .stage-bg {
+        position: absolute;
+        inset: 0;
+        background: var(--bg-stage);
+        z-index: 0;
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+
+      /* ---------------- SCENE 01: Deadpan Hook + "Kidding" Reveal ---------------- */
+      .intro-stage {
+        z-index: 30;
+        background: var(--bg-black);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0 140px;
+      }
+
+      .hook-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 28px;
+        max-width: 1520px;
+      }
+
+      .typewriter-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .typewriter-line {
+        display: inline-flex;
+        align-items: center;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 62px;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        color: var(--ink-primary);
+      }
+
+      .tw-char {
+        display: inline-block;
+        white-space: pre;
+        opacity: 0;
+      }
+
+      .tw-cursor {
+        display: inline-block;
+        width: 4px;
+        height: 64px;
+        margin-left: 8px;
+        background: var(--accent-sage);
+      }
+
+      .strike-bar {
+        position: absolute;
+        left: 0;
+        right: 16px;
+        top: 52%;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--accent-amber);
+        transform-origin: 0% 50%;
+        opacity: 0;
+      }
+
+      .kidding-block {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+        text-align: center;
+        opacity: 0;
+      }
+
+      .kidding-headline {
+        font-size: 52px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.16;
+        color: var(--ink-primary);
+      }
+
+      .kidding-accent {
+        color: var(--accent-sage);
+      }
+
+      .mono-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 20px;
+        border-radius: 9999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 19px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+      }
+
+      .dot-live {
+        width: 9px;
+        height: 9px;
+        border-radius: 9999px;
+        background: var(--accent-sage);
+        display: inline-block;
+      }
+
+      /* ---------------- SCENE 02: Split WhatsApp Analogy + Live Contacts ---------------- */
+      .split-copy-layer {
+        z-index: 22;
+      }
+
+      .split-copy-col {
+        position: absolute;
+        left: 96px;
+        top: 136px;
+        width: 650px;
+        height: 808px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 26px;
+      }
+
+      .kicker-pill {
+        align-self: flex-start;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent-sage);
+      }
+
+      .split-title {
+        font-size: 58px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.08;
+        color: var(--ink-primary);
+      }
+
+      .split-body {
+        font-size: 27px;
+        font-weight: 400;
+        line-height: 1.42;
+        letter-spacing: -0.01em;
+        color: var(--ink-secondary);
+      }
+
+      .contact-chips-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 6px;
+      }
+
+      .contact-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--ink-primary);
+      }
+
+      /* Untimed media viewport on right for Scene 02 (avoids video inside timed parent) */
+      .split-media-viewport {
+        position: absolute;
+        z-index: 12;
+        left: 804px;
+        top: 146px;
+        width: 1020px;
+        height: 788px;
+        border-radius: 20px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .split-frame-border {
+        position: absolute;
+        left: 804px;
+        top: 146px;
+        width: 1020px;
+        height: 788px;
+        border-radius: 20px;
+        border: 1px solid var(--border-strong);
+        pointer-events: none;
+      }
+
+      /* ---------------- SCENES 03-05: Full App Viewport + Top Caption Bar ---------------- */
+      .app-viewport-mask {
+        position: absolute;
+        z-index: 10;
+        left: 160px;
+        top: 136px;
+        width: 1600px;
+        height: 896px;
+        border-radius: 18px;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .app-frame-border {
+        position: absolute;
+        left: 160px;
+        top: 136px;
+        width: 1600px;
+        height: 896px;
+        border-radius: 18px;
+        border: 1px solid var(--border-subtle);
+        pointer-events: none;
+      }
+
+      .camera-rig {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 50% 50%;
+      }
+
+      .media-video,
+      .media-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .caption-layer {
+        z-index: 20;
+      }
+
+      .caption-bar {
+        position: absolute;
+        left: 160px;
+        top: 32px;
+        width: 1600px;
+        height: 84px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+
+      .caption-left {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+
+      .caption-right {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .bot-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 18px;
+        border-radius: 9999px;
+        background: var(--bg-pill);
+        border: 1px solid var(--border-strong);
+        font-size: 21px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        letter-spacing: -0.01em;
+        flex-shrink: 0;
+      }
+
+      .bot-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 9999px;
+        display: inline-block;
+      }
+
+      .caption-text {
+        font-size: 36px;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        color: var(--ink-primary);
+        line-height: 1.15;
+      }
+
+      .meta-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 15px;
+        border-radius: 9999px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--ink-secondary);
+        flex-shrink: 0;
+      }
+
+      .verified-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: #132920;
+        border: 1px solid #23533d;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--accent-sage);
+        flex-shrink: 0;
+      }
+
+      .approval-callout {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        background: #2b2112;
+        border: 1px solid #5c3f14;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--accent-amber);
+        flex-shrink: 0;
+      }
+
+      /* ---------------- SCENE 06: Customize Every Single Part ---------------- */
+      .custom-stage {
+        z-index: 26;
+        background: var(--bg-stage);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 72px 110px;
+        gap: 44px;
+      }
+
+      .custom-header {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 16px;
+      }
+
+      .custom-header .kicker-pill {
+        align-self: center;
+      }
+
+      .custom-title {
+        font-size: 58px;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.1;
+        color: var(--ink-primary);
+      }
+
+      .custom-sub {
+        font-size: 26px;
+        font-weight: 400;
+        color: var(--ink-secondary);
+        letter-spacing: -0.01em;
+      }
+
+      .custom-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        width: 100%;
+      }
+
+      .spec-panel {
+        background: var(--bg-surface);
+        border: 2px solid var(--border-subtle);
+        border-radius: 20px;
+        padding: 34px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        min-height: 500px;
+      }
+
+      .spec-step {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+      }
+
+      .spec-heading {
+        font-size: 32px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--ink-primary);
+      }
+
+      .field-label {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        letter-spacing: 0.01em;
+      }
+
+      .field-box {
+        padding: 16px 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--ink-primary);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .mono-box {
+        padding: 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        font-family: "JetBrains Mono", monospace;
+        font-size: 17px;
+        line-height: 1.5;
+        color: var(--ink-primary);
+        min-height: 164px;
+      }
+
+      .swatch-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .swatch-dot {
+        width: 34px;
+        height: 34px;
+        border-radius: 9999px;
+        border: 2px solid transparent;
+      }
+
+      .swatch-active {
+        border-color: #ffffff;
+      }
+
+      .seg-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 6px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-subtle);
+      }
+
+      .seg-opt {
+        padding: 12px 14px;
+        border-radius: 8px;
+        text-align: center;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        background: transparent;
+      }
+
+      .stack-detail {
+        padding: 16px 18px;
+        border-radius: 12px;
+        background: var(--bg-stage);
+        border: 1px solid var(--border-strong);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .stack-url {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 17px;
+        font-weight: 500;
+        color: var(--accent-sage);
+      }
+
+      .stack-desc {
+        font-size: 17px;
+        line-height: 1.4;
+        color: var(--ink-secondary);
+      }
+
+      /* ---------------- SCENE 07: Brand Close ---------------- */
+      .outro-stage {
+        z-index: 30;
+        background: var(--bg-stage);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+      }
+
+      .outro-logo {
+        width: 116px;
+        height: 116px;
+        border-radius: 26px;
+        border: 1px solid var(--border-strong);
+        display: block;
+      }
+
+      .outro-brand {
+        font-size: 88px;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: var(--ink-primary);
+        line-height: 1.04;
+      }
+
+      .outro-sub {
+        font-size: 36px;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        color: var(--ink-secondary);
+      }
+    </style>
+  
+<meta name="hyperframes-project-signature" content="56e8f51ee554af95f9632672">
+</head>
+  <body>
+    <div data-hf-id="hf-v9kc" id="root" data-composition-id="sanctum-launch" data-start="0" data-width="1920" data-height="1080" data-fps="30" data-duration="42">
+      <div data-hf-id="hf-oofi" class="stage-bg"></div>
+
+      <!-- Ambient BGM (exact 42.0s) -->
+      <audio data-hf-render-id="bgm" data-hf-id="hf-wpri" id="bgm" src="assets/bgm.mp3?hf-rev=b33j9z745o-mxro6dpw.yvt-lmp8" data-start="0" data-duration="42" data-track-index="10" data-end="42"></audio>
+
+      <!-- ================= SCENE 01: Deadpan Hook + Kidding Reveal (0.0 - 6.2s) ================= -->
+      <section data-hf-id="hf-6y57" id="scene-01" class="clip intro-stage" data-start="0" data-duration="6.2" data-track-index="6">
+        <div data-hf-id="hf-bjoi" id="hook-stack" class="hook-stack">
+          <div data-hf-id="hf-zed8" id="tw-wrap" class="typewriter-wrap">
+            <div data-hf-id="hf-uofb" class="typewriter-line" aria-label="I just killed loneliness.">
+              <span data-hf-id="hf-vrbd" id="tw-chars"></span>
+              <span data-hf-id="hf-nphg" id="tw-cursor" class="tw-cursor" data-layout-ignore=""></span>
+            </div>
+            <div data-hf-id="hf-fulz" id="strike-bar" class="strike-bar" data-layout-ignore=""></div>
+          </div>
+
+          <div data-hf-id="hf-qwcm" id="kidding-block" class="kidding-block">
+            <h1 data-hf-id="hf-ya6y" class="kidding-headline">
+              Kidding. It’s just <span data-hf-id="hf-3bcp" class="kidding-accent">local AI bots</span> living as contacts.
+            </h1>
+            <div data-hf-id="hf-f0t3" class="mono-badge">
+              <span data-hf-id="hf-jpcg" class="dot-live" data-layout-ignore=""></span>
+              <span data-hf-id="hf-64tf">127.0.0.1 · self-hosted models · zero cloud</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 02: WhatsApp Analogy + Live Contacts (6.2 - 12.2s) ================= -->
+      <section data-hf-id="hf-cpkc" id="scene-02-copy" class="clip split-copy-layer" data-start="6.2" data-duration="6.0" data-track-index="5">
+        <div data-hf-id="hf-gmrt" id="split-copy-in" class="split-copy-col">
+          <span data-hf-id="hf-7uh1" class="kicker-pill">Calm Local Messenger</span>
+          <h2 data-hf-id="hf-kbnd" class="split-title">Like WhatsApp — without real humans.</h2>
+          <p data-hf-id="hf-hpp3" class="split-body">
+            Locally self-hosted models live in your contact list, ready to talk, think, or help whenever the room gets quiet.
+          </p>
+          <div data-hf-id="hf-rbqd" class="contact-chips-row">
+            <span data-hf-id="hf-6oua" class="contact-chip"><span data-hf-id="hf-jqco" class="bot-dot" style="background: var(--accent-sage)" data-layout-ignore=""></span>Sage</span>
+            <span data-hf-id="hf-6u4k" class="contact-chip"><span data-hf-id="hf-ufy8" class="bot-dot" style="background: var(--accent-scout)" data-layout-ignore=""></span>Scout</span>
+            <span data-hf-id="hf-6c6d" class="contact-chip"><span data-hf-id="hf-w28t" class="bot-dot" style="background: var(--accent-forge)" data-layout-ignore=""></span>Forge</span>
+            <span data-hf-id="hf-64v0" class="contact-chip"><span data-hf-id="hf-y6lm" class="bot-dot" style="background: var(--accent-dawn)" data-layout-ignore=""></span>Dawn</span>
+          </div>
+        </div>
+        <div data-hf-id="hf-os5b" id="split-border" class="split-frame-border" data-layout-ignore=""></div>
+      </section>
+
+      <!-- Untimed right-hand media container for Scene 02 -->
+      <div data-hf-id="hf-z3dm" class="split-media-viewport">
+        <div data-hf-id="hf-n2hj" id="cam-picker" class="camera-rig" data-layout-allow-overflow="">
+          <video data-hf-render-id="vid-picker" data-hf-id="hf-tnb1" id="vid-picker" class="clip media-video" src="assets/clip-picker.mp4?hf-rev=b33j9z746b-mxro6785.z7-2l9y" data-start="6.2" data-duration="4.0" data-track-index="1" muted playsinline data-end="10.2" data-has-audio="false"></video>
+          <img loading="lazy" data-hf-preview-lazy data-hf-render-id="img-picker-hold" data-hf-id="hf-cb7d" id="img-picker-hold" class="clip media-img" src="assets/01-bot-picker.png?hf-rev=duvf3gv1yd-mxrn120p.fm-2di5" alt="Sanctum bot contacts and role picker" data-start="10.2" data-duration="2.0" data-track-index="2">
+        </div>
+      </div>
+
+      <!-- ================= SCENES 03-05: Full App Media Viewport (12.2 - 29.8s) ================= -->
+      <div data-hf-id="hf-aa7h" class="app-viewport-mask">
+        <!-- Scene 03: Everyday Conversation Agent (Sage, 12.2 - 19.2s) -->
+        <div data-hf-id="hf-5cbp" id="cam-sage" class="camera-rig" data-layout-allow-overflow="">
+          <video data-hf-render-id="vid-sage" data-hf-id="hf-pr95" id="vid-sage" class="clip media-video" src="assets/clip-sage.mp4?hf-rev=b33j9z746f-mxro68gt.2tk-6eh9" data-start="12.2" data-duration="7.0" data-track-index="1" muted playsinline data-end="19.2" data-has-audio="false"></video>
+        </div>
+
+        <!-- Scene 04: Research Agent (Scout, 19.2 - 25.0s) -->
+        <div data-hf-id="hf-8qzh" id="cam-scout" class="camera-rig" data-layout-allow-overflow="">
+          <img loading="lazy" data-hf-preview-lazy data-hf-render-id="img-scout" data-hf-id="hf-pr38" id="img-scout" class="clip media-img" src="assets/07-scout-cited-report.png?hf-rev=b33j9z745m-mxrnzuvs.go-1qig" alt="Scout research agent cited report" data-start="19.2" data-duration="5.8" data-track-index="1">
+        </div>
+
+        <!-- Scene 05: Coding & Approval Agent (Forge, 25.0 - 29.8s) -->
+        <div data-hf-id="hf-547e" id="cam-forge" class="camera-rig" data-layout-allow-overflow="">
+          <video data-hf-render-id="vid-forge" data-hf-id="hf-78qq" id="vid-forge" class="clip media-video" src="assets/clip-forge.mp4?hf-rev=b33j9z7464-mxro69qy.12-a0eo" data-start="25.0" data-duration="2.4" data-track-index="1" muted playsinline data-end="27.4" data-has-audio="false"></video>
+          <img loading="lazy" data-hf-preview-lazy data-hf-render-id="img-forge-approve" data-hf-id="hf-cok4" id="img-forge-approve" class="clip media-img" src="assets/04-forge-approval-diff.png?hf-rev=b33j9z7451-mxrnixk3.k1-2xic" alt="Forge inline approval diff card" data-start="27.4" data-duration="2.4" data-track-index="2">
+        </div>
+      </div>
+
+      <div data-hf-id="hf-dvp7" id="app-border-clip" class="clip" data-start="12.2" data-duration="17.6" data-track-index="4" data-layout-ignore="">
+        <div data-hf-id="hf-9m3k" class="app-frame-border"></div>
+      </div>
+
+      <!-- Scene 03 Caption: Everyday Conversation Agent -->
+      <section data-hf-id="hf-9a3i" id="cap-sage" class="clip caption-layer" data-start="12.2" data-duration="7.0" data-track-index="5">
+        <div data-hf-id="hf-yo4n" id="cap-sage-in" class="caption-bar">
+          <div data-hf-id="hf-wv14" class="caption-left">
+            <span data-hf-id="hf-mhnc" class="bot-tag" data-layout-ignore="">
+              <span data-hf-id="hf-65e7" class="bot-dot" style="background: var(--accent-sage)"></span>Everyday Chat · Sage
+            </span>
+            <h2 data-hf-id="hf-f5lh" class="caption-text">Talks it out. Keeps you company. Remembers what matters.</h2>
+          </div>
+          <div data-hf-id="hf-dwpz" class="caption-right">
+            <span data-hf-id="hf-1j1z" class="meta-pill" data-layout-ignore="">local LLM · sped up</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scene 04 Caption: Research Agent -->
+      <section data-hf-id="hf-ov4x" id="cap-scout" class="clip caption-layer" data-start="19.2" data-duration="5.8" data-track-index="5">
+        <div data-hf-id="hf-56bz" id="cap-scout-in" class="caption-bar">
+          <div data-hf-id="hf-e2r4" class="caption-left">
+            <span data-hf-id="hf-2hjx" class="bot-tag" data-layout-ignore="">
+              <span data-hf-id="hf-vl9l" class="bot-dot" style="background: var(--accent-scout)"></span>Research Agent · Scout
+            </span>
+            <h2 data-hf-id="hf-33zs" class="caption-text">Searches the web. Verifies quotes. Refuses fake citations.</h2>
+          </div>
+          <div data-hf-id="hf-1s3r" class="caption-right">
+            <span data-hf-id="hf-mqxf" id="scout-verified" class="verified-pill" data-layout-ignore="">Verbatim verified</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Scene 05 Caption: Coding & Inbox Helpers -->
+      <section data-hf-id="hf-1a2g" id="cap-forge" class="clip caption-layer" data-start="25.0" data-duration="4.8" data-track-index="5">
+        <div data-hf-id="hf-2zfu" id="cap-forge-in" class="caption-bar">
+          <div data-hf-id="hf-cvu1" class="caption-left">
+            <span data-hf-id="hf-3vta" class="bot-tag" data-layout-ignore="">
+              <span data-hf-id="hf-axeo" class="bot-dot" style="background: var(--accent-forge)"></span>Coding &amp; Tasks · Forge
+            </span>
+            <h2 data-hf-id="hf-9arc" class="caption-text">Proposes diffs and runs tests — always asks your OK first.</h2>
+          </div>
+          <div data-hf-id="hf-1dsq" class="caption-right">
+            <span data-hf-id="hf-qhhe" id="forge-ok-badge" class="approval-callout" data-layout-ignore="">Inline approval</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 06: Customize Every Single Part (29.8 - 37.2s) ================= -->
+      <section data-hf-id="hf-s3q5" id="scene-06" class="clip custom-stage" data-start="29.8" data-duration="7.4" data-track-index="6">
+        <div data-hf-id="hf-f71t" id="custom-head" class="custom-header">
+          <span data-hf-id="hf-041a" class="kicker-pill">Full Control · Zero Lock-In</span>
+          <h2 data-hf-id="hf-as47" class="custom-title">Customize every single part of every bot.</h2>
+          <p data-hf-id="hf-v6ry" class="custom-sub">From its name and persona to its exact instructions and how memory works.</p>
+        </div>
+
+        <div data-hf-id="hf-e9da" class="custom-grid">
+          <!-- Column 1: Name & Identity -->
+          <div data-hf-id="hf-m2jo" id="card-name" class="spec-panel">
+            <span data-hf-id="hf-o54l" class="spec-step">01 · Identity</span>
+            <h3 data-hf-id="hf-5yx5" class="spec-heading">Name &amp; Persona</h3>
+            <span data-hf-id="hf-ehzl" class="field-label">Contact name</span>
+            <div data-hf-id="hf-brik" class="field-box">
+              <span data-hf-id="hf-vfos" id="custom-name-val">Late-Night Buddy</span>
+              <span data-hf-id="hf-ikd7" class="meta-pill" data-layout-ignore="">qwen3:4b</span>
+            </div>
+            <span data-hf-id="hf-d6wa" class="field-label">Bot accent &amp; avatar</span>
+            <div data-hf-id="hf-9acq" class="swatch-row" data-layout-ignore="">
+              <span data-hf-id="hf-6g0h" class="swatch-dot swatch-active" style="background: #34d399"></span>
+              <span data-hf-id="hf-pf3l" class="swatch-dot" style="background: #60a5fa"></span>
+              <span data-hf-id="hf-4gel" class="swatch-dot" style="background: #f5a623"></span>
+              <span data-hf-id="hf-kp2i" class="swatch-dot" style="background: #c084fc"></span>
+              <span data-hf-id="hf-19md" class="swatch-dot" style="background: #fb923c"></span>
+            </div>
+          </div>
+
+          <!-- Column 2: Instructions -->
+          <div data-hf-id="hf-3lx5" id="card-inst" class="spec-panel">
+            <span data-hf-id="hf-mloi" class="spec-step">02 · Behavior</span>
+            <h3 data-hf-id="hf-avzs" class="spec-heading">Instructions &amp; Rules</h3>
+            <span data-hf-id="hf-9g9o" class="field-label">System instructions</span>
+            <div data-hf-id="hf-lh3y" class="mono-box">
+              “Talk like a calm friend. Keep answers direct, check in when I code late, and ask before touching files.”
+            </div>
+            <div data-hf-id="hf-9xk4" class="field-box">
+              <span data-hf-id="hf-jm8o">Autonomy ceiling</span>
+              <span data-hf-id="hf-xyvc" style="color: var(--accent-amber)">Ask first</span>
+            </div>
+          </div>
+
+          <!-- Column 3: Memory Stack -->
+          <div data-hf-id="hf-c67w" id="card-mem" class="spec-panel">
+            <span data-hf-id="hf-2l06" class="spec-step">03 · Memory Stack</span>
+            <h3 data-hf-id="hf-jc9n" class="spec-heading">How Memory Works</h3>
+            <span data-hf-id="hf-lhjy" class="field-label">Choose or bring any stack</span>
+            <div data-hf-id="hf-r980" class="seg-toggle">
+              <div data-hf-id="hf-aykk" id="mem-opt-std" class="seg-opt">Standard Notes</div>
+              <div data-hf-id="hf-t6qv" id="mem-opt-cus" class="seg-opt">Custom Stack</div>
+            </div>
+            <div data-hf-id="hf-l1aa" class="stack-detail">
+              <span data-hf-id="hf-yn4m" class="stack-url">http://127.0.0.1:8088 · Connected</span>
+              <span data-hf-id="hf-idhj" class="stack-desc">
+                Built-in SQLite notes, or plug in any loopback HTTP Memory API or OpenAI proxy.
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SCENE 07: End Card (37.2 - 42.0s) ================= -->
+      <section data-hf-id="hf-lc6h" id="scene-07" class="clip outro-stage" data-start="37.2" data-duration="4.8" data-track-index="7">
+        <img loading="lazy" data-hf-preview-lazy data-hf-render-id="outro-logo" data-hf-id="hf-ze7l" id="outro-logo" class="outro-logo" src="assets/logo.jpg?hf-rev=b33j9z7484-mx7ixopr.mlh-73q" alt="Sanctum logo">
+        <h1 data-hf-id="hf-o98l" id="outro-brand" class="outro-brand">Sanctum.</h1>
+        <p data-hf-id="hf-a4sa" id="outro-sub" class="outro-sub">Your AI contacts. Self-hosted on your PC.</p>
+        <div data-hf-id="hf-q4fu" id="outro-pill" class="mono-badge">
+          <span data-hf-id="hf-idwo" class="dot-live" data-layout-ignore=""></span>
+          <span data-hf-id="hf-vmob">Local models · Custom memory · Zero cloud</span>
+        </div>
+      </section>
+    </div>
+
+    
+  <script type="text/hf-after-fonts">const phrase = "I just killed loneliness.";
+      const twHost = document.getElementById("tw-chars");
+      const chars = [];
+      for (const ch of phrase) {
+        const span = document.createElement("span");
+        span.className = "tw-char";
+        span.textContent = ch;
+        twHost.appendChild(span);
+        chars.push(span);
+      }
+
+      const tl = gsap.timeline({ paused: true });
+
+                                                                                               
+      chars.forEach((el, idx) => {
+        tl.to(el, { opacity: 1, duration: 0.01 }, 0.25 + idx * 0.072);
+      });
+      tl.fromTo(
+        "#tw-cursor",
+        { opacity: 1 },
+        { opacity: 0, duration: 0.32, repeat: 8, yoyo: true, ease: "steps(1)" },
+        0.1,
+      );
+
+                                                                           
+      tl.fromTo(
+        "#strike-bar",
+        { scaleX: 0, opacity: 1 },
+        { scaleX: 1, opacity: 1, duration: 0.38, ease: "power3.inOut" },
+        2.55,
+      );
+      tl.to("#tw-wrap", { opacity: 0.52, scale: 0.9, y: -6, duration: 0.42, ease: "power2.out" }, 2.65);
+      tl.fromTo(
+        "#kidding-block",
+        { opacity: 0, y: 22 },
+        { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" },
+        2.85,
+      );
+      tl.to("#hook-stack", { opacity: 0, y: -14, duration: 0.35, ease: "power2.in" }, 5.8);
+
+                                                                                                   
+      tl.fromTo(
+        "#split-copy-in",
+        { opacity: 0, x: -26 },
+        { opacity: 1, x: 0, duration: 0.55, ease: "power3.out" },
+        6.25,
+      );
+      tl.fromTo(
+        "#cam-picker",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.08, x: -18, y: -10, duration: 5.7, ease: "power1.inOut" },
+        6.25,
+      );
+      tl.to("#split-copy-in", { opacity: 0, x: -16, duration: 0.3 }, 11.85);
+
+                                                                                                      
+      tl.fromTo(
+        "#cap-sage-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        12.25,
+      );
+      tl.fromTo(
+        "#cam-sage",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.13, x: -64, y: 26, duration: 6.6, ease: "power1.inOut" },
+        12.25,
+      );
+      tl.to("#cap-sage-in", { opacity: 0, duration: 0.3 }, 18.85);
+
+                                                                                          
+      tl.fromTo(
+        "#cap-scout-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        19.25,
+      );
+      tl.fromTo(
+        "#scout-verified",
+        { opacity: 0, scale: 0.92 },
+        { opacity: 1, scale: 1, duration: 0.35, ease: "power2.out" },
+        19.7,
+      );
+      tl.fromTo(
+        "#cam-scout",
+        { scale: 1.01, x: 0, y: 0 },
+        { scale: 1.13, x: -52, y: -16, duration: 5.4, ease: "power1.inOut" },
+        19.25,
+      );
+      tl.to("#cap-scout-in", { opacity: 0, duration: 0.3 }, 24.65);
+
+                                                                                          
+      tl.fromTo(
+        "#cap-forge-in",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.42, ease: "power3.out" },
+        25.05,
+      );
+      tl.fromTo(
+        "#cam-forge",
+        { scale: 1.0, x: 0, y: 0 },
+        { scale: 1.08, x: -32, y: 6, duration: 2.35, ease: "power1.inOut" },
+        25.05,
+      );
+      tl.fromTo(
+        "#forge-ok-badge",
+        { opacity: 0.5, scale: 0.94 },
+        { opacity: 1, scale: 1.02, duration: 0.3, ease: "power2.out" },
+        27.4,
+      );
+      tl.to(
+        "#cam-forge",
+        { scale: 1.15, x: -54, y: 18, duration: 2.25, ease: "power1.inOut" },
+        27.45,
+      );
+      tl.to("#cap-forge-in", { opacity: 0, duration: 0.28 }, 29.48);
+
+                                                                                               
+      tl.set("#mem-opt-std", { backgroundColor: "#34d399", color: "#06140e" }, 29.8);
+      tl.set("#mem-opt-cus", { backgroundColor: "rgba(0,0,0,0)", color: "#b8b8c4" }, 29.8);
+
+      tl.fromTo(
+        "#custom-head",
+        { opacity: 0, y: 18 },
+        { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" },
+        29.85,
+      );
+      tl.fromTo(
+        "#card-name",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#34d399", duration: 0.5, ease: "power3.out" },
+        30.15,
+      );
+      tl.fromTo(
+        "#card-inst",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#2c2c34", duration: 0.5, ease: "power3.out" },
+        30.4,
+      );
+      tl.fromTo(
+        "#card-mem",
+        { opacity: 0, y: 28, borderColor: "#2c2c34" },
+        { opacity: 1, y: 0, borderColor: "#2c2c34", duration: 0.5, ease: "power3.out" },
+        30.65,
+      );
+
+                                                                                                            
+      tl.to("#card-name", { borderColor: "#2c2c34", duration: 0.3 }, 32.0);
+      tl.to("#card-inst", { borderColor: "#60a5fa", y: -6, duration: 0.35, ease: "power2.out" }, 32.0);
+      tl.to("#card-inst", { borderColor: "#2c2c34", y: 0, duration: 0.3 }, 33.7);
+      tl.to("#card-mem", { borderColor: "#34d399", y: -6, duration: 0.35, ease: "power2.out" }, 33.7);
+
+                                                                     
+      tl.to(
+        "#mem-opt-std",
+        { backgroundColor: "rgba(0,0,0,0)", color: "#b8b8c4", duration: 0.28 },
+        33.85,
+      );
+      tl.to(
+        "#mem-opt-cus",
+        { backgroundColor: "#34d399", color: "#06140e", duration: 0.28 },
+        33.85,
+      );
+
+      tl.to(
+        ["#custom-head", "#card-name", "#card-inst", "#card-mem"],
+        { opacity: 0, y: -12, duration: 0.35, ease: "power2.in" },
+        36.8,
+      );
+
+                                                                               
+      tl.fromTo(
+        "#outro-logo",
+        { opacity: 0, y: 18, scale: 0.92 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "power3.out" },
+        37.3,
+      );
+      tl.fromTo(
+        "#outro-brand",
+        { opacity: 0, y: 16 },
+        { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" },
+        37.55,
+      );
+      tl.fromTo(
+        "#outro-sub",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" },
+        37.82,
+      );
+      tl.fromTo(
+        "#outro-pill",
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" },
+        38.1,
+      );
+
+      window.__timelines["sanctum-launch"] = tl;
+      tl.seek(0);</script></body>
+</html>

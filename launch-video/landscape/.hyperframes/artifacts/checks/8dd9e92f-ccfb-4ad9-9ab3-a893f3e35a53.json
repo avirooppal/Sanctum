@@ -1,0 +1,1360 @@
+{
+  "ok": false,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 8,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 8 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-01\"> is a timeline element that contains nested <div id=\"intro-wrap\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-01",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-01\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-picker\"> is a timeline element that contains nested <div id=\"cap-picker-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-picker",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-picker\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-sage\"> is a timeline element that contains nested <div id=\"cap-sage-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-sage",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-sage\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-forge\"> is a timeline element that contains nested <div id=\"cap-forge-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-forge",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-forge\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-dawn\"> is a timeline element that contains nested <div id=\"cap-dawn-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-dawn",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-dawn\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"cap-scout\"> is a timeline element that contains nested <div id=\"cap-scout-in\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#cap-scout",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"cap-scout\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"scene-07\"> is a timeline element that contains nested <img id=\"outro-logo\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-07",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\aviroop\\Desktop\\SanctumBot\\launch-video\\landscape\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"scene-07\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": false,
+    "errorCount": 20,
+    "warningCount": 5,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(1)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 509,
+          "top": 498,
+          "right": 546.13,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "i",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 509,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(3)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 583.25,
+          "top": 498,
+          "right": 620.38,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "j",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 583.25,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(4)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 620.38,
+          "top": 498,
+          "right": 657.5,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "u",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 620.38,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(5)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 657.5,
+          "top": 498,
+          "right": 694.63,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "s",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 657.5,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(6)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 694.63,
+          "top": 498,
+          "right": 731.75,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "t",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 694.63,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(8)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 768.88,
+          "top": 498,
+          "right": 806,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "k",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 768.88,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(9)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 806,
+          "top": 498,
+          "right": 843.13,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "i",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 806,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(10)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 843.13,
+          "top": 498,
+          "right": 880.25,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "l",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 843.13,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(11)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 880.25,
+          "top": 498,
+          "right": 917.38,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "l",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 880.25,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(12)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 917.38,
+          "top": 498,
+          "right": 954.5,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "e",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 917.38,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(13)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 954.5,
+          "top": 498,
+          "right": 991.63,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "d",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 954.5,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(15)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1028.75,
+          "top": 498,
+          "right": 1065.88,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "l",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1028.75,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(16)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1065.88,
+          "top": 498,
+          "right": 1103,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "o",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1065.88,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(17)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1103,
+          "top": 498,
+          "right": 1140.13,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "n",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1103,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(18)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1140.13,
+          "top": 498,
+          "right": 1177.25,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "e",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1140.13,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(19)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1177.25,
+          "top": 498,
+          "right": 1214.38,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "l",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1177.25,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(20)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1214.38,
+          "top": 498,
+          "right": 1251.5,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "i",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1214.38,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(21)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1251.5,
+          "top": 498,
+          "right": 1288.63,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "n",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1251.5,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(22)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1288.63,
+          "top": 498,
+          "right": 1325.75,
+          "bottom": 582,
+          "width": 37.12,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "e",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1288.63,
+          "y": 498,
+          "width": 37.12,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "text_occluded",
+        "severity": "error",
+        "time": 2.333,
+        "selector": "#tw-chars > span:nth-of-type(23)",
+        "message": "Text is hidden beneath an opaque element.",
+        "rect": {
+          "left": 1325.75,
+          "top": 498,
+          "right": 1362.88,
+          "bottom": 582,
+          "width": 37.13,
+          "height": 84
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "text": "s",
+        "fixHint": "Give the text its own zone, raise its stacking order above the covering element, or mark intentional layering with data-layout-allow-occlusion.",
+        "coveredFraction": 1,
+        "lifetime": {
+          "start": 0,
+          "end": 3.5
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1325.75,
+          "y": 498,
+          "width": 37.13,
+          "height": 84
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 2.333,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          2.333
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 2.333,
+        "selector": "#cam-scout",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 145.02,
+          "top": 128.02,
+          "right": 1774.98,
+          "bottom": 1043.98,
+          "width": 1629.96,
+          "height": 915.96
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 160,
+          "top": 136,
+          "right": 1760,
+          "bottom": 1036,
+          "width": 1600,
+          "height": 900
+        },
+        "overflow": {
+          "left": 14.98,
+          "right": 14.98,
+          "top": 7.98,
+          "bottom": 7.98
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 145.02,
+          "y": 128.02,
+          "width": 1629.96,
+          "height": 915.96
+        },
+        "firstSeen": 2.333,
+        "lastSeen": 41.967,
+        "occurrences": 10,
+        "heldMs": 0,
+        "times": [
+          2.333,
+          7,
+          11.667,
+          16.333,
+          21,
+          25.667,
+          30.333,
+          35,
+          39.667,
+          41.967
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 11.667,
+        "selector": "#cam-picker",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 65.12,
+          "top": 71.12,
+          "right": 1854.88,
+          "bottom": 1076.88,
+          "width": 1789.76,
+          "height": 1005.76
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 160,
+          "top": 136,
+          "right": 1760,
+          "bottom": 1036,
+          "width": 1600,
+          "height": 900
+        },
+        "overflow": {
+          "left": 94.88,
+          "right": 94.88,
+          "top": 64.88,
+          "bottom": 40.88
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 65.12,
+          "y": 71.12,
+          "width": 1789.76,
+          "height": 1005.76
+        },
+        "firstSeen": 7,
+        "lastSeen": 41.967,
+        "occurrences": 9,
+        "heldMs": 0,
+        "times": [
+          7,
+          11.667,
+          16.333,
+          21,
+          25.667,
+          30.333,
+          35,
+          39.667,
+          41.967
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 16.333,
+        "selector": "#cam-sage",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": -20.86,
+          "top": 104.14,
+          "right": 1800.86,
+          "bottom": 1127.86,
+          "width": 1821.72,
+          "height": 1023.72
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 160,
+          "top": 136,
+          "right": 1760,
+          "bottom": 1036,
+          "width": 1600,
+          "height": 900
+        },
+        "overflow": {
+          "left": 180.86,
+          "right": 40.86,
+          "top": 31.86,
+          "bottom": 91.86
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -20.86,
+          "y": 104.14,
+          "width": 1821.72,
+          "height": 1023.72
+        },
+        "firstSeen": 11.667,
+        "lastSeen": 41.967,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          11.667,
+          16.333,
+          21,
+          25.667,
+          30.333,
+          35,
+          39.667,
+          41.967
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 25.667,
+        "selector": "#cam-forge",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": -57.82,
+          "top": 38.18,
+          "right": 1827.82,
+          "bottom": 1097.82,
+          "width": 1885.64,
+          "height": 1059.64
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 160,
+          "top": 136,
+          "right": 1760,
+          "bottom": 1036,
+          "width": 1600,
+          "height": 900
+        },
+        "overflow": {
+          "left": 217.82,
+          "right": 67.82,
+          "top": 97.82,
+          "bottom": 61.82
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -57.82,
+          "y": 38.18,
+          "width": 1885.64,
+          "height": 1059.64
+        },
+        "firstSeen": 16.333,
+        "lastSeen": 41.967,
+        "occurrences": 7,
+        "heldMs": 0,
+        "times": [
+          16.333,
+          21,
+          25.667,
+          30.333,
+          35,
+          39.667,
+          41.967
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 35,
+        "selector": "#cam-dawn",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": -10.86,
+          "top": 54.14,
+          "right": 1810.86,
+          "bottom": 1077.86,
+          "width": 1821.72,
+          "height": 1023.72
+        },
+        "containerSelector": "div.app-viewport-mask",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 160,
+          "top": 136,
+          "right": 1760,
+          "bottom": 1036,
+          "width": 1600,
+          "height": 900
+        },
+        "overflow": {
+          "left": 170.86,
+          "right": 50.86,
+          "top": 81.86,
+          "bottom": 41.86
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -10.86,
+          "y": 54.14,
+          "width": 1821.72,
+          "height": 1023.72
+        },
+        "firstSeen": 25.667,
+        "lastSeen": 41.967,
+        "occurrences": 5,
+        "heldMs": 0,
+        "times": [
+          25.667,
+          30.333,
+          35,
+          39.667,
+          41.967
+        ]
+      }
+    ],
+    "duration": 42,
+    "samples": [
+      2.333,
+      7,
+      11.667,
+      16.333,
+      21,
+      25.667,
+      30.333,
+      35,
+      39.667,
+      41.967
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 25,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      2.333,
+      11.667,
+      21,
+      30.333,
+      39.667
+    ],
+    "checked": 31,
+    "passed": 31
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 2,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "first_frame_empty",
+        "severity": "warning",
+        "message": "Frame 0 shows only the background, and the first frame is the thumbnail on social players: have the title or key image already on screen at 0 s instead of entering from nothing; see references/review.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 8 text elements stay under it for 0.5 s or more, the smallest \"sped up\" at 16 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "sped up",
+        "selector": "#sped-sage",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1677.8,
+          "y": 66.23,
+          "width": 67.2,
+          "height": 21
+        },
+        "time": 7.75,
+        "times": [
+          7.75,
+          7.75,
+          14.75,
+          14.75,
+          17.625,
+          24.75,
+          24.75,
+          31.75
+        ],
+        "fontPx": 16,
+        "floorPx": 28,
+        "seconds": 5.25,
+        "elements": [
+          {
+            "selector": "#sped-sage",
+            "text": "sped up",
+            "fontPx": 16,
+            "time": 7.75,
+            "seconds": 5.25
+          },
+          {
+            "selector": "#sped-forge",
+            "text": "sped up",
+            "fontPx": 16,
+            "time": 14.75,
+            "seconds": 7.75
+          },
+          {
+            "selector": "#sped-dawn",
+            "text": "sped up",
+            "fontPx": 16,
+            "time": 24.75,
+            "seconds": 5.125
+          },
+          {
+            "selector": "#forge-ok-badge",
+            "text": "Needs your approval",
+            "fontPx": 17.61,
+            "time": 17.625,
+            "seconds": 4.375
+          },
+          {
+            "selector": "#cap-sage-in > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "Sage",
+            "fontPx": 22,
+            "time": 7.75,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#cap-forge-in > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "Forge",
+            "fontPx": 22,
+            "time": 14.75,
+            "seconds": 9.625
+          },
+          {
+            "selector": "#cap-dawn-in > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "Dawn",
+            "fontPx": 22,
+            "time": 24.75,
+            "seconds": 6.625
+          },
+          {
+            "selector": "#cap-scout-in > div:nth-of-type(1) > span:nth-of-type(1)",
+            "text": "Scout",
+            "fontPx": 22,
+            "time": 31.75,
+            "seconds": 5.125
+          }
+        ]
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 336
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

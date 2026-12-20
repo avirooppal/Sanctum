@@ -64,7 +64,7 @@ export interface ChatRequest {
   think?: boolean;
   /** Force prompt-based JSON tool calling instead of native runtime `tools` parameter. */
   forceJsonToolFallback?: boolean;
-  /** Optional safe loopback-proxy headers (e.g. `x-session-id`, `x-songe-learn`). */
+  /** Optional safe loopback-proxy headers (e.g. `x-session-id`, `x-custom-*`). */
   extraHeaders?: Readonly<Record<string, string>>;
 }
 

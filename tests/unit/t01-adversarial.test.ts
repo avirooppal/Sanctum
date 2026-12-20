@@ -264,11 +264,13 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
           'runtime_id', 'voice_enabled', 'voice_provider',
           'voice_id', 'voice_tts_url', 'voice_stt_url',
           'role_id', 'role_version', 'role_settings_json',
+          'memory_layer', 'memory_layer_config_json', 'memory_stack_mode',
         ],
         threads: [
           'id', 'kind', 'title', 'primary_bot_id', 'max_turns_per_msg',
           'max_ping_pong', 'created_at', 'updated_at', 'tab_open', 'tab_order', 'is_active_tab',
           'workspace_slot', 'approval_level_snapshot',
+          'memory_layer_override', 'memory_stack_override',
         ],
         thread_participants: ['thread_id', 'bot_id'],
         messages: [

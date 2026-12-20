@@ -156,8 +156,9 @@ interface BotRow {
   role_id?: RoleId;
   role_version?: number | null;
   role_settings_json?: string | null;
-  memory_layer?: MemoryLayerId;
+  memory_layer?: string;
   memory_layer_config_json?: string | null;
+  memory_stack_mode?: 'standard' | 'custom';
   created_at: string;
   updated_at: string;
 }
@@ -194,7 +195,8 @@ function mapBot(row: BotRow): Bot {
     roleId: row.role_id ?? 'custom',
     roleVersion: row.role_version ?? null,
     roleSettings: row.role_settings_json ? (JSON.parse(row.role_settings_json) as RoleSettings) : null,
-    memoryLayer: row.memory_layer ?? 'sanctum',
+    memoryLayer:
+      row.memory_stack_mode === 'custom' || row.memory_layer === 'custom' ? 'custom' : 'sanctum',
     memoryLayerConfigJson: row.memory_layer_config_json ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -213,7 +215,8 @@ interface ThreadRow {
   max_turns_per_msg: number;
   max_ping_pong: number;
   approval_level_snapshot?: AutonomyLevel | null;
-  memory_layer_override?: MemoryLayerId | null;
+  memory_layer_override?: string | null;
+  memory_stack_override?: 'standard' | 'custom' | null;
   created_at: string;
   updated_at: string;
 }
@@ -231,7 +234,16 @@ function mapThread(row: ThreadRow): Thread {
     maxTurnsPerMsg: row.max_turns_per_msg,
     maxPingPong: row.max_ping_pong,
     approvalLevelSnapshot: row.approval_level_snapshot ?? null,
-    memoryLayerOverride: row.memory_layer_override ?? null,
+    memoryLayerOverride:
+      row.memory_stack_override === 'custom'
+        ? 'custom'
+        : row.memory_stack_override === 'standard'
+          ? 'sanctum'
+          : row.memory_layer_override === 'custom'
+            ? 'custom'
+            : row.memory_layer_override === 'sanctum'
+              ? 'sanctum'
+              : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1038,9 +1050,9 @@ export class StorageRepositories {
             send_policy, send_daily_limit, backup_model_id,
             runtime_id, voice_enabled, voice_provider, voice_id, voice_tts_url, voice_stt_url,
             role_id, role_version, role_settings_json,
-            memory_layer, memory_layer_config_json,
+            memory_layer, memory_stack_mode, memory_layer_config_json,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -1070,7 +1082,8 @@ export class StorageRepositories {
           input.roleId ?? 'custom',
           input.roleVersion ?? null,
           input.roleSettings ? JSON.stringify(input.roleSettings) : null,
-          input.memoryLayer ?? 'sanctum',
+          'sanctum',
+          input.memoryLayer === 'custom' ? 'custom' : 'standard',
           input.memoryLayerConfigJson ?? null,
           now,
           now,
@@ -1149,12 +1162,14 @@ export class StorageRepositories {
           .run(patch.roleSettings ? JSON.stringify(patch.roleSettings) : null, id);
       }
       if (patch.memoryLayer !== undefined || patch.memoryLayerConfigJson !== undefined) {
+        const nextLayer = patch.memoryLayer ?? existing.memoryLayer ?? 'sanctum';
         this.db
           .prepare(
-            'UPDATE bots SET memory_layer = ?, memory_layer_config_json = ?, updated_at = ? WHERE id = ?',
+            'UPDATE bots SET memory_layer = ?, memory_stack_mode = ?, memory_layer_config_json = ?, updated_at = ? WHERE id = ?',
           )
           .run(
-            patch.memoryLayer ?? existing.memoryLayer ?? 'sanctum',
+            'sanctum',
+            nextLayer === 'custom' ? 'custom' : 'standard',
             patch.memoryLayerConfigJson !== undefined
               ? patch.memoryLayerConfigJson
               : (existing.memoryLayerConfigJson ?? null),
@@ -1813,8 +1828,8 @@ export class StorageRepositories {
           .prepare(
             `INSERT INTO threads (
               id, kind, title, primary_bot_id, tab_open, tab_order, workspace_slot, is_active_tab,
-              max_turns_per_msg, max_ping_pong, approval_level_snapshot, memory_layer_override, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              max_turns_per_msg, max_ping_pong, approval_level_snapshot, memory_layer_override, memory_stack_override, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
@@ -1828,7 +1843,12 @@ export class StorageRepositories {
             input.maxTurnsPerMsg ?? 8,
             input.maxPingPong ?? 2,
             approvalLevelSnapshot,
-            input.memoryLayerOverride ?? null,
+            null,
+            input.memoryLayerOverride === 'custom'
+              ? 'custom'
+              : input.memoryLayerOverride === 'sanctum'
+                ? 'standard'
+                : null,
             now,
             now,
           );
@@ -2005,7 +2025,7 @@ export class StorageRepositories {
           .prepare(
             `UPDATE threads
              SET title = ?, tab_open = ?, tab_order = ?, workspace_slot = ?, is_active_tab = ?,
-                 approval_level_snapshot = ?, memory_layer_override = ?, updated_at = ?
+                 approval_level_snapshot = ?, memory_layer_override = ?, memory_stack_override = ?, updated_at = ?
              WHERE id = ?`,
           )
           .run(
@@ -2015,7 +2035,12 @@ export class StorageRepositories {
             nextWorkspaceSlot,
             nextIsActiveTab ? 1 : 0,
             nextApprovalSnapshot,
-            nextMemoryLayerOverride,
+            null,
+            nextMemoryLayerOverride === 'custom'
+              ? 'custom'
+              : nextMemoryLayerOverride === 'sanctum'
+                ? 'standard'
+                : null,
             now,
             id,
           );

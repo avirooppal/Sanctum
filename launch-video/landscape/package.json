@@ -1,0 +1,11 @@
+{
+  "name": "landscape",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes hyperframes@0.10.55 preview",
+    "check": "npx --yes hyperframes@0.10.55 check",
+    "render": "npx --yes hyperframes@0.10.55 render",
+    "share": "npx --yes hyperframes@0.10.55 share"
+  }
+}

@@ -196,11 +196,9 @@ export function OverviewTab({
           <div>
             <div className="row-title">What it remembers</div>
             <div className="row-sub">
-              {bot.memoryLayer === 'songe'
-                ? 'Songe proxy'
-                : bot.memoryLayer === 'neurosleepnet'
-                  ? 'NeuroSleepNet'
-                  : `${memories.length} / ${MAX_MEMORIES_PER_BOT} notes`}
+              {bot.memoryLayer === 'custom'
+                ? 'Custom memory stack'
+                : `${memories.length} / ${MAX_MEMORIES_PER_BOT} notes`}
             </div>
           </div>
           <ChevronRight size={16} strokeWidth={1.6} className="row-chevron" />
