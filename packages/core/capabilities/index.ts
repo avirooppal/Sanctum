@@ -136,3 +136,20 @@ export {
   type CustomMemoryHealthResult,
   type CustomMemoryClientOptions,
 } from './memory-layers.js';
+export {
+  cosineSimilarity,
+  rankHybridItems,
+  performScopedHybridRecall,
+  type ScoredItem,
+  type HybridRecallResult,
+} from './hybrid-recall.js';
+export {
+  extractAndPersistEntities,
+  type ExtractedEntityBatch,
+} from './entity-graph.js';
+export {
+  AttachmentStore,
+  AttachmentValidationError,
+  detectImageMimeFromMagicBytes,
+  type StoredImageRecord,
+} from './attachment-store.js';

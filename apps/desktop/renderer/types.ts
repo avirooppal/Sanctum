@@ -1,5 +1,7 @@
 import type {
   ActivityEvent,
+  AppLockConfigureRequest,
+  AppLockStatus,
   Approval,
   AutonomyLevel,
   Bot,
@@ -10,12 +12,16 @@ import type {
   BotSkill,
   BotVoiceProvider,
   ChatBackground,
+  ChatImageInput,
   CodeRunOptions,
   CodeSession,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  ContextBreakdown,
   DiscoveredRuntime,
+  GgufModelMetadata,
+  HardwareTopology,
   InboxDigest,
   InboxDraft,
   InboxItem,
@@ -28,11 +34,14 @@ import type {
   LocalRuntimeKind,
   MemoryCategory,
   MemoryConsolidationResult,
+  MemoryEntity,
   MemoryLayerConfig,
   MemoryLayerId,
   MemoryLayerServiceStatus,
   MemoryProvenance,
+  MemoryRelation,
   Message,
+  ModelFitEstimate,
   ModelInfo,
   NewBotDefaults,
   PairedSession,
@@ -60,6 +69,7 @@ import type {
   SshTunnelStatus,
   Thread,
   ToolInvocation,
+  UninstallPreview,
   UsageDaily,
   VoiceProfile,
   WorkingFolderMode,
@@ -532,6 +542,66 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly getUninstallPreview: () => Promise<
+    DaemonIpcResponse<{
+      preview?: UninstallPreview;
+      message?: string;
+    }>
+  >;
+  readonly uninstallEverything: (
+    confirm: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      launched?: boolean;
+      mode?: string;
+      error?: string;
+      message?: string;
+    }>
+  >;
+  readonly getCortexStatus: () => Promise<
+    DaemonIpcResponse<{
+      topology?: HardwareTopology | null;
+      models?: Array<{
+        id: string;
+        filePath: string;
+        owner: 'sanctum' | 'user';
+        sizeBytes: number;
+        metadata: GgufModelMetadata;
+      }>;
+      kvCache?: { pageCount: number; totalBytes: number; maxBytes: number; hits: number; misses: number };
+      offlineMode?: boolean;
+      message?: string;
+    }>
+  >;
+  readonly inspectGgufModel: (
+    filePath: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      metadata?: GgufModelMetadata;
+      fit?: ModelFitEstimate;
+      topology?: HardwareTopology;
+      message?: string;
+    }>
+  >;
+  readonly linkGgufModel: (payload: {
+    id: string;
+    filePath: string;
+  }) => Promise<
+    DaemonIpcResponse<{
+      model?: {
+        id: string;
+        filePath: string;
+        owner: 'sanctum' | 'user';
+        sizeBytes: number;
+        metadata: GgufModelMetadata;
+      };
+      message?: string;
+    }>
+  >;
+  readonly removeGgufModel: (
+    id: string,
+  ) => Promise<DaemonIpcResponse<{ removed?: boolean; deletedFromDisk?: boolean; message?: string }>>;
+  readonly pickGgufFile: () => Promise<{ canceled: boolean; filePath: string | null }>;
   readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
   readonly createBot: (
     input: CreateBotInput,
@@ -1081,6 +1151,46 @@ export interface SanctumBridgeApi {
   readonly getComputerFrame: (
     botId: string,
   ) => Promise<{ ok: boolean; dataUrl: string | null }>;
+  readonly getRunContext: (
+    runId: string,
+  ) => Promise<DaemonIpcResponse<{ breakdown?: ContextBreakdown; message?: string }>>;
+  readonly getThreadContext: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ breakdown?: ContextBreakdown | null; message?: string }>>;
+  readonly listEntities: (
+    botId: string,
+    includeGlobal?: boolean,
+  ) => Promise<DaemonIpcResponse<{ entities?: MemoryEntity[]; relations?: MemoryRelation[]; message?: string }>>;
+  readonly deleteEntity: (
+    entityId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean; message?: string }>>;
+  readonly getAttachmentDataUrl: (
+    attachmentId: string,
+  ) => Promise<{ ok: boolean; dataUrl: string | null }>;
+  readonly getLockStatus: () => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly configureLock: (
+    payload: AppLockConfigureRequest,
+  ) => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly lockApp: () => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly unlockApp: (payload: {
+    method: 'passphrase' | 'windows_hello';
+    passphrase?: string;
+  }) => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly exportThread: (
+    threadId: string,
+    options: { format: 'markdown' | 'html'; includeTools?: boolean; includeCitations?: boolean },
+  ) => Promise<{ ok: boolean; savedPath: string | null; canceled?: boolean; content?: string; message?: string }>;
+  readonly transcribeVoice: (payload: {
+    audioBase64: string;
+    mimeType?: string;
+    language?: string;
+  }) => Promise<DaemonIpcResponse<{ text?: string; language?: string; durationSeconds?: number; message?: string }>>;
+  readonly sendMessageWithImages?: (
+    threadId: string,
+    contentMd: string,
+    images: readonly ChatImageInput[],
+    idempotencyKey?: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; error?: string }>>;
 }
 
 declare global {

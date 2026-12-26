@@ -228,6 +228,100 @@ function registerIpcHandlers(): void {
     return requireDaemon().pipeRequest('POST', '/v1/system/erase', { confirm });
   });
 
+  // --- Full Uninstall (Trusted Channel Preview + NSIS Full Removal) ---
+  ipcMain.handle('sanctum:get-uninstall-preview', async () => {
+    return requireDaemon().pipeRequest('GET', '/v1/uninstall/preview?mode=delete_all');
+  });
+
+  // --- Sanctum Cortex Status & Any-GGUF Model Management (Mutations: Named Pipe ONLY) ---
+  ipcMain.handle('sanctum:cortex-status', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/cortex/status');
+  });
+
+  ipcMain.handle('sanctum:cortex-inspect-gguf', async (_event, filePath: string) => {
+    return requireDaemon().pipeRequest('POST', '/v1/cortex/models/inspect', { filePath });
+  });
+
+  ipcMain.handle('sanctum:cortex-link-gguf', async (_event, payload: { id: string; filePath: string }) => {
+    return requireDaemon().pipeRequest('POST', '/v1/cortex/models/link', payload);
+  });
+
+  ipcMain.handle('sanctum:cortex-remove-gguf', async (_event, id: string) => {
+    return requireDaemon().pipeRequest('DELETE', `/v1/cortex/models/${encodeURIComponent(id)}`);
+  });
+
+  ipcMain.handle('sanctum:pick-gguf-file', async () => {
+    const opts = {
+      title: 'Select a GGUF model file',
+      properties: ['openFile' as const],
+      filters: [{ name: 'GGUF Models', extensions: ['gguf'] }],
+    };
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, opts)
+        : await dialog.showOpenDialog(opts);
+    return { canceled: result.canceled, filePath: result.filePaths[0] ?? null };
+  });
+
+  ipcMain.handle('sanctum:uninstall-everything', async (_event, confirm: string) => {
+    if (confirm !== 'UNINSTALL') {
+      return {
+        status: 400,
+        ok: false,
+        data: { error: 'validation_error', message: 'Type UNINSTALL to confirm removing Sanctum.' },
+      };
+    }
+    if (!app.isPackaged) {
+      return {
+        status: 409,
+        ok: false,
+        data: {
+          error: 'uninstaller_unavailable_dev',
+          message:
+            'Full uninstall is only available in the installed Sanctum Desktop app. Use Erase all data to reset this dev session.',
+        },
+      };
+    }
+    const uninstallerPath = findNsisUninstallerPath();
+    if (!uninstallerPath) {
+      return {
+        status: 404,
+        ok: false,
+        data: {
+          error: 'uninstaller_not_found',
+          message:
+            'Could not find the Sanctum uninstaller executable. Uninstall Sanctum Desktop from Windows Apps & features instead.',
+        },
+      };
+    }
+    try {
+      const child = spawn(uninstallerPath, ['/S'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.unref();
+      isQuitting = true;
+      setTimeout(() => {
+        app.quit();
+      }, 150);
+      return {
+        status: 200,
+        ok: true,
+        data: { launched: true, mode: 'nsis' },
+      };
+    } catch (err) {
+      return {
+        status: 500,
+        ok: false,
+        data: {
+          error: 'uninstaller_launch_failed',
+          message: err instanceof Error ? err.message : 'Failed to start the uninstaller.',
+        },
+      };
+    }
+  });
+
   // --- Manual-Only Update Check (Zero automatic background network requests) ---
   ipcMain.handle('sanctum:check-for-updates', async () => {
     let currentVersion = '0.1.0';
@@ -1403,6 +1497,157 @@ function isPrivateOrLocalHost(rawHostname: string): boolean {
       dataUrl: `data:${res.mimeType};base64,${res.buffer.toString('base64')}`,
     };
   });
+
+  // --- v2.4 Context, Entities, Attachments, App Lock, Export & Inline Voice ---
+  ipcMain.handle('sanctum:get-run-context', async (_event, runId: string) => {
+    return requireDaemon().httpRequest('GET', `/v1/runs/${encodeURIComponent(runId)}/context`);
+  });
+
+  ipcMain.handle('sanctum:get-thread-context', async (_event, threadId: string) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/threads/${encodeURIComponent(threadId)}/context`,
+    );
+  });
+
+  ipcMain.handle('sanctum:list-entities', async (_event, botId: string, includeGlobal = true) => {
+    return requireDaemon().httpRequest(
+      'GET',
+      `/v1/bots/${encodeURIComponent(botId)}/entities?includeGlobal=${includeGlobal ? 'true' : 'false'}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:delete-entity', async (_event, entityId: string) => {
+    return requireDaemon().pipeRequest(
+      'DELETE',
+      `/v1/entities/${encodeURIComponent(entityId)}`,
+    );
+  });
+
+  ipcMain.handle('sanctum:get-attachment-data-url', async (_event, attachmentId: string) => {
+    const res = await requireDaemon().httpBinaryRequest(
+      `/v1/attachments/${encodeURIComponent(attachmentId)}`,
+    );
+    if (!res.ok) return { ok: false, dataUrl: null };
+    return {
+      ok: true,
+      dataUrl: `data:${res.mimeType};base64,${res.buffer.toString('base64')}`,
+    };
+  });
+
+  ipcMain.handle('sanctum:get-lock-status', async () => {
+    return requireDaemon().httpRequest('GET', '/v1/lock/status');
+  });
+
+  ipcMain.handle('sanctum:configure-lock', async (_event, payload: Record<string, unknown>) => {
+    return requireDaemon().pipeRequest('PUT', '/v1/lock/config', payload);
+  });
+
+  ipcMain.handle('sanctum:lock-app', async () => {
+    return requireDaemon().pipeRequest('POST', '/v1/lock/lock');
+  });
+
+  ipcMain.handle(
+    'sanctum:unlock-app',
+    async (_event, payload: { method: 'passphrase' | 'windows_hello'; passphrase?: string }) => {
+      if (payload.method === 'windows_hello') {
+        if (process.platform !== 'win32') {
+          return {
+            status: 400,
+            ok: false,
+            data: { message: 'Windows Hello is only available on Windows.' },
+          };
+        }
+        const verified = await new Promise<boolean>((resolve) => {
+          const ps = spawn(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              '[Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null; $res = [Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync("Unlock Sanctum").GetAwaiter().GetResult(); if ($res -eq "Verified") { Write-Output "OK" } else { Write-Output "FAIL" }',
+            ],
+            { windowsHide: true },
+          );
+          let out = '';
+          ps.stdout.on('data', (d: Buffer) => {
+            out += d.toString('utf8');
+          });
+          ps.on('error', () => resolve(false));
+          ps.on('close', () => resolve(out.trim().includes('OK')));
+        });
+        if (!verified) {
+          return {
+            status: 401,
+            ok: false,
+            data: { message: 'Windows Hello verification was cancelled or failed.' },
+          };
+        }
+        const chRes = await requireDaemon().pipeRequest<{ challengeToken?: string }>(
+          'POST',
+          '/v1/lock/hello-challenge',
+        );
+        if (!chRes.ok || !chRes.data.challengeToken) {
+          return chRes;
+        }
+        return requireDaemon().pipeRequest('POST', '/v1/lock/unlock', {
+          method: 'windows_hello',
+          challengeToken: chRes.data.challengeToken,
+        });
+      }
+      return requireDaemon().pipeRequest('POST', '/v1/lock/unlock', {
+        method: 'passphrase',
+        passphrase: payload.passphrase ?? '',
+      });
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:export-thread',
+    async (
+      _event,
+      threadId: string,
+      options: { format: 'markdown' | 'html'; includeTools?: boolean; includeCitations?: boolean },
+    ) => {
+      const res = await requireDaemon().pipeRequest<{
+        filename?: string;
+        mimeType?: string;
+        content?: string;
+        message?: string;
+      }>('POST', `/v1/threads/${encodeURIComponent(threadId)}/export`, {
+        format: options.format,
+        includeTools: options.includeTools ?? false,
+        includeCitations: options.includeCitations ?? true,
+      });
+      if (!res.ok || !res.data.content) {
+        return { ok: false, savedPath: null, message: res.data.message ?? 'Export failed.' };
+      }
+      const defaultFilename = res.data.filename ?? `sanctum-chat.${options.format === 'html' ? 'html' : 'md'}`;
+      if (isTestMode) {
+        return { ok: true, savedPath: defaultFilename, content: res.data.content };
+      }
+      const picked = await dialog.showSaveDialog(mainWindow ?? undefined!, {
+        title: 'Export chat',
+        defaultPath: path.join(app.getPath('documents'), defaultFilename),
+        filters:
+          options.format === 'html'
+            ? [{ name: 'HTML Document', extensions: ['html'] }]
+            : [{ name: 'Markdown Document', extensions: ['md'] }],
+      });
+      if (picked.canceled || !picked.filePath) {
+        return { ok: false, canceled: true, savedPath: null };
+      }
+      fs.writeFileSync(picked.filePath, res.data.content, 'utf8');
+      return { ok: true, savedPath: picked.filePath };
+    },
+  );
+
+  ipcMain.handle(
+    'sanctum:transcribe-voice',
+    async (_event, payload: { audioBase64: string; mimeType?: string; language?: string }) => {
+      return requireDaemon().pipeRequest('POST', '/v1/voice/transcribe', payload);
+    },
+  );
 }
 
 function showMainWindow(): void {
@@ -1424,15 +1669,19 @@ function showMainWindow(): void {
  * lock shows the existing window instead and this path never runs; quitting
  * the app and retrying Uninstall completes it.
  */
-async function runUninstallPageHandoff(): Promise<boolean> {
+function findNsisUninstallerPath(): string | null {
   const installDir = path.dirname(process.execPath);
-  let uninstallerPath: string | null = null;
   try {
     const match = fs.readdirSync(installDir).find((entry) => /^Uninstall .+\.exe$/i.test(entry));
-    if (match) uninstallerPath = path.join(installDir, match);
+    if (match) return path.join(installDir, match);
   } catch {
-    // Fall through to the not-found dialog below.
+    // ignore read errors
   }
+  return null;
+}
+
+async function runUninstallPageHandoff(): Promise<boolean> {
+  const uninstallerPath = findNsisUninstallerPath();
   if (!uninstallerPath) {
     await dialog.showMessageBox({
       type: 'error',

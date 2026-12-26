@@ -1,0 +1,16 @@
+[package]
+name = "sanctum-cortex"
+version = "0.1.0"
+edition = "2021"
+description = "Sanctum Cortex native loopback SLM grounding, prompt-lookup, RadixKV, and NLI engine"
+
+[[bin]]
+name = "sanctum-cortex"
+path = "src/main.rs"
+
+[dependencies]
+# Zero external crates required for Phase 2 core primitives — compiles cleanly in seconds
+# offline on Windows without CMake/MSVC/network dependencies.
+# Future llama.cpp / llguidance / ort native backends plug in behind optional Cargo features.
+[features]
+default = []

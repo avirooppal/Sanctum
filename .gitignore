@@ -42,3 +42,7 @@ test-results/
 
 # Unrelated local media projects (not part of this repo's source)
 brag-output/
+
+# Rust build output & root packaged installers
+apps/cortex-engine/target/
+SanctumDesktop-Setup-*.exe

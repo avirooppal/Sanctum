@@ -8,6 +8,7 @@ import { openDatabase, StorageRepositories } from '@sanctum/core/storage';
 import { LmStudioProvider, LocalRuntimeRegistry, OllamaProvider } from '@sanctum/core/providers';
 import { AgentHarness, RoomOrchestrator, ToolInfrastructureError } from '@sanctum/core/harness';
 import {
+  AttachmentStore,
   BuiltinLocalReader,
   CheckpointStore,
   createLocalSuperpowerTools,
@@ -229,6 +230,18 @@ async function main(): Promise<void> {
     mcpManager,
   });
 
+  const attachmentStore = new AttachmentStore(dataDir);
+  try {
+    installLedger.recordCreate({
+      kind: 'directory',
+      owner: 'sanctum',
+      path: attachmentStore.rootDir,
+      verified: fs.existsSync(attachmentStore.rootDir),
+      details: { role: 'attachments_dir' },
+    });
+  } catch {
+    // Non-fatal ledger recording failure
+  }
   const harness = new AgentHarness({
     db,
     providers,
@@ -236,6 +249,7 @@ async function main(): Promise<void> {
     auditLog,
     containerRuntime: containerRuntimeRef.current,
     secretScrubber,
+    attachmentStore,
     tools: localTools,
     researchServices: {
       dataDir,

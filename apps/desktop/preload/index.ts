@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ActivityEvent,
+  AppLockConfigureRequest,
+  AppLockStatus,
   Approval,
   AutonomyLevel,
   Bot,
@@ -11,12 +13,16 @@ import type {
   BotSkill,
   BotVoiceProvider,
   ChatBackground,
+  ChatImageInput,
   CodeRunOptions,
   CodeSession,
   CompanionName,
   CompanionStatus,
   ComputerSession,
+  ContextBreakdown,
   DiscoveredRuntime,
+  GgufModelMetadata,
+  HardwareTopology,
   InboxDigest,
   InboxDraft,
   InboxItem,
@@ -29,11 +35,14 @@ import type {
   LocalRuntimeKind,
   MemoryCategory,
   MemoryConsolidationResult,
+  MemoryEntity,
   MemoryLayerConfig,
   MemoryLayerId,
   MemoryLayerServiceStatus,
   MemoryProvenance,
+  MemoryRelation,
   Message,
+  ModelFitEstimate,
   ModelInfo,
   NewBotDefaults,
   PairedSession,
@@ -61,6 +70,7 @@ import type {
   SshTunnelStatus,
   Thread,
   ToolInvocation,
+  UninstallPreview,
   UsageDaily,
   VoiceProfile,
   WorkingFolderMode,
@@ -425,6 +435,66 @@ export interface SanctumBridgeApi {
       message?: string;
     }>
   >;
+  readonly getUninstallPreview: () => Promise<
+    DaemonIpcResponse<{
+      preview?: UninstallPreview;
+      message?: string;
+    }>
+  >;
+  readonly uninstallEverything: (
+    confirm: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      launched?: boolean;
+      mode?: string;
+      error?: string;
+      message?: string;
+    }>
+  >;
+  readonly getCortexStatus: () => Promise<
+    DaemonIpcResponse<{
+      topology?: HardwareTopology | null;
+      models?: Array<{
+        id: string;
+        filePath: string;
+        owner: 'sanctum' | 'user';
+        sizeBytes: number;
+        metadata: GgufModelMetadata;
+      }>;
+      kvCache?: { pageCount: number; totalBytes: number; maxBytes: number; hits: number; misses: number };
+      offlineMode?: boolean;
+      message?: string;
+    }>
+  >;
+  readonly inspectGgufModel: (
+    filePath: string,
+  ) => Promise<
+    DaemonIpcResponse<{
+      metadata?: GgufModelMetadata;
+      fit?: ModelFitEstimate;
+      topology?: HardwareTopology;
+      message?: string;
+    }>
+  >;
+  readonly linkGgufModel: (payload: {
+    id: string;
+    filePath: string;
+  }) => Promise<
+    DaemonIpcResponse<{
+      model?: {
+        id: string;
+        filePath: string;
+        owner: 'sanctum' | 'user';
+        sizeBytes: number;
+        metadata: GgufModelMetadata;
+      };
+      message?: string;
+    }>
+  >;
+  readonly removeGgufModel: (
+    id: string,
+  ) => Promise<DaemonIpcResponse<{ removed?: boolean; deletedFromDisk?: boolean; message?: string }>>;
+  readonly pickGgufFile: () => Promise<{ canceled: boolean; filePath: string | null }>;
   readonly listBots: () => Promise<DaemonIpcResponse<{ bots?: Bot[] }>>;
   readonly createBot: (input: CreateBotInput) => Promise<DaemonIpcResponse<{ bot?: Bot; message?: string }>>;
   readonly updateBot: (
@@ -981,6 +1051,46 @@ export interface SanctumBridgeApi {
   readonly getComputerFrame: (
     botId: string,
   ) => Promise<{ ok: boolean; dataUrl: string | null }>;
+  readonly getRunContext: (
+    runId: string,
+  ) => Promise<DaemonIpcResponse<{ breakdown?: ContextBreakdown; message?: string }>>;
+  readonly getThreadContext: (
+    threadId: string,
+  ) => Promise<DaemonIpcResponse<{ breakdown?: ContextBreakdown | null; message?: string }>>;
+  readonly listEntities: (
+    botId: string,
+    includeGlobal?: boolean,
+  ) => Promise<DaemonIpcResponse<{ entities?: MemoryEntity[]; relations?: MemoryRelation[]; message?: string }>>;
+  readonly deleteEntity: (
+    entityId: string,
+  ) => Promise<DaemonIpcResponse<{ deleted?: boolean; message?: string }>>;
+  readonly getAttachmentDataUrl: (
+    attachmentId: string,
+  ) => Promise<{ ok: boolean; dataUrl: string | null }>;
+  readonly getLockStatus: () => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly configureLock: (
+    payload: AppLockConfigureRequest,
+  ) => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly lockApp: () => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly unlockApp: (payload: {
+    method: 'passphrase' | 'windows_hello';
+    passphrase?: string;
+  }) => Promise<DaemonIpcResponse<{ status?: AppLockStatus; message?: string }>>;
+  readonly exportThread: (
+    threadId: string,
+    options: { format: 'markdown' | 'html'; includeTools?: boolean; includeCitations?: boolean },
+  ) => Promise<{ ok: boolean; savedPath: string | null; canceled?: boolean; content?: string; message?: string }>;
+  readonly transcribeVoice: (payload: {
+    audioBase64: string;
+    mimeType?: string;
+    language?: string;
+  }) => Promise<DaemonIpcResponse<{ text?: string; language?: string; durationSeconds?: number; message?: string }>>;
+  readonly sendMessageWithImages?: (
+    threadId: string,
+    contentMd: string,
+    images: readonly ChatImageInput[],
+    idempotencyKey?: string,
+  ) => Promise<DaemonIpcResponse<{ message?: Message; run?: Run; error?: string }>>;
   readonly updateBotVoice?: (
     botId: string,
     patch: {
@@ -1019,6 +1129,13 @@ const sanctumApi: SanctumBridgeApi = {
   restoreBackup: (payload) => ipcRenderer.invoke('sanctum:restore-backup', payload),
   migrateSanctum: (payload) => ipcRenderer.invoke('sanctum:migrate-sanctum', payload),
   eraseAllData: (confirm) => ipcRenderer.invoke('sanctum:erase-all-data', confirm),
+  getUninstallPreview: () => ipcRenderer.invoke('sanctum:get-uninstall-preview'),
+  uninstallEverything: (confirm) => ipcRenderer.invoke('sanctum:uninstall-everything', confirm),
+  getCortexStatus: () => ipcRenderer.invoke('sanctum:cortex-status'),
+  inspectGgufModel: (filePath) => ipcRenderer.invoke('sanctum:cortex-inspect-gguf', filePath),
+  linkGgufModel: (payload) => ipcRenderer.invoke('sanctum:cortex-link-gguf', payload),
+  removeGgufModel: (id) => ipcRenderer.invoke('sanctum:cortex-remove-gguf', id),
+  pickGgufFile: () => ipcRenderer.invoke('sanctum:pick-gguf-file'),
   checkForUpdates: () => ipcRenderer.invoke('sanctum:check-for-updates'),
   listBots: () => ipcRenderer.invoke('sanctum:list-bots'),
   createBot: (input) => ipcRenderer.invoke('sanctum:create-bot', input),
@@ -1225,6 +1342,22 @@ const sanctumApi: SanctumBridgeApi = {
   connectSshTunnel: (tunnelId) => ipcRenderer.invoke('sanctum:connect-ssh-tunnel', tunnelId),
   disconnectSshTunnel: (tunnelId) => ipcRenderer.invoke('sanctum:disconnect-ssh-tunnel', tunnelId),
   getComputerFrame: (botId) => ipcRenderer.invoke('sanctum:get-computer-frame', botId),
+  getRunContext: (runId) => ipcRenderer.invoke('sanctum:get-run-context', runId),
+  getThreadContext: (threadId) => ipcRenderer.invoke('sanctum:get-thread-context', threadId),
+  listEntities: (botId, includeGlobal = true) =>
+    ipcRenderer.invoke('sanctum:list-entities', botId, includeGlobal),
+  deleteEntity: (entityId) => ipcRenderer.invoke('sanctum:delete-entity', entityId),
+  getAttachmentDataUrl: (attachmentId) =>
+    ipcRenderer.invoke('sanctum:get-attachment-data-url', attachmentId),
+  getLockStatus: () => ipcRenderer.invoke('sanctum:get-lock-status'),
+  configureLock: (payload) => ipcRenderer.invoke('sanctum:configure-lock', payload),
+  lockApp: () => ipcRenderer.invoke('sanctum:lock-app'),
+  unlockApp: (payload) => ipcRenderer.invoke('sanctum:unlock-app', payload),
+  exportThread: (threadId, options) =>
+    ipcRenderer.invoke('sanctum:export-thread', threadId, options),
+  transcribeVoice: (payload) => ipcRenderer.invoke('sanctum:transcribe-voice', payload),
+  sendMessageWithImages: (threadId, contentMd, images, idempotencyKey) =>
+    ipcRenderer.invoke('sanctum:send-message', threadId, contentMd, idempotencyKey, { images }),
 };
 
 contextBridge.exposeInMainWorld('sanctum', sanctumApi);

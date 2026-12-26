@@ -16,6 +16,7 @@ import {
 } from '@sanctum/contracts';
 import { wrapUntrustedContent } from '../security/taint.js';
 import type { StorageRepositories } from '../storage/repositories.js';
+import { verifyDraftGrounding } from './cortex-orchestrator.js';
 
 /** Inbox Helper pipeline (spec/09 §5). Strictly draft-only: MailSource has no send method. */
 
@@ -770,14 +771,16 @@ export class InboxPipeline {
     if (!text) {
       return `Hi,\n\nThanks for reaching out about "${mail.subject}". [confirm: response details]\n\nBest,`;
     }
+    const grounding = verifyDraftGrounding(text, `${mail.subject}\n${mail.cleanBody}`);
+    const groundedText = grounding.ok ? text : grounding.annotatedDraft;
     const asksSchedulingOrCommitment =
       /\b(what day|what time|next week|when works|availability|schedule|price|quote|confirm)\b/i.test(
         mail.cleanBody,
       );
-    if (asksSchedulingOrCommitment && !/\[confirm[:\s]/i.test(text)) {
-      return `${text}\n\n[confirm: date/time or details]`;
+    if (asksSchedulingOrCommitment && !/\[confirm[:\s]/i.test(groundedText)) {
+      return `${groundedText}\n\n[confirm: date/time or details]`;
     }
-    return text;
+    return groundedText;
   }
 
   private formatDigest(

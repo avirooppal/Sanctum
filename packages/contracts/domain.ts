@@ -207,6 +207,10 @@ export const ThreadSchema = z.object({
   maxPingPong: z.number().int().positive().default(2),
   approvalLevelSnapshot: AutonomyLevelSchema.nullable().default(null),
   memoryLayerOverride: MemoryLayerIdSchema.nullable().default(null),
+  rollingSummary: z.string().nullable().optional(),
+  summaryUpToMsgId: z.string().nullable().optional(),
+  summaryUpdatedAt: IsoTimestampSchema.nullable().optional(),
+  summaryTainted: z.boolean().optional(),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -231,6 +235,7 @@ export const MessageSchema = z.object({
   senderBotId: z.string().nullable().optional(),
   contentMd: z.string(),
   attachmentsJson: z.string().nullable().optional(),
+  recalledContextJson: z.string().nullable().optional(),
   createdAt: IsoTimestampSchema,
 });
 export type Message = z.infer<typeof MessageSchema>;

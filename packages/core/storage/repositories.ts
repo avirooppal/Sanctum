@@ -78,6 +78,7 @@ import {
 import { ResearchRepository } from './research-repository.js';
 import { InboxRepository } from './inbox-repository.js';
 import { CodingRepository } from './coding-repository.js';
+import { V24Repository } from './v24-repository.js';
 
 export class StorageError extends Error {
   public readonly code: ErrorCode;
@@ -217,6 +218,10 @@ interface ThreadRow {
   approval_level_snapshot?: AutonomyLevel | null;
   memory_layer_override?: string | null;
   memory_stack_override?: 'standard' | 'custom' | null;
+  rolling_summary?: string | null;
+  summary_up_to_msg_id?: string | null;
+  summary_updated_at?: string | null;
+  summary_tainted?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -244,6 +249,10 @@ function mapThread(row: ThreadRow): Thread {
             : row.memory_layer_override === 'sanctum'
               ? 'sanctum'
               : null,
+    rollingSummary: row.rolling_summary ?? null,
+    summaryUpToMsgId: row.summary_up_to_msg_id ?? null,
+    summaryUpdatedAt: row.summary_updated_at ?? null,
+    summaryTainted: row.summary_tainted === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -258,6 +267,7 @@ interface MessageRow {
   sender_bot_id: string | null;
   content_md: string;
   attachments_json: string | null;
+  recalled_context_json?: string | null;
   created_at: string;
 }
 
@@ -271,6 +281,7 @@ function mapMessage(row: MessageRow): Message {
     senderBotId: row.sender_bot_id,
     contentMd: row.content_md,
     attachmentsJson: row.attachments_json,
+    recalledContextJson: row.recalled_context_json ?? null,
     createdAt: row.created_at,
   };
 }
@@ -1019,12 +1030,14 @@ export class StorageRepositories {
   public readonly research: ResearchRepository;
   public readonly inbox: InboxRepository;
   public readonly coding: CodingRepository;
+  public readonly v24: V24Repository;
 
   constructor(db: Database.Database) {
     this.db = db;
     this.research = new ResearchRepository(db);
     this.inbox = new InboxRepository(db);
     this.coding = new CodingRepository(db);
+    this.v24 = new V24Repository(db);
   }
 
   private hasTable(tableName: string): boolean {

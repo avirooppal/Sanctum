@@ -40,10 +40,13 @@ import {
   type MemoryCategory,
 } from '@sanctum/contracts';
 import {
+  extractAndPersistEntities,
   formatCustomMemoryBlock,
   formatSkillSummarySection,
   type CheckpointStore,
   type CustomMemoryClient,
+  type AttachmentStore,
+  type OcrSidecarAdapter,
   type HostFolderSandbox,
   type RewindResult,
 } from '../capabilities/index.js';
@@ -116,7 +119,11 @@ import {
   detectMemorySuggestion,
   isAssistantToolAllowed,
 } from './assistant-role.js';
+import { compileContext } from './context-compiler.js';
+import { PriorityInferenceQueue } from './priority-inference-queue.js';
+import { ThreadWriteMutex } from './thread-mutex.js';
 import type {
+  ChatImageInput,
   CodeRunOptions,
   InboxRunOptions,
   ResearchRunOptions,
@@ -214,6 +221,10 @@ export interface AgentHarnessOptions {
   readonly codingServices?: CodingServices;
   /** Optional universal loopback client for `memoryLayer === 'custom'`. */
   readonly customMemoryClient?: CustomMemoryClient;
+  /** Optional local image attachment store (v2.4). */
+  readonly attachmentStore?: AttachmentStore;
+  /** Optional loopback OCR sidecar adapter for text-only model image fallback (v2.4). */
+  readonly ocrAdapter?: OcrSidecarAdapter;
 }
 
 interface PendingApprovalWaiter {
@@ -266,20 +277,18 @@ export class AgentHarness {
   private readonly resolveMailSource?: (botId: string) => MailSource | null;
   private readonly codingServices?: CodingServices;
   private readonly customMemoryClient?: CustomMemoryClient;
+  private readonly attachmentStore?: AttachmentStore;
+  private readonly ocrAdapter?: OcrSidecarAdapter;
   private readonly maxToolRepairRetries: number;
   private readonly memoryPromptBudgetTokens: number;
   private readonly maxConcurrentInferences: number;
   private readonly runTimeoutMs: number;
   private readonly toolTimeoutMs: number;
 
-  // Serialized inference queue (1 active on Min tier)
-  private activeInferences = 0;
-  private readonly inferenceQueue: Array<{
-    runId: string;
-    signal: AbortSignal;
-    grant: () => void;
-    abort: () => void;
-  }> = [];
+  // Serialized two-lane priority inference queue (P0 interactive > P1 background)
+  private readonly priorityQueue: PriorityInferenceQueue;
+  private readonly threadMutex = new ThreadWriteMutex();
+  private readonly p1RollingSummaryPending = new Set<string>();
 
   private readonly activeRuns = new Map<string, ActiveRunState>();
   private readonly pendingApprovals = new Map<string, PendingApprovalWaiter>();
@@ -306,6 +315,10 @@ export class AgentHarness {
     this.maxToolRepairRetries = options.maxToolRepairRetries ?? 2;
     this.memoryPromptBudgetTokens = options.memoryPromptBudgetTokens ?? 1500;
     this.maxConcurrentInferences = options.maxConcurrentInferences ?? 1;
+    this.priorityQueue = new PriorityInferenceQueue({
+      maxConcurrent: this.maxConcurrentInferences,
+      p1IdleDelayMs: 3_000,
+    });
     this.runTimeoutMs = options.runTimeoutMs ?? 120_000;
     this.toolTimeoutMs = options.toolTimeoutMs ?? 30_000;
     this.delegationManager = new DelegationManager(this, {
@@ -326,6 +339,8 @@ export class AgentHarness {
     this.resolveMailSource = options.resolveMailSource;
     this.codingServices = options.codingServices;
     this.customMemoryClient = options.customMemoryClient;
+    this.attachmentStore = options.attachmentStore;
+    this.ocrAdapter = options.ocrAdapter;
 
     for (const tool of options.tools ?? []) {
       this.tools.set(tool.name, tool);
@@ -691,6 +706,7 @@ export class AgentHarness {
     await this.stopActiveRunsForBot(botId);
     const deleted = this.repos.bots.delete(botId);
     if (deleted) {
+      this.attachmentStore?.deleteBotAttachments(botId);
       this.auditLog.append('bot_deleted', {}, { botId });
     }
     return deleted;
@@ -747,8 +763,12 @@ export class AgentHarness {
 
   public async deleteThread(threadId: string): Promise<boolean> {
     await this.stopActiveRunsForThread(threadId);
+    const existing = this.repos.threads.getById(threadId);
     const deleted = this.repos.threads.delete(threadId);
     if (deleted) {
+      if (existing?.primaryBotId) {
+        this.attachmentStore?.deleteThreadAttachments(existing.primaryBotId, threadId);
+      }
       this.auditLog.append('thread_deleted', { threadId });
     }
     return deleted;
@@ -1056,6 +1076,7 @@ export class AgentHarness {
       coding?: CodeRunOptions;
       doneCheck?: DoneCheckFn;
       protectTestFiles?: boolean;
+      images?: readonly ChatImageInput[];
     },
   ): Promise<{ message: Message; runHandle: RunHandle; deduplicated: boolean }> {
     const idempKey = options?.idempotencyKey
@@ -1093,12 +1114,55 @@ export class AgentHarness {
       throw new StorageError('not_found', `Bot ${botId} not found.`);
     }
 
+    // Validate image attachments up-front before writing message row
+    const incomingImages = options?.images ?? [];
+    if (incomingImages.length > 0 && this.attachmentStore) {
+      this.attachmentStore.validateImages(incomingImages);
+    }
+
     const safeContentMd = this.scrubText(contentMd);
+    const savedAttachmentsMeta: Array<{
+      id: string;
+      kind: 'image';
+      mimeType: string;
+      filename: string;
+      byteSize: number;
+    }> = [];
     const message = this.repos.messages.append({
       threadId,
       senderType: 'user',
       contentMd: safeContentMd,
     });
+
+    if (incomingImages.length > 0 && this.attachmentStore) {
+      for (const img of incomingImages) {
+        const stored = this.attachmentStore.saveImage(botId, threadId, img);
+        this.repos.v24.insertAttachment({
+          id: stored.id,
+          messageId: message.id,
+          threadId,
+          botId,
+          mimeType: stored.mimeType,
+          filename: stored.filename,
+          storageRelPath: stored.storageRelPath,
+          byteSize: stored.byteSize,
+          width: stored.width,
+          height: stored.height,
+        });
+        savedAttachmentsMeta.push({
+          id: stored.id,
+          kind: 'image',
+          mimeType: stored.mimeType,
+          filename: stored.filename,
+          byteSize: stored.byteSize,
+        });
+      }
+      const attJson = JSON.stringify(savedAttachmentsMeta);
+      this.repos.db
+        .prepare('UPDATE messages SET attachments_json = ? WHERE id = ?')
+        .run(attJson, message.id);
+      message.attachmentsJson = attJson;
+    }
 
     this.emitThreadEvent(threadId, {
       type: 'message_created',
@@ -1146,6 +1210,7 @@ export class AgentHarness {
       coding?: CodeRunOptions;
       doneCheck?: DoneCheckFn;
       protectTestFiles?: boolean;
+      images?: readonly ChatImageInput[];
     },
   ): Promise<RunHandle> {
     const bot = this.repos.bots.getById(botId);
@@ -1519,49 +1584,222 @@ export class AgentHarness {
   // --- Internal Execution Engine ---
 
   private async acquireInferenceSlot(runId: string, signal: AbortSignal): Promise<boolean> {
-    if (signal.aborted) return false;
-    if (this.activeInferences < this.maxConcurrentInferences) {
-      this.activeInferences += 1;
-      return true;
-    }
-
-    return new Promise<boolean>((resolve) => {
-      const entry = {
-        runId,
-        signal,
-        grant: () => {
-          signal.removeEventListener('abort', onAbort);
-          this.activeInferences += 1;
-          resolve(true);
-        },
-        abort: () => {
-          signal.removeEventListener('abort', onAbort);
-          resolve(false);
-        },
-      };
-      const onAbort = () => {
-        const idx = this.inferenceQueue.indexOf(entry);
-        if (idx !== -1) this.inferenceQueue.splice(idx, 1);
-        resolve(false);
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      this.inferenceQueue.push(entry);
-    });
+    const res = await this.priorityQueue.acquire(runId, signal, 'p0');
+    return res.acquired;
   }
 
-  private releaseInferenceSlot(): void {
-    this.activeInferences = Math.max(0, this.activeInferences - 1);
-    while (
-      this.activeInferences < this.maxConcurrentInferences &&
-      this.inferenceQueue.length > 0
-    ) {
-      const next = this.inferenceQueue.shift()!;
-      if (next.signal.aborted) {
-        next.abort();
-        continue;
-      }
-      next.grant();
+  private releaseInferenceSlot(runId = 'p0'): void {
+    this.priorityQueue.release(runId, 'p0');
+  }
+
+  public async acquireBackgroundInferenceSlot(
+    jobId: string,
+    signal: AbortSignal,
+  ): Promise<{ acquired: boolean; preemptSignal?: AbortSignal }> {
+    return this.priorityQueue.acquire(jobId, signal, 'p1');
+  }
+
+  public releaseBackgroundInferenceSlot(jobId: string): void {
+    this.priorityQueue.release(jobId, 'p1');
+  }
+
+  public getRunContextBreakdown(runId: string) {
+    return this.repos.v24.getContextBreakdownByRun(runId);
+  }
+
+  public getLatestThreadContextBreakdown(threadId: string) {
+    return this.repos.v24.getLatestContextBreakdownForThread(threadId);
+  }
+
+  public listEntities(botId: string, includeGlobal = true) {
+    const entities = this.repos.v24.listEntities(botId, includeGlobal);
+    const relations = this.repos.v24.listRelationsForEntities(entities.map((e) => e.id));
+    return { entities, relations };
+  }
+
+  public deleteEntity(entityId: string): boolean {
+    const ok = this.repos.v24.deleteEntity(entityId);
+    if (ok) {
+      this.auditLog.append('entity_deleted', { entityId }, {});
     }
+    return ok;
+  }
+
+  public getAttachmentBinary(attachmentId: string): { mimeType: string; filename: string; data: Buffer } | null {
+    const rec = this.repos.v24.getAttachmentById(attachmentId);
+    if (!rec || !this.attachmentStore) return null;
+    const data = this.attachmentStore.readImageBuffer(rec.storageRelPath);
+    if (!data) return null;
+    return { mimeType: rec.mimeType, filename: rec.filename, data };
+  }
+
+  public listMessageAttachments(messageId: string) {
+    return this.repos.v24.listAttachmentsByMessage(messageId);
+  }
+
+  public scrubExternalText(text: string): string {
+    return this.scrubText(text);
+  }
+
+  public async runWithThreadLock<T>(threadId: string, fn: () => Promise<T> | T): Promise<T> {
+    return this.threadMutex.withLock(threadId, fn);
+  }
+
+  /**
+   * Schedule an async P1 rolling summary for a thread when unsummarized history
+   * grows beyond 12 messages (leaving the last 4 turns verbatim).
+   * Preempted immediately if a P0 interactive turn arrives.
+   */
+  public scheduleRollingSummaryIfNeeded(
+    threadId: string,
+    botId: string,
+    modelId: string,
+    provider: IModelProvider,
+  ): void {
+    if (this.p1RollingSummaryPending.has(threadId)) return;
+    const allMsgs = this.repos.messages.listByThread(threadId);
+    const existing = this.repos.v24.getThreadSummary(threadId);
+    let startIdx = 0;
+    if (existing?.summaryUpToMsgId) {
+      const idx = allMsgs.findIndex((m) => m.id === existing.summaryUpToMsgId);
+      if (idx !== -1) startIdx = idx + 1;
+    }
+    const unsummarized = allMsgs.slice(startIdx);
+    if (unsummarized.length < 12) return;
+
+    this.p1RollingSummaryPending.add(threadId);
+    const jobId = `p1_sum_${threadId}_${Date.now()}`;
+    const extCtrl = new AbortController();
+
+    void (async () => {
+      try {
+        const slot = await this.priorityQueue.acquire(jobId, extCtrl.signal, 'p1');
+        if (!slot.acquired || slot.preemptSignal?.aborted) return;
+        try {
+          await this.summarizeThreadSlice(
+            threadId,
+            botId,
+            modelId,
+            provider,
+            slot.preemptSignal ?? extCtrl.signal,
+          );
+        } finally {
+          this.priorityQueue.release(jobId, 'p1');
+        }
+      } catch {
+        // Background P1 summarization errors are non-fatal and never surface to chat
+      } finally {
+        this.p1RollingSummaryPending.delete(threadId);
+      }
+    })();
+  }
+
+  public scheduleEntityExtractionIfNeeded(
+    threadId: string,
+    botId: string,
+    modelId: string,
+    provider: IModelProvider,
+    userText: string,
+    assistantText: string,
+    tainted: boolean,
+  ): void {
+    if (userText.trim().length < 24 || assistantText.trim().length < 24) return;
+    const jobId = `p1_ent_${threadId}_${Date.now()}`;
+    const extCtrl = new AbortController();
+
+    void (async () => {
+      try {
+        const slot = await this.priorityQueue.acquire(jobId, extCtrl.signal, 'p1');
+        if (!slot.acquired || slot.preemptSignal?.aborted) return;
+        try {
+          await this.threadMutex.withLock(threadId, () =>
+            extractAndPersistEntities({
+              v24: this.repos.v24,
+              provider,
+              modelId,
+              scope: 'bot',
+              botId,
+              userText,
+              assistantText,
+              tainted,
+              scrubText: (s) => this.scrubText(s),
+              signal: slot.preemptSignal ?? extCtrl.signal,
+            }),
+          );
+        } finally {
+          this.priorityQueue.release(jobId, 'p1');
+        }
+      } catch {
+        // Background P1 entity extraction errors are non-fatal
+      }
+    })();
+  }
+
+  public async summarizeThreadSlice(
+    threadId: string,
+    _botId: string,
+    modelId: string,
+    provider: IModelProvider,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.threadMutex.withLock(threadId, async () => {
+      const allMsgs = this.repos.messages.listByThread(threadId);
+      if (allMsgs.length <= 4) return false;
+      const existing = this.repos.v24.getThreadSummary(threadId);
+      let startIdx = 0;
+      if (existing?.summaryUpToMsgId) {
+        const idx = allMsgs.findIndex((m) => m.id === existing.summaryUpToMsgId);
+        if (idx !== -1) startIdx = idx + 1;
+      }
+      const cutoffIdx = allMsgs.length - 4;
+      if (cutoffIdx <= startIdx) return false;
+      const toSummarize = allMsgs.slice(startIdx, cutoffIdx);
+      const upToMsg = toSummarize[toSummarize.length - 1];
+      if (!upToMsg) return false;
+
+      let sliceTainted = existing?.summaryTainted ?? false;
+      for (const m of toSummarize) {
+        if (m.runId) {
+          const r = this.repos.runs.getById(m.runId);
+          if (r?.tainted) sliceTainted = true;
+        }
+      }
+
+      const transcript = toSummarize
+        .map((m) => `${m.senderType === 'user' ? 'User' : 'Assistant'}: ${m.contentMd.slice(0, 600)}`)
+        .join('\n');
+
+      const promptMessages: ChatMessage[] = [
+        {
+          role: 'system',
+          content:
+            'Summarize the conversation below into compact bullet points covering Decisions, Key Facts, Open Tasks, and Files/Code. Maximum 250 words. Do not include secrets.',
+        },
+        {
+          role: 'user',
+          content: existing?.rollingSummary
+            ? `Previous summary:\n${existing.rollingSummary}\n\nNew messages to merge:\n${transcript}`
+            : `Messages to summarize:\n${transcript}`,
+        },
+      ];
+
+      const result = await provider.streamChat(
+        {
+          model: modelId,
+          messages: promptMessages,
+          temperature: 0.1,
+          maxTokens: 350,
+          think: false,
+        },
+        () => undefined,
+        signal,
+      );
+      if (signal.aborted || !result.content.trim()) return false;
+      const scrubbed = this.scrubText(stripThinkingTags(result.content).trim());
+      if (!scrubbed) return false;
+      this.repos.v24.updateThreadSummary(threadId, scrubbed, upToMsg.id, sliceTainted);
+      return true;
+    });
   }
 
   /**
@@ -1586,12 +1824,7 @@ export class AgentHarness {
   }
 
   private removeFromInferenceQueue(runId: string): void {
-    for (let i = this.inferenceQueue.length - 1; i >= 0; i--) {
-      if (this.inferenceQueue[i]?.runId === runId) {
-        const removed = this.inferenceQueue.splice(i, 1)[0];
-        removed?.abort();
-      }
-    }
+    this.priorityQueue.remove(runId);
   }
 
   private cancelPendingApprovalsForRun(runId: string): void {
@@ -2145,16 +2378,77 @@ export class AgentHarness {
             bot.instructions && bot.instructions.trim() && bot.instructions.trim() !== CHIEF_OF_STAFF_INSTRUCTIONS
               ? `\n\nAdditional Chief notes:\n${bot.instructions.trim()}`
               : ''
-          }${sharedProfileSection}${memorySection}${customMemorySection}${progressSection}${profileGuidance}${taskContractSection}${verificationRule}`
-        : `${composeBotPersona(bot)}${assistantSection}${sharedProfileSection}${memorySection}${customMemorySection}${progressSection}${profileGuidance}${skillsSection}${folderContextSection}${sandboxContextSection}${taskContractSection}${verificationRule}`;
+          }${customMemorySection}${progressSection}${profileGuidance}${taskContractSection}${verificationRule}`
+        : `${composeBotPersona(bot)}${assistantSection}${customMemorySection}${progressSection}${profileGuidance}${skillsSection}${folderContextSection}${sandboxContextSection}${taskContractSection}${verificationRule}`;
 
-      // Build conversation messages from thread history
+      // Build conversation messages from thread history (respecting rolling summary checkpoint)
       const history = this.repos.messages.listByThread(threadId);
-      const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
+      const threadSummaryRec = this.repos.v24.getThreadSummary(threadId);
+      let sliceStartIdx = 0;
+      if (threadSummaryRec?.rollingSummary && threadSummaryRec.summaryUpToMsgId) {
+        const idx = history.findIndex((m) => m.id === threadSummaryRec.summaryUpToMsgId);
+        if (idx !== -1 && idx < history.length - 1) {
+          sliceStartIdx = idx + 1;
+        }
+      }
+      const recentHistory = history.slice(sliceStartIdx);
+      const recentChatMessages: ChatMessage[] = [];
       const peerNameCache = new Map<string, string>();
-      for (const msg of history) {
+      for (const msg of recentHistory) {
         if (msg.senderType === 'user') {
-          messages.push({ role: 'user', content: msg.contentMd });
+          const msgAttachments = this.repos.v24.listAttachmentsByMessage(msg.id);
+          if (msgAttachments.length > 0 && this.attachmentStore) {
+            if (caps.vision) {
+              const images: ChatImageInput[] = [];
+              for (const att of msgAttachments) {
+                const b64 = this.attachmentStore.readImageBase64(att.storageRelPath);
+                if (b64) {
+                  images.push({ mimeType: att.mimeType, base64: b64, filename: att.filename });
+                }
+              }
+              recentChatMessages.push({
+                role: 'user',
+                content: msg.contentMd,
+                ...(images.length > 0 ? { images } : {}),
+              });
+            } else if (this.ocrAdapter) {
+              const ocrParts: string[] = [];
+              for (const att of msgAttachments) {
+                let text = att.ocrText ?? '';
+                if (!text) {
+                  const b64 = this.attachmentStore.readImageBase64(att.storageRelPath);
+                  if (b64) {
+                    try {
+                      const extracted = await this.ocrAdapter.extractText(
+                        { imageBase64: b64, mimeType: att.mimeType },
+                        runSignal,
+                      );
+                      text = extracted.text;
+                      this.repos.v24.updateAttachmentOcrText(att.id, text);
+                    } catch {
+                      text = '';
+                    }
+                  }
+                }
+                if (text.trim()) {
+                  this.repos.runs.markTainted(runId);
+                  ocrParts.push(wrapUntrustedContent('file', `image-ocr:${att.filename}`, text));
+                }
+              }
+              const combined =
+                ocrParts.length > 0
+                  ? `${msg.contentMd}\n\n${ocrParts.join('\n')}`
+                  : `${msg.contentMd}\n\n[Attached ${msgAttachments.length} image(s); active model does not support vision and OCR extracted no text.]`;
+              recentChatMessages.push({ role: 'user', content: combined });
+            } else {
+              recentChatMessages.push({
+                role: 'user',
+                content: `${msg.contentMd}\n\n[User attached ${msgAttachments.length} image(s), but the active model "${activeModelId}" does not support vision and local OCR is not configured. Tell the user clearly that they can switch to a vision model like qwen2.5-vl or gemma3, or enable local OCR in Settings.]`,
+              });
+            }
+          } else {
+            recentChatMessages.push({ role: 'user', content: msg.contentMd });
+          }
         } else if (msg.senderType === 'bot') {
           if (msg.senderBotId && msg.senderBotId !== botId) {
             let peerName = peerNameCache.get(msg.senderBotId);
@@ -2162,17 +2456,67 @@ export class AgentHarness {
               peerName = this.repos.bots.getById(msg.senderBotId)?.name ?? msg.senderBotId;
               peerNameCache.set(msg.senderBotId, peerName);
             }
-            messages.push({
+            recentChatMessages.push({
               role: 'user',
               content: wrapUntrustedContent('bot_message', peerName, msg.contentMd),
             });
           } else {
-            messages.push({ role: 'assistant', content: msg.contentMd });
+            recentChatMessages.push({ role: 'assistant', content: msg.contentMd });
           }
         }
       }
 
-      // Trim conversation history at 70% of effective context length for ALL bots
+      // Deterministic ContextCompiler (REQ-054)
+      const scopedEntities = includeSanctumNotes
+        ? this.repos.v24.listEntities(botId, true).slice(0, 6)
+        : [];
+      const compiled = compileContext({
+        runId,
+        threadId,
+        botId,
+        contextLimitTokens: effectiveContextLength,
+        profileTier: profileCfg?.tier ?? 'standard',
+        systemBaseText: systemPrompt,
+        userProfileItems: sharedProfile.map((u) => ({
+          id: u.id,
+          category: u.category,
+          content: u.content,
+          tainted: false,
+        })),
+        botMemoryItems: memories.map((m) => ({
+          id: m.id,
+          category: m.category,
+          content: m.content,
+          tainted: m.provenance === 'imported',
+        })),
+        entityItems: scopedEntities.map((e) => ({
+          id: e.id,
+          name: e.name,
+          entityType: e.entityType,
+          summary: e.summary,
+          tainted: e.tainted,
+        })),
+        rollingSummary: threadSummaryRec?.rollingSummary
+          ? {
+              text: threadSummaryRec.rollingSummary,
+              tainted: threadSummaryRec.summaryTainted,
+            }
+          : null,
+        recentMessages: recentChatMessages,
+      });
+      const compiledRecalledItems = compiled.recalledItems;
+      this.repos.v24.saveContextBreakdown(compiled.breakdown);
+      this.emitThreadEvent(threadId, {
+        type: 'context_compiled',
+        threadId,
+        botId,
+        runId,
+        breakdown: compiled.breakdown,
+      });
+
+      const messages: ChatMessage[] = [...compiled.messages];
+
+      // Secondary compaction safety net at 70% of effective context length
       const compacted = compactConversationHistory(messages, effectiveContextLength);
       if (compacted.compacted) {
         messages.splice(0, messages.length, ...compacted.messages);
@@ -2781,15 +3125,36 @@ export class AgentHarness {
             senderBotId: botId,
             contentMd: finalText,
           });
+          if (compiledRecalledItems.length > 0) {
+            this.repos.v24.setMessageRecalledContext(botMsg.id, compiledRecalledItems);
+          }
+          const botMsgWithRecall = {
+            ...botMsg,
+            recalledContextJson:
+              compiledRecalledItems.length > 0 ? JSON.stringify(compiledRecalledItems) : null,
+          };
           this.emitThreadEvent(threadId, {
             type: 'message_created',
             threadId,
             botId,
             runId,
-            message: botMsg,
+            message: botMsgWithRecall,
           });
 
           const completed = this.repos.runs.updateStatus(runId, 'completed')!;
+          // Schedule P1 background rolling summary & entity extraction
+          this.scheduleRollingSummaryIfNeeded(threadId, botId, activeModelId, provider);
+          if (includeSanctumNotes) {
+            this.scheduleEntityExtractionIfNeeded(
+              threadId,
+              botId,
+              activeModelId,
+              provider,
+              queryText,
+              finalText,
+              completed.tainted,
+            );
+          }
           if (
             activeMemoryLayer === 'custom' &&
             memoryLayerConfig.customMode === 'http_api' &&

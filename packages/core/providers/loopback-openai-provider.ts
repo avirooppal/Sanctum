@@ -147,6 +147,25 @@ export class LoopbackOpenAiProvider implements IModelProvider {
     // OpenAI-compatible local servers do not expose a standardized unload endpoint.
   }
 
+  public async embed(model: string, input: string[], signal?: AbortSignal): Promise<number[][]> {
+    if (input.length === 0) return [];
+    const res = await this.fetchFn(this.buildUrl('/v1/embeddings'), {
+      method: 'POST',
+      headers: this.buildHeaders(),
+      body: JSON.stringify({ model, input }),
+      signal,
+    });
+    if (!res.ok) {
+      throw new Error(`OpenAI-compatible /v1/embeddings failed with HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as {
+      data?: Array<{ index?: number; embedding?: number[] }>;
+    };
+    const rows = Array.isArray(data.data) ? [...data.data] : [];
+    rows.sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    return rows.map((r) => (Array.isArray(r.embedding) ? r.embedding : []));
+  }
+
   public async streamChat(
     req: ChatRequest,
     onDelta: (delta: StreamDelta) => void,
@@ -196,6 +215,22 @@ export class LoopbackOpenAiProvider implements IModelProvider {
               arguments: tc.rawArguments ?? JSON.stringify(tc.arguments),
             },
           })),
+        };
+      }
+      if (m.role === 'user' && m.images && m.images.length > 0) {
+        return {
+          role: 'user',
+          content: [
+            { type: 'text', text: m.content },
+            ...m.images.map((img) => ({
+              type: 'image_url',
+              image_url: {
+                url: img.base64.startsWith('data:')
+                  ? img.base64
+                  : `data:${img.mimeType};base64,${img.base64}`,
+              },
+            })),
+          ],
         };
       }
       return { role: m.role, content: m.content };

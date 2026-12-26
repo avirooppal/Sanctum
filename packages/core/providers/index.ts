@@ -38,3 +38,43 @@ export {
   type ProbeTarget,
   type DiscoverLocalRuntimesOptions,
 } from './runtime-discovery.js';
+export {
+  GgufInspectError,
+  inspectGgufFile,
+  estimateModelFit,
+} from './gguf-inspector.js';
+export {
+  POOLING_MIN_GAIN_RATIO,
+  detectHardwareTopology,
+  computeHardwareFingerprint,
+  buildCalibrationCandidates,
+  calibrateHardwareConfig,
+  type HardwareExecResult,
+  type HardwareExecFn,
+  type DetectHardwareOptions,
+  type CalibrationCandidate,
+  type CalibrationMeasurement,
+  type CalibrationBenchmarkFn,
+} from './hardware-calibrator.js';
+export {
+  CortexProvider,
+  PromptLookupIndex,
+  compileGroundingResponseFormat,
+  verifyGroundingOutput,
+  type CortexProviderOptions,
+  type GroundingVerificationResult,
+} from './cortex-provider.js';
+export {
+  EncryptedRadixKvStore,
+  type RadixKvStoreOptions,
+  type RadixKvPutOptions,
+  type RadixKvStats,
+} from './radix-kv-store.js';
+export {
+  ModelArtifactError,
+  ModelArtifactManager,
+  assertAllowedModelDownloadUrl,
+  type ManagedGgufEntry,
+  type DownloadModelInput,
+  type ModelArtifactManagerOptions,
+} from './model-downloader.js';

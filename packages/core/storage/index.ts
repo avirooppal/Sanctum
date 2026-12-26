@@ -80,6 +80,17 @@ export { V20_CODING_PIPELINE_MIGRATION } from './migrations/010_v20_coding_pipel
 export { ResearchRepository } from './research-repository.js';
 export { InboxRepository } from './inbox-repository.js';
 export { CodingRepository } from './coding-repository.js';
+export { V24_CONTEXT_VISION_LOCK_MIGRATION } from './migrations/016_v24_context_vision_lock.js';
+export {
+  V24Repository,
+  type ThreadSummaryRecord,
+  type EmbeddingRow,
+  type AppLockConfigRow,
+} from './v24-repository.js';
+export {
+  exportThreadContent,
+  type ExportThreadInput,
+} from './thread-exporter.js';
 export type { CreateResearchJobInput, AddResearchSourceInput, AddResearchClaimInput } from './research-repository.js';
 export type { UpsertInboxItemInput, UpsertInboxDraftInput } from './inbox-repository.js';
 export type { AddReviewFindingInput } from './coding-repository.js';

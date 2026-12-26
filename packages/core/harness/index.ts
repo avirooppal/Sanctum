@@ -129,3 +129,29 @@ export {
   type AssistantMode,
   type MemorySuggestion,
 } from './assistant-role.js';
+export {
+  compileContext,
+  type ContextCompileInput,
+  type ContextCompileOutput,
+} from './context-compiler.js';
+export {
+  PriorityInferenceQueue,
+  type InferencePriority,
+  type PriorityQueueOptions,
+} from './priority-inference-queue.js';
+export { ThreadWriteMutex } from './thread-mutex.js';
+export {
+  isCortexProvider,
+  runGroundedStep,
+  verifyDraftGrounding,
+  detectTestHardcoding,
+  verifyResearchClaimsBatch,
+  type GroundedStepValidation,
+  type GroundedStepOptions,
+  type GroundedStepResult,
+  type DraftGroundingWarning,
+  type DraftGroundingReport,
+  type HardcodingSuspicion,
+  type ResearchClaimCandidate,
+  type VerifiedResearchClaim,
+} from './cortex-orchestrator.js';

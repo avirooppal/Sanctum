@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type WheelEvent,
 } from 'react';
-import { History, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Download, History, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Thread } from '@sanctum/contracts';
 
 const WORKSPACE_SLOTS = [1, 2, 3, 4, 5] as const;
@@ -26,6 +26,7 @@ interface WorkspaceIndicatorProps {
   readonly onClearSlot: (slot: number, thread: Thread) => Promise<void>;
   readonly onOpenHistoryThread: (threadId: string) => Promise<void>;
   readonly onRequestDeleteThread: (thread: Thread) => void;
+  readonly onExportThread?: (threadId: string, format: 'markdown' | 'html') => Promise<void>;
 }
 
 type SlotStatus = 'idle' | 'working' | 'needs_you' | 'unread';
@@ -64,6 +65,7 @@ export function WorkspaceIndicator({
   onClearSlot,
   onOpenHistoryThread,
   onRequestDeleteThread,
+  onExportThread,
 }: WorkspaceIndicatorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -413,6 +415,38 @@ export function WorkspaceIndicator({
                   <Pencil size={13} strokeWidth={1.7} />
                   <span>Rename</span>
                 </button>
+                {onExportThread && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="workspace-popover-item"
+                      data-testid={`workspace-slot-export-md-${menuSlot}`}
+                      onClick={() => {
+                        const tid = menuThread.id;
+                        setMenuSlot(null);
+                        void onExportThread(tid, 'markdown');
+                      }}
+                    >
+                      <Download size={13} strokeWidth={1.7} />
+                      <span>Export Markdown</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="workspace-popover-item"
+                      data-testid={`workspace-slot-export-html-${menuSlot}`}
+                      onClick={() => {
+                        const tid = menuThread.id;
+                        setMenuSlot(null);
+                        void onExportThread(tid, 'html');
+                      }}
+                    >
+                      <Download size={13} strokeWidth={1.7} />
+                      <span>Export HTML</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   role="menuitem"

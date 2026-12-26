@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, FileCode2, FileText } from 'lucide-react';
 
 interface MarkdownMessageProps {
@@ -10,6 +10,86 @@ interface ParsedFileAttachment {
   readonly name: string;
   readonly format: string;
   readonly detail?: string;
+}
+
+interface ParsedImageAttachment {
+  readonly id: string;
+  readonly filename: string;
+  readonly mimeType: string;
+}
+
+function SentImageAttachments({ images }: { readonly images: ReadonlyArray<ParsedImageAttachment> }) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    for (const img of images) {
+      if (urls[img.id] || !window.sanctum?.getAttachmentDataUrl) continue;
+      void window.sanctum.getAttachmentDataUrl(img.id).then((res) => {
+        if (!cancelled && res.ok && res.dataUrl) {
+          setUrls((prev) => ({ ...prev, [img.id]: res.dataUrl! }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [images]);
+
+  if (images.length === 0) return null;
+  return (
+    <div className="v24-sent-images" data-testid="sent-image-attachments">
+      {images.map((img) => {
+        const src = urls[img.id];
+        const expanded = expandedId === img.id;
+        return (
+          <button
+            key={img.id}
+            type="button"
+            className={`v24-sent-image-btn${expanded ? ' expanded' : ''}`}
+            onClick={() => setExpandedId((cur) => (cur === img.id ? null : img.id))}
+            title={expanded ? 'Collapse image' : `View ${img.filename}`}
+          >
+            {src ? (
+              <img src={src} alt={img.filename} className="v24-sent-image-el" />
+            ) : (
+              <span className="v24-sent-image-placeholder">{img.filename}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SentImageAttachmentsFromJson({
+  attachmentsJson,
+}: {
+  readonly attachmentsJson?: string | null;
+}) {
+  if (!attachmentsJson) return null;
+  const images: ParsedImageAttachment[] = [];
+  try {
+    const parsed = JSON.parse(attachmentsJson) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          if (rec.kind === 'image' && typeof rec.id === 'string') {
+            images.push({
+              id: rec.id,
+              filename: typeof rec.filename === 'string' ? rec.filename : 'image',
+              mimeType: typeof rec.mimeType === 'string' ? rec.mimeType : 'image/png',
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return images.length > 0 ? <SentImageAttachments images={images} /> : null;
 }
 
 type Block =
@@ -275,25 +355,34 @@ function FileCard({ file }: { readonly file: ParsedFileAttachment }) {
 export function MarkdownMessage({ content, attachmentsJson }: MarkdownMessageProps) {
   const blocks = parseMarkdownBlocks(content);
   const extraFiles: ParsedFileAttachment[] = [];
+  const extraImages: ParsedImageAttachment[] = [];
 
   if (attachmentsJson) {
     try {
       const parsed = JSON.parse(attachmentsJson) as unknown;
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
-          if (item && typeof item === 'object' && 'name' in item) {
+          if (item && typeof item === 'object') {
             const rec = item as Record<string, unknown>;
-            const name = String(rec.name);
-            extraFiles.push({
-              name,
-              format:
-                typeof rec.format === 'string'
-                  ? rec.format
-                  : name.includes('.')
-                    ? name.split('.').pop()!.toUpperCase()
-                    : 'FILE',
-              detail: typeof rec.size === 'string' ? rec.size : undefined,
-            });
+            if (rec.kind === 'image' && typeof rec.id === 'string') {
+              extraImages.push({
+                id: rec.id,
+                filename: typeof rec.filename === 'string' ? rec.filename : 'image',
+                mimeType: typeof rec.mimeType === 'string' ? rec.mimeType : 'image/png',
+              });
+            } else if ('name' in rec) {
+              const name = String(rec.name);
+              extraFiles.push({
+                name,
+                format:
+                  typeof rec.format === 'string'
+                    ? rec.format
+                    : name.includes('.')
+                      ? name.split('.').pop()!.toUpperCase()
+                      : 'FILE',
+                detail: typeof rec.size === 'string' ? rec.size : undefined,
+              });
+            }
           }
         }
       }
@@ -305,7 +394,9 @@ export function MarkdownMessage({ content, attachmentsJson }: MarkdownMessagePro
   const hasRichTopLevel =
     blocks.some(
       (b) => b.kind === 'table' || b.kind === 'file' || b.kind === 'diff' || b.kind === 'code',
-    ) || extraFiles.length > 0;
+    ) ||
+    extraFiles.length > 0 ||
+    extraImages.length > 0;
 
   if (!hasRichTopLevel) {
     return (
@@ -408,6 +499,7 @@ export function MarkdownMessage({ content, attachmentsJson }: MarkdownMessagePro
           </div>
         );
       })}
+      {extraImages.length > 0 && <SentImageAttachments images={extraImages} />}
       {extraFiles.map((file, idx) => (
         <FileCard key={`att-${idx}`} file={file} />
       ))}

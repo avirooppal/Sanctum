@@ -1,9 +1,12 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
-import { Copy, Cpu, PlugZap, Plus, RefreshCw, Trash2, Unplug } from 'lucide-react';
+import { Copy, Cpu, FolderOpen, PlugZap, Plus, RefreshCw, Search, Trash2, Unplug } from 'lucide-react';
 import type {
   DiscoveredRuntime,
+  GgufModelMetadata,
+  HardwareTopology,
   LocalRuntime,
   LocalRuntimeKind,
+  ModelFitEstimate,
   PairedSession,
   PairingCodeInfo,
   SshTunnelConfig,
@@ -50,15 +53,42 @@ export function LocalRuntimesTab() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Sanctum Cortex state (hardware topology, RadixKV, any-GGUF inspector/linker)
+  const [cortexTopology, setCortexTopology] = useState<HardwareTopology | null>(null);
+  const [cortexModels, setCortexModels] = useState<
+    Array<{
+      id: string;
+      filePath: string;
+      owner: 'sanctum' | 'user';
+      sizeBytes: number;
+      metadata: GgufModelMetadata;
+    }>
+  >([]);
+  const [cortexKvStats, setCortexKvStats] = useState<{
+    pageCount: number;
+    totalBytes: number;
+    hits: number;
+    misses: number;
+  } | null>(null);
+  const [ggufPathInput, setGgufPathInput] = useState('');
+  const [ggufInspection, setGgufInspection] = useState<{
+    metadata: GgufModelMetadata;
+    fit: ModelFitEstimate;
+  } | null>(null);
+  const [inspectingGguf, setInspectingGguf] = useState(false);
+
   const refreshAll = useCallback(async () => {
     if (!window.sanctum) return;
     setProbing(true);
     setError(null);
     try {
-      const [rtRes, sessRes, tunRes] = await Promise.all([
+      const [rtRes, sessRes, tunRes, cortexRes] = await Promise.all([
         window.sanctum.discoverRuntimes(),
         window.sanctum.listPairedSessions(),
         window.sanctum.listSshTunnels(),
+        window.sanctum.getCortexStatus
+          ? window.sanctum.getCortexStatus().catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (rtRes.ok) {
         setDiscovered(rtRes.data.discovered ?? []);
@@ -71,6 +101,11 @@ export function LocalRuntimesTab() {
         setTunnels(tunRes.data.tunnels ?? []);
         setStatuses(tunRes.data.statuses ?? []);
         setCommands(tunRes.data.commands ?? {});
+      }
+      if (cortexRes && cortexRes.ok) {
+        setCortexTopology(cortexRes.data.topology ?? null);
+        setCortexModels(cortexRes.data.models ?? []);
+        setCortexKvStats(cortexRes.data.kvCache ?? null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not refresh runtimes.');
@@ -222,6 +257,83 @@ export function LocalRuntimesTab() {
     setNotice(`Copied ${label}.`);
   };
 
+  const handleBrowseGguf = async () => {
+    if (!window.sanctum?.pickGgufFile) return;
+    const picked = await window.sanctum.pickGgufFile();
+    if (!picked.canceled && picked.filePath) {
+      setGgufPathInput(picked.filePath);
+      setGgufInspection(null);
+    }
+  };
+
+  const handleInspectGguf = async () => {
+    if (!window.sanctum?.inspectGgufModel || !ggufPathInput.trim()) return;
+    setInspectingGguf(true);
+    setError(null);
+    setGgufInspection(null);
+    try {
+      const res = await window.sanctum.inspectGgufModel(ggufPathInput.trim());
+      if (!res.ok || !res.data.metadata || !res.data.fit) {
+        setError(res.data.message ?? 'Could not inspect GGUF file.');
+        return;
+      }
+      setGgufInspection({ metadata: res.data.metadata, fit: res.data.fit });
+    } catch {
+      setError('Could not inspect GGUF file.');
+    } finally {
+      setInspectingGguf(false);
+    }
+  };
+
+  const handleLinkGguf = async () => {
+    if (!window.sanctum?.linkGgufModel || !ggufPathInput.trim()) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const baseName =
+        ggufPathInput
+          .trim()
+          .split(/[\\/]/)
+          .pop()
+          ?.replace(/\.gguf$/i, '')
+          .replace(/[^A-Za-z0-9._-]/g, '-') || 'custom-gguf';
+      const res = await window.sanctum.linkGgufModel({
+        id: baseName.slice(0, 64),
+        filePath: ggufPathInput.trim(),
+      });
+      if (!res.ok || !res.data.model) {
+        setError(res.data.message ?? 'Could not link GGUF model.');
+        return;
+      }
+      setNotice(`Linked "${res.data.model.id}" (kept untouched on uninstall).`);
+      setGgufPathInput('');
+      setGgufInspection(null);
+      await refreshAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveGguf = async (id: string) => {
+    if (!window.sanctum?.removeGgufModel) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await window.sanctum.removeGgufModel(id);
+      if (res.ok) {
+        setNotice(
+          res.data.deletedFromDisk
+            ? `Removed Sanctum model "${id}" from disk.`
+            : `Unlinked "${id}" (your local file was left untouched).`,
+        );
+      }
+      await refreshAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onlineRuntimes = discovered.filter((d) => d.online);
   const statusById = new Map(statuses.map((s) => [s.id, s]));
 
@@ -233,6 +345,151 @@ export function LocalRuntimesTab() {
           {error}
         </div>
       )}
+
+      {/* 0. Sanctum Cortex SLM Engine & Any-GGUF Models */}
+      <div className="settings-card" data-testid="cortex-engine-card">
+        <div className="settings-card-header">
+          <div>
+            <div className="settings-card-title">Sanctum Cortex (SLM Engine)</div>
+            <div className="settings-card-sub">
+              Hardware-calibrated local SLM grounding, encrypted RadixKV cache, and any local .gguf model.
+            </div>
+          </div>
+          {cortexTopology && (
+            <span className="status-pill neutral" data-testid="cortex-tier-badge">
+              {cortexTopology.recommendedTier} tier
+            </span>
+          )}
+        </div>
+
+        {cortexTopology && (
+          <div className="runtime-row" data-testid="cortex-topology-summary">
+            <div className="runtime-row-main">
+              <div className="runtime-row-title">
+                <Cpu size={14} strokeWidth={1.7} />
+                <span>{cortexTopology.cpuModel || 'Local CPU'}</span>
+              </div>
+              <div className="row-sub">
+                {cortexTopology.cpuPerformanceCores}P / {cortexTopology.cpuEfficiencyCores}E cores ·{' '}
+                {(cortexTopology.totalRamMb / 1024).toFixed(1)} GB RAM
+                {cortexTopology.devices.length > 0
+                  ? ` · ${cortexTopology.devices.map((d) => `${d.name} (${d.backend})`).join(', ')}`
+                  : ' · CPU-only'}
+              </div>
+              {cortexKvStats && (
+                <div className="row-sub">
+                  Encrypted RadixKV: {cortexKvStats.pageCount} page
+                  {cortexKvStats.pageCount === 1 ? '' : 's'} ({Math.round(cortexKvStats.totalBytes / 1024)} KB)
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="settings-form-box" style={{ marginTop: 10 }}>
+          <div className="form-field">
+            <label htmlFor="cortex-gguf-path" className="form-label">
+              Inspect or link any local .gguf model
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                id="cortex-gguf-path"
+                data-testid="cortex-gguf-input"
+                className="form-input"
+                placeholder="C:\Models\my-slm.gguf"
+                value={ggufPathInput}
+                onChange={(e) => {
+                  setGgufPathInput(e.target.value);
+                  setGgufInspection(null);
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-neutral btn-sm"
+                onClick={() => void handleBrowseGguf()}
+                aria-label="Browse GGUF file"
+              >
+                <FolderOpen size={13} strokeWidth={1.7} />
+                <span>Browse</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-neutral btn-sm"
+                data-testid="cortex-inspect-gguf-btn"
+                disabled={inspectingGguf || !ggufPathInput.trim()}
+                onClick={() => void handleInspectGguf()}
+              >
+                <Search size={13} strokeWidth={1.7} />
+                <span>{inspectingGguf ? 'Inspecting...' : 'Inspect'}</span>
+              </button>
+            </div>
+          </div>
+
+          {ggufInspection && (
+            <div className="runtime-row" data-testid="cortex-gguf-preview">
+              <div className="runtime-row-main">
+                <div className="runtime-row-title">
+                  <span>{ggufInspection.metadata.modelName ?? ggufInspection.metadata.architecture}</span>
+                  <span
+                    className={`status-pill ${ggufInspection.fit.fits ? 'success' : 'warn'}`}
+                    data-testid="cortex-gguf-fit-pill"
+                  >
+                    {ggufInspection.fit.fits ? 'Fits' : 'Too large'} · {ggufInspection.fit.strategy}
+                  </span>
+                </div>
+                <div className="row-sub">
+                  Arch: {ggufInspection.metadata.architecture}
+                  {ggufInspection.metadata.quantization ? ` · ${ggufInspection.metadata.quantization}` : ''}
+                  {ggufInspection.metadata.blockCount ? ` · ${ggufInspection.metadata.blockCount} layers` : ''}
+                  {' · '}
+                  {ggufInspection.fit.reason}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                data-testid="cortex-link-gguf-btn"
+                disabled={busy}
+                onClick={() => void handleLinkGguf()}
+              >
+                <Plus size={13} strokeWidth={1.8} />
+                <span>Link model</span>
+              </button>
+            </div>
+          )}
+
+          {cortexModels.length > 0 && (
+            <div className="runtime-list" data-testid="cortex-models-list">
+              {cortexModels.map((m) => (
+                <div key={m.id} className="runtime-row" data-testid={`cortex-model-${m.id}`}>
+                  <div className="runtime-row-main">
+                    <div className="runtime-row-title">
+                      <span>{m.id}</span>
+                      <span className="status-pill neutral">
+                        {m.owner === 'user' ? 'Yours (kept on uninstall)' : 'Sanctum managed'}
+                      </span>
+                    </div>
+                    <div className="row-sub">
+                      {m.metadata.architecture}
+                      {m.metadata.quantization ? ` · ${m.metadata.quantization}` : ''} · {m.filePath}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-circle"
+                    aria-label={m.owner === 'user' ? `Unlink ${m.id}` : `Delete ${m.id}`}
+                    data-testid={`cortex-remove-model-${m.id}`}
+                    disabled={busy}
+                    onClick={() => void handleRemoveGguf(m.id)}
+                  >
+                    <Trash2 size={14} strokeWidth={1.6} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* 1. Local & SSH-tunneled model runtimes */}
       <div className="settings-card">

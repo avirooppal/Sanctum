@@ -271,11 +271,12 @@ describe('Adversarial: SQLite Schema, Migrations & Restart Persistence', () => {
           'max_ping_pong', 'created_at', 'updated_at', 'tab_open', 'tab_order', 'is_active_tab',
           'workspace_slot', 'approval_level_snapshot',
           'memory_layer_override', 'memory_stack_override',
+          'rolling_summary', 'summary_up_to_msg_id', 'summary_updated_at', 'summary_tainted',
         ],
         thread_participants: ['thread_id', 'bot_id'],
         messages: [
           'id', 'thread_id', 'seq', 'run_id', 'sender_type', 'sender_bot_id',
-          'content_md', 'attachments_json', 'created_at',
+          'content_md', 'attachments_json', 'created_at', 'recalled_context_json',
         ],
         runs: [
           'id', 'thread_id', 'bot_id', 'trigger_kind', 'status', 'tainted',

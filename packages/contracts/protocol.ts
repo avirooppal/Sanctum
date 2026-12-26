@@ -15,6 +15,7 @@ import {
 } from './research.js';
 import { InboxStageSchema } from './inbox.js';
 import { CodeStageSchema } from './coding.js';
+import { ContextBreakdownSchema } from './context.js';
 
 export const PROTOCOL_VERSION = 'v1' as const;
 
@@ -39,6 +40,8 @@ export const ErrorCodeSchema = z.enum([
   'skill_cap_exceeded',
   'run_stopped',
   'pairing_rate_limited',
+  'app_locked',
+  'invalid_attachment',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
@@ -154,6 +157,19 @@ export const ProtocolEventSchema = z.discriminatedUnion('type', [
     type: z.literal('artifact.created'),
     runId: z.string().min(1),
     artifact: ArtifactDescriptorSchema,
+  }),
+  // --- Additive v2.4 context & app lock events ---
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('context_compiled'),
+    runId: z.string().min(1),
+    breakdown: ContextBreakdownSchema,
+  }),
+  z.object({
+    ...BaseEventFields,
+    type: z.literal('app_lock_changed'),
+    locked: z.boolean(),
+    reason: z.enum(['manual', 'idle', 'startup', 'unlock']),
   }),
 ]);
 export type ProtocolEvent = z.infer<typeof ProtocolEventSchema>;

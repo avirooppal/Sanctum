@@ -5,11 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
+  AppLockConfigureRequestSchema,
+  AppLockUnlockRequestSchema,
   AutonomyLevelSchema,
   BotVoiceProviderSchema,
   ChatBackgroundSchema,
+  ChatImageInputSchema,
   COMPANION_NAMES,
   CompanionNameSchema,
+  MAX_IMAGES_PER_MESSAGE,
   IntegrationKindSchema,
   IntegrationProviderSchema,
   LocalRuntimeKindSchema,
@@ -36,6 +40,7 @@ import {
   SshTunnelConfigSchema,
   SuperpowerIdSchema,
   SuperpowerModeSchema,
+  ThreadExportRequestSchema,
   UninstallGroupIdSchema,
   UninstallModeSchema,
   WorkingFolderModeSchema,
@@ -63,12 +68,14 @@ import {
   type AgentHarness,
 } from '@sanctum/core/harness';
 import {
+  AttachmentValidationError,
   buildMemoryLayerStatuses,
   DEFAULT_FIRECRAWL_LOCAL_URL,
   DEFAULT_SEARXNG_URL,
   MAX_ENABLED_SKILLS_PER_BOT,
   SkillInstaller,
   SkillInstallerError,
+  SttSidecarAdapter,
   estimateSkillPromptTokens,
   extractDocumentText,
   isRichDocumentExtension,
@@ -84,18 +91,32 @@ import {
 } from '@sanctum/core/importers';
 import {
   assertLoopbackUrl,
+  detectHardwareTopology,
   discoverLocalRuntimes,
+  EncryptedRadixKvStore,
+  estimateModelFit,
+  GgufInspectError,
+  inspectGgufFile,
   LocalRuntimeRegistry,
   LoopbackValidationError,
+  ModelArtifactError,
+  ModelArtifactManager,
 } from '@sanctum/core/providers';
 import type { RoutineEngine } from '@sanctum/core/routines';
-import { PairingManager, SecretVaultError, type SecretsVault } from '@sanctum/core/security';
+import {
+  AppLockError,
+  AppLockService,
+  PairingManager,
+  SecretVaultError,
+  type SecretsVault,
+} from '@sanctum/core/security';
 import {
   BackupError,
   MAX_BACKGROUND_IMAGE_BYTES,
   StorageError,
   eraseAllData,
   exportBackup,
+  exportThreadContent,
   migrateSanctumData,
   readBackgroundImage,
   restoreBackup,
@@ -135,6 +156,8 @@ export interface DaemonServerOptions {
   readonly localBrowserRuntime?: LocalBrowserRuntime;
   readonly webhookUrl?: string | null;
   readonly customMemoryClient?: CustomMemoryClient;
+  readonly sttAdapter?: SttSidecarAdapter;
+  readonly windowsHelloAvailable?: boolean;
 }
 
 export interface DaemonServerAddress {
@@ -313,6 +336,11 @@ export class DaemonServer {
   private readonly localBrowserRuntime?: LocalBrowserRuntime;
   private readonly webhookUrl: string | null;
   private readonly customMemoryClient?: CustomMemoryClient;
+  private readonly sttAdapter?: SttSidecarAdapter;
+  private readonly appLock: AppLockService;
+  private modelArtifactManager: ModelArtifactManager | null = null;
+  private radixKvStore: EncryptedRadixKvStore | null = null;
+  private cachedTopologyPromise: Promise<Awaited<ReturnType<typeof detectHardwareTopology>> | null> | null = null;
 
   private httpServer: http.Server | null = null;
   private pipeServer: http.Server | null = null;
@@ -347,10 +375,57 @@ export class DaemonServer {
     this.localBrowserRuntime = options.localBrowserRuntime;
     this.webhookUrl = options.webhookUrl ?? null;
     this.customMemoryClient = options.customMemoryClient;
+    this.sttAdapter = options.sttAdapter;
+    this.appLock = new AppLockService({
+      v24: options.harness.repos.v24,
+      windowsHelloAvailable: options.windowsHelloAvailable,
+      onLockStateChanged: (locked) => {
+        if (locked) {
+          for (const sseRes of this.sseResponses) {
+            try {
+              sseRes.end();
+            } catch {
+              // ignore
+            }
+          }
+          this.sseResponses.clear();
+        }
+      },
+    });
   }
 
   public setContainerRuntime(runtime: IContainerRuntime | undefined): void {
     this.containerRuntime = runtime;
+  }
+
+  private getModelArtifactManager(): ModelArtifactManager {
+    if (!this.modelArtifactManager) {
+      const dir = this.dataDir ?? path.join(os.tmpdir(), 'sanctum-cortex-data');
+      this.modelArtifactManager = new ModelArtifactManager({
+        dataDir: dir,
+        isOfflineMode: () => this.harness.isOfflineMode(),
+        ownershipRecorder: this.installLedger ?? null,
+      });
+    }
+    return this.modelArtifactManager;
+  }
+
+  private getRadixKvStore(): EncryptedRadixKvStore {
+    if (!this.radixKvStore) {
+      const dir = this.dataDir ?? path.join(os.tmpdir(), 'sanctum-cortex-data');
+      this.radixKvStore = new EncryptedRadixKvStore({
+        dataDir: dir,
+        ownershipRecorder: this.installLedger ?? null,
+      });
+    }
+    return this.radixKvStore;
+  }
+
+  private getHardwareTopology(): Promise<Awaited<ReturnType<typeof detectHardwareTopology>> | null> {
+    if (!this.cachedTopologyPromise) {
+      this.cachedTopologyPromise = detectHardwareTopology().catch(() => null);
+    }
+    return this.cachedTopologyPromise;
   }
 
   public setCompanionManager(manager: CompanionManager | undefined): void {
@@ -407,6 +482,7 @@ export class DaemonServer {
   }
 
   public async stop(): Promise<void> {
+    this.appLock.dispose();
     for (const res of this.sseResponses) {
       try {
         res.end();
@@ -500,9 +576,105 @@ export class DaemonServer {
           protocolVersion: PROTOCOL_VERSION,
           channel,
           offlineMode: this.harness.isOfflineMode(),
+          locked: this.appLock.isLocked(),
           webhookUrl: this.webhookUrl,
           runtimesCount: this.harness.repos.localRuntimes.list().length,
         });
+        return;
+      }
+
+      // --- Daemon-Enforced App Lock (REQ-060) ---
+      if (method === 'GET' && pathname === '/v1/lock/status') {
+        sendJson(res, 200, { status: this.appLock.getStatus() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/lock/hello-challenge') {
+        if (!requireTrustedChannel(channel, res, 'lock.hello_challenge')) return;
+        sendJson(res, 200, this.appLock.issueWindowsHelloChallenge());
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/lock/unlock') {
+        if (!requireTrustedChannel(channel, res, 'lock.unlock')) return;
+        const body = await readJsonBody(req);
+        const parsed = AppLockUnlockRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid unlock request.');
+          return;
+        }
+        const status = this.appLock.unlock(parsed.data);
+        sendJson(res, 200, { status });
+        return;
+      }
+
+      if (this.appLock.isLocked()) {
+        sendError(res, 423, 'app_locked', 'Sanctum is locked. Unlock over trusted channel first.');
+        return;
+      }
+      this.appLock.touchActivity();
+
+      if (method === 'PUT' && pathname === '/v1/lock/config') {
+        if (!requireTrustedChannel(channel, res, 'lock.configure')) return;
+        const body = await readJsonBody(req);
+        const parsed = AppLockConfigureRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid App Lock configuration.');
+          return;
+        }
+        const status = this.appLock.configure(parsed.data);
+        sendJson(res, 200, { status });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/lock/lock') {
+        if (!requireTrustedChannel(channel, res, 'lock.lock')) return;
+        const status = this.appLock.lock('manual');
+        sendJson(res, 200, { status });
+        return;
+      }
+
+      // --- Inline Loopback Voice Transcribe (REQ-061) ---
+      if (method === 'POST' && pathname === '/v1/voice/transcribe') {
+        const body = await readJsonBody(req);
+        const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+        if (!audioBase64) {
+          sendError(res, 400, 'validation_error', 'Field "audioBase64" is required.');
+          return;
+        }
+        if (audioBase64.length > 14_000_000) {
+          sendError(res, 400, 'validation_error', 'Audio payload exceeds 10 MB limit.');
+          return;
+        }
+        const mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm';
+        const language = typeof body.language === 'string' ? body.language : undefined;
+        let adapter = this.sttAdapter;
+        if (!adapter) {
+          const sttUrlSetting = this.harness.repos.settings.get('voice.stt_url')?.valueJson;
+          let sttUrl = '';
+          if (sttUrlSetting) {
+            try {
+              const parsed = JSON.parse(sttUrlSetting) as unknown;
+              if (typeof parsed === 'string') sttUrl = parsed.trim();
+            } catch {
+              sttUrl = sttUrlSetting.trim();
+            }
+          }
+          if (sttUrl) {
+            adapter = new SttSidecarAdapter({ baseUrl: sttUrl });
+          }
+        }
+        if (!adapter) {
+          sendError(
+            res,
+            503,
+            'provider_unavailable',
+            'Local speech-to-text sidecar is not configured. Configure a local whisper.cpp / STT URL in Settings.',
+          );
+          return;
+        }
+        const result = await adapter.transcribe({ audioBase64, mimeType, language });
+        sendJson(res, 200, result);
         return;
       }
 
@@ -1121,6 +1293,7 @@ export class DaemonServer {
         const freeRamGb = Number((os.freemem() / 1024 ** 3).toFixed(2));
         const recommendedTier = totalRamGb >= 30 ? 'recommended' : 'minimum';
         const recommendedModel = recommendedTier === 'recommended' ? 'qwen2.5:14b' : 'qwen3:4b';
+        const topology = await this.getHardwareTopology();
         sendJson(res, 200, {
           cpuCores,
           totalRamGb,
@@ -1130,7 +1303,117 @@ export class DaemonServer {
           containerRuntimeAvailable: Boolean(this.containerRuntime),
           platform: process.platform,
           arch: process.arch,
+          ...(topology ? { topology } : {}),
         });
+        return;
+      }
+
+      // --- Sanctum Cortex Status & Managed GGUF Routes (Mutations: Trusted Channel ONLY) ---
+      if (method === 'GET' && pathname === '/v1/cortex/status') {
+        const topology = await this.getHardwareTopology();
+        const manager = this.getModelArtifactManager();
+        const kv = this.getRadixKvStore();
+        sendJson(res, 200, {
+          topology,
+          models: manager.listRegistered(),
+          kvCache: kv.stats(),
+          offlineMode: this.harness.isOfflineMode(),
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/cortex/models/inspect') {
+        if (!requireTrustedChannel(channel, res, 'cortex.models.inspect')) return;
+        const body = await readJsonBody(req);
+        const filePath = typeof body.filePath === 'string' ? body.filePath.trim() : '';
+        if (!filePath) {
+          sendError(res, 400, 'validation_error', 'Field "filePath" is required.');
+          return;
+        }
+        try {
+          const metadata = inspectGgufFile(filePath);
+          const topology = (await this.getHardwareTopology()) ?? (await detectHardwareTopology());
+          const fit = estimateModelFit(metadata, topology);
+          sendJson(res, 200, { metadata, fit, topology });
+        } catch (err) {
+          const status = err instanceof GgufInspectError ? 400 : 500;
+          sendError(
+            res,
+            status,
+            'validation_error',
+            err instanceof Error ? err.message : 'Failed to inspect GGUF file.',
+          );
+        }
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/cortex/models/link') {
+        if (!requireTrustedChannel(channel, res, 'cortex.models.link')) return;
+        const body = await readJsonBody(req);
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        const filePath = typeof body.filePath === 'string' ? body.filePath.trim() : '';
+        if (!id || !filePath) {
+          sendError(res, 400, 'validation_error', 'Fields "id" and "filePath" are required.');
+          return;
+        }
+        try {
+          const entry = this.getModelArtifactManager().linkUserGguf(id, filePath);
+          sendJson(res, 200, { model: entry });
+        } catch (err) {
+          const status =
+            err instanceof ModelArtifactError || err instanceof GgufInspectError ? 400 : 500;
+          sendError(
+            res,
+            status,
+            'validation_error',
+            err instanceof Error ? err.message : 'Failed to link GGUF model.',
+          );
+        }
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/v1/cortex/models/download') {
+        if (!requireTrustedChannel(channel, res, 'cortex.models.download')) return;
+        const body = await readJsonBody(req);
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        const urlStr = typeof body.url === 'string' ? body.url.trim() : '';
+        const expectedSha256 =
+          typeof body.expectedSha256 === 'string' ? body.expectedSha256.trim() : '';
+        if (!id || !urlStr || !expectedSha256) {
+          sendError(
+            res,
+            400,
+            'validation_error',
+            'Fields "id", "url", and "expectedSha256" are required.',
+          );
+          return;
+        }
+        try {
+          const entry = await this.getModelArtifactManager().downloadModel({
+            id,
+            url: urlStr,
+            expectedSha256,
+          });
+          sendJson(res, 200, { model: entry });
+        } catch (err) {
+          const code = err instanceof ModelArtifactError ? err.code : '';
+          const status = code === 'offline_mode_blocked' ? 403 : 400;
+          sendError(
+            res,
+            status,
+            code === 'offline_mode_blocked' ? 'offline_mode_enabled' : 'validation_error',
+            err instanceof Error ? err.message : 'Failed to download GGUF model.',
+          );
+        }
+        return;
+      }
+
+      const cortexDeleteMatch = pathname.match(/^\/v1\/cortex\/models\/([^/]+)$/);
+      if (method === 'DELETE' && cortexDeleteMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'cortex.models.delete')) return;
+        const id = decodeURIComponent(cortexDeleteMatch[1]);
+        const result = this.getModelArtifactManager().removeModel(id);
+        sendJson(res, 200, result);
         return;
       }
 
@@ -2809,6 +3092,66 @@ export class DaemonServer {
         return;
       }
 
+      const runContextMatch = pathname.match(/^\/v1\/runs\/([^/]+)\/context$/);
+      if (method === 'GET' && runContextMatch?.[1]) {
+        const runId = decodeURIComponent(runContextMatch[1]);
+        const breakdown = this.harness.getRunContextBreakdown(runId);
+        if (!breakdown) {
+          sendError(res, 404, 'not_found', `No context breakdown for run ${runId}.`);
+          return;
+        }
+        sendJson(res, 200, { breakdown });
+        return;
+      }
+
+      const threadContextMatch = pathname.match(/^\/v1\/threads\/([^/]+)\/context$/);
+      if (method === 'GET' && threadContextMatch?.[1]) {
+        const threadId = decodeURIComponent(threadContextMatch[1]);
+        sendJson(res, 200, {
+          breakdown: this.harness.getLatestThreadContextBreakdown(threadId),
+        });
+        return;
+      }
+
+      const botEntitiesMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/entities$/);
+      if (method === 'GET' && botEntitiesMatch?.[1]) {
+        const botId = decodeURIComponent(botEntitiesMatch[1]);
+        const includeGlobal = url.searchParams.get('includeGlobal') !== 'false';
+        sendJson(res, 200, this.harness.listEntities(botId, includeGlobal));
+        return;
+      }
+
+      const deleteEntityMatch = pathname.match(/^\/v1\/entities\/([^/]+)$/);
+      if (method === 'DELETE' && deleteEntityMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'entities.delete')) return;
+        const entityId = decodeURIComponent(deleteEntityMatch[1]);
+        const deleted = this.harness.deleteEntity(entityId);
+        if (!deleted) {
+          sendError(res, 404, 'not_found', `Entity ${entityId} not found.`);
+          return;
+        }
+        sendJson(res, 200, { deleted: true, entityId });
+        return;
+      }
+
+      const attachmentMatch = pathname.match(/^\/v1\/attachments\/([^/]+)$/);
+      if (method === 'GET' && attachmentMatch?.[1]) {
+        const attId = decodeURIComponent(attachmentMatch[1]);
+        const file = this.harness.getAttachmentBinary(attId);
+        if (!file) {
+          sendError(res, 404, 'not_found', `Attachment ${attId} not found.`);
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': file.mimeType,
+          'content-length': String(file.data.length),
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, max-age=3600',
+        });
+        res.end(file.data);
+        return;
+      }
+
       const usageMatch = pathname.match(/^\/v1\/bots\/([^/]+)\/usage$/);
       if (method === 'GET' && usageMatch?.[1]) {
         const botId = decodeURIComponent(usageMatch[1]);
@@ -2991,9 +3334,28 @@ export class DaemonServer {
           if (!requireTrustedChannel(channel, res, 'messages.update')) return;
           const body = await readJsonBody(req);
           const contentMd = typeof body.contentMd === 'string' ? body.contentMd : '';
-          if (!contentMd.trim()) {
-            sendError(res, 400, 'validation_error', 'Field "contentMd" is required.');
+          const rawImages = Array.isArray(body.images) ? body.images : [];
+          if (!contentMd.trim() && rawImages.length === 0) {
+            sendError(res, 400, 'validation_error', 'Field "contentMd" or "images" is required.');
             return;
+          }
+          let validatedImages: Array<import('@sanctum/contracts').ChatImageInput> | undefined;
+          if (rawImages.length > 0) {
+            if (rawImages.length > MAX_IMAGES_PER_MESSAGE) {
+              sendError(
+                res,
+                400,
+                'invalid_attachment',
+                `At most ${MAX_IMAGES_PER_MESSAGE} images can be attached per message.`,
+              );
+              return;
+            }
+            const parsedImgs = rawImages.map((item) => ChatImageInputSchema.safeParse(item));
+            if (parsedImgs.some((r) => !r.success)) {
+              sendError(res, 400, 'invalid_attachment', 'Invalid image attachment payload.');
+              return;
+            }
+            validatedImages = parsedImgs.map((r) => (r as { success: true; data: import('@sanctum/contracts').ChatImageInput }).data);
           }
           if (body.rerun === true) {
             const result = await this.harness.rerunFromUserMessage(threadId, msgId, contentMd);
@@ -3021,6 +3383,36 @@ export class DaemonServer {
         }
       }
 
+      const threadExportMatch = pathname.match(/^\/v1\/threads\/([^/]+)\/export$/);
+      if (method === 'POST' && threadExportMatch?.[1]) {
+        if (!requireTrustedChannel(channel, res, 'threads.export')) return;
+        const threadId = decodeURIComponent(threadExportMatch[1]);
+        const thread = this.harness.repos.threads.getById(threadId);
+        if (!thread) {
+          sendError(res, 404, 'not_found', `Thread ${threadId} not found.`);
+          return;
+        }
+        const body = await readJsonBody(req);
+        const parsed = ThreadExportRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          sendError(res, 400, 'validation_error', 'Invalid export options.');
+          return;
+        }
+        const bot = thread.primaryBotId ? this.harness.repos.bots.getById(thread.primaryBotId) : null;
+        const messages = this.harness.listMessages(threadId, 0);
+        const toolInvocations = this.harness.repos.toolInvocations.listByThread(threadId);
+        const result = exportThreadContent({
+          thread,
+          bot,
+          messages,
+          toolInvocations,
+          options: parsed.data,
+          scrubText: (s) => this.harness.scrubExternalText(s),
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
       const threadMsgsMatch = pathname.match(/^\/v1\/threads\/([^/]+)\/messages$/);
       if (threadMsgsMatch?.[1]) {
         const threadId = decodeURIComponent(threadMsgsMatch[1]);
@@ -3034,9 +3426,28 @@ export class DaemonServer {
         if (method === 'POST') {
           const body = await readJsonBody(req);
           const contentMd = typeof body.contentMd === 'string' ? body.contentMd : '';
-          if (!contentMd.trim()) {
-            sendError(res, 400, 'validation_error', 'Field "contentMd" is required.');
+          const rawImages = Array.isArray(body.images) ? body.images : [];
+          if (!contentMd.trim() && rawImages.length === 0) {
+            sendError(res, 400, 'validation_error', 'Field "contentMd" or "images" is required.');
             return;
+          }
+          let validatedImages: Array<import('@sanctum/contracts').ChatImageInput> | undefined;
+          if (rawImages.length > 0) {
+            if (rawImages.length > MAX_IMAGES_PER_MESSAGE) {
+              sendError(
+                res,
+                400,
+                'invalid_attachment',
+                `At most ${MAX_IMAGES_PER_MESSAGE} images can be attached per message.`,
+              );
+              return;
+            }
+            const parsedImgs = rawImages.map((item) => ChatImageInputSchema.safeParse(item));
+            if (parsedImgs.some((r) => !r.success)) {
+              sendError(res, 400, 'invalid_attachment', 'Invalid image attachment payload.');
+              return;
+            }
+            validatedImages = parsedImgs.map((r) => (r as { success: true; data: import('@sanctum/contracts').ChatImageInput }).data);
           }
           const headerKey = req.headers['idempotency-key'];
           const idempotencyKey =
@@ -3066,9 +3477,10 @@ export class DaemonServer {
           }
           const { message, runHandle, deduplicated } = await this.harness.sendUserMessage(
             threadId,
-            contentMd,
+            contentMd || '(Image attached)',
             {
               idempotencyKey,
+              images: validatedImages,
               research: researchParsed?.success ? researchParsed.data : undefined,
               inbox: inboxParsed?.success ? inboxParsed.data : undefined,
               coding: codingParsed?.success ? codingParsed.data : undefined,
@@ -3769,6 +4181,14 @@ export class DaemonServer {
       }
       if (err instanceof LoopbackValidationError) {
         sendError(res, 400, 'non_loopback_provider_rejected', err.message);
+        return;
+      }
+      if (err instanceof AppLockError) {
+        sendError(res, err.statusCode, err.code, err.message);
+        return;
+      }
+      if (err instanceof AttachmentValidationError) {
+        sendError(res, 400, 'invalid_attachment', err.message);
         return;
       }
       if (err instanceof BackupError) {

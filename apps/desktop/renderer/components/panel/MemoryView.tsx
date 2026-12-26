@@ -7,6 +7,7 @@ import {
   type Bot,
   type BotMemory,
   type MemoryCategory,
+  type MemoryEntity,
   type MemoryLayerConfig,
   type MemoryLayerId,
   type MemoryLayerServiceStatus,
@@ -69,6 +70,7 @@ export function MemoryView({
   const [error, setError] = useState<string | null>(null);
 
   const [layerStatuses, setLayerStatuses] = useState<MemoryLayerServiceStatus[]>([]);
+  const [entities, setEntities] = useState<MemoryEntity[]>([]);
   const [layerBusy, setLayerBusy] = useState(false);
   const [layerNotice, setLayerNotice] = useState<string | null>(null);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -100,6 +102,22 @@ export function MemoryView({
 
   useEffect(() => {
     void refreshLayerStatuses();
+    if (!bot?.id || !window.sanctum?.listEntities) {
+      setEntities([]);
+      return;
+    }
+    let cancelled = false;
+    void window.sanctum
+      .listEntities(bot.id, true)
+      .then((res) => {
+        if (!cancelled && res.ok && Array.isArray(res.data.entities)) {
+          setEntities(res.data.entities);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [bot?.id]);
 
   const handleSelectLayer = async (next: MemoryLayerId) => {
@@ -798,6 +816,43 @@ export function MemoryView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {entities.length > 0 && (
+        <div data-testid="memory-entities-section">
+          <div className="panel-section-label">Known entities ({entities.length})</div>
+          <div className="panel-card">
+            {entities.map((ent) => (
+              <div key={ent.id} className="panel-row">
+                <div className="memory-entity-info">
+                  <div className="row-title">
+                    {ent.name}{' '}
+                    <span className="row-sub">
+                      ({ent.entityType}
+                      {ent.tainted ? ' · untrusted' : ''})
+                    </span>
+                  </div>
+                  <div className="row-sub">{ent.summary}</div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-mini icon-mini-danger"
+                  aria-label={`Delete entity ${ent.name}`}
+                  title="Forget entity"
+                  onClick={() => {
+                    void window.sanctum?.deleteEntity(ent.id).then((r) => {
+                      if (r.ok) {
+                        setEntities((prev) => prev.filter((e) => e.id !== ent.id));
+                      }
+                    });
+                  }}
+                >
+                  <Trash2 size={13} strokeWidth={1.7} />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
         </>

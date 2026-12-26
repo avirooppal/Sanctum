@@ -52,6 +52,7 @@ interface RightPanelShellProps {
   readonly open: boolean;
   readonly offlineMode: boolean;
   readonly threads: ReadonlyArray<Thread>;
+  readonly activeThreadId?: string | null;
   readonly globalBackground: ChatBackground;
   readonly resolvedImageUrls: Readonly<Record<string, string>>;
   readonly onEnsureImageUrl: (filename: string) => void;
@@ -130,6 +131,7 @@ export function RightPanelShell({
   open,
   offlineMode,
   threads,
+  activeThreadId,
   globalBackground,
   resolvedImageUrls,
   onEnsureImageUrl,
@@ -674,7 +676,7 @@ export function RightPanelShell({
 
         {drill === 'voice' && <VoiceView bot={bot} onBotUpdated={onBotUpdated} />}
 
-        {drill === 'usage' && <UsageView usage={usage} />}
+        {drill === 'usage' && <UsageView usage={usage} activeThreadId={activeThreadId} />}
 
         {drill === 'activity' && <ActivityLogView events={activity} traces={traces} />}
 

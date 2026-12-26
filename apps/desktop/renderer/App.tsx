@@ -34,7 +34,7 @@ import { ConfirmDeleteModal } from './components/ConfirmDeleteModal.js';
 import { ContactSidebar } from './components/ContactSidebar.js';
 import { CreateBotModal } from './components/CreateBotModal.js';
 import { CreateRoomModal } from './components/CreateRoomModal.js';
-import { MarkdownMessage } from './components/MarkdownMessage.js';
+import { MarkdownMessage, SentImageAttachmentsFromJson } from './components/MarkdownMessage.js';
 import { OnboardingWizard } from './components/OnboardingWizard.js';
 import { RightPanelShell } from './components/RightPanelShell.js';
 import { SettingsModal } from './components/SettingsModal.js';
@@ -47,6 +47,15 @@ import {
 import { ToolActionLine } from './components/ToolActionLine.js';
 import { TransferBotModal } from './components/TransferBotModal.js';
 import { UniversalSearchModal } from './components/UniversalSearchModal.js';
+import { LockScreen } from './components/LockScreen.js';
+import { HeaderModelSwitcher } from './components/HeaderModelSwitcher.js';
+import { MemoryRecallPill } from './components/MemoryRecallPill.js';
+import {
+  ComposerMediaBar,
+  fileToPendingImage,
+  type PendingComposerImage,
+} from './components/ComposerMediaBar.js';
+import type { AppLockStatus } from '@sanctum/contracts';
 import { WorkspaceIndicator } from './components/WorkspaceIndicator.js';
 import { isModelBelowChiefMinimum } from './utils/chief-model.js';
 import {
@@ -196,6 +205,10 @@ export function App() {
   const [roomDraft, setRoomDraft] = useState('');
   const [roomSending, setRoomSending] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [pendingImages, setPendingImages] = useState<PendingComposerImage[]>([]);
+  const [appLockStatus, setAppLockStatus] = useState<AppLockStatus | null>(null);
+  const streamPendingRef = useRef<Record<string, string>>({});
+  const streamRafRef = useRef<number | null>(null);
   const [roomPendingFiles, setRoomPendingFiles] = useState<PendingAttachment[]>([]);
   const [slashIndex, setSlashIndex] = useState(0);
   const [threadsByBot, setThreadsByBot] = useState<Record<string, Thread[]>>({});
@@ -917,10 +930,23 @@ export function App() {
         }
         case 'token_delta': {
           if (ev.threadId) {
-            setStreamingByThread((prev) => ({
-              ...prev,
-              [ev.threadId!]: (prev[ev.threadId!] ?? '') + ev.text,
-            }));
+            const tid = ev.threadId;
+            streamPendingRef.current[tid] = (streamPendingRef.current[tid] ?? '') + ev.text;
+            if (streamRafRef.current === null) {
+              streamRafRef.current = window.requestAnimationFrame(() => {
+                streamRafRef.current = null;
+                const batch = streamPendingRef.current;
+                streamPendingRef.current = {};
+                if (Object.keys(batch).length === 0) return;
+                setStreamingByThread((prev) => {
+                  const next = { ...prev };
+                  for (const [k, delta] of Object.entries(batch)) {
+                    next[k] = (next[k] ?? '') + delta;
+                  }
+                  return next;
+                });
+              });
+            }
           }
           break;
         }
@@ -2043,7 +2069,8 @@ export function App() {
   const handleSendMessage = async () => {
     const text = draft.trim();
     const filesToSend = pendingFiles;
-    if ((!text && filesToSend.length === 0) || !selectedBot || !window.sanctum || sending) return;
+    const imagesToSend = pendingImages;
+    if ((!text && filesToSend.length === 0 && imagesToSend.length === 0) || !selectedBot || !window.sanctum || sending) return;
     const payload = buildMessageWithAttachments(text, filesToSend);
     const botId = selectedBot.id;
     const slot = activeSlotByBotRef.current[botId] ?? selectedBot.activeWorkspaceSlot ?? 1;
@@ -2058,6 +2085,7 @@ export function App() {
     setSystemBanner(null);
     setDraftForSlot(botId, slot, '');
     setPendingFiles([]);
+    setPendingImages([]);
 
     let targetThreadId = activeThreadId;
     if (!targetThreadId) {
@@ -2108,16 +2136,30 @@ export function App() {
           : selectedBot?.roleId === 'coding_buddy'
             ? { coding: { mode: codeMode } }
             : undefined;
-      const res = await window.sanctum.sendMessage(
-        targetThreadId,
-        payload,
-        idempotencyKey,
-        roleOptions,
-      );
+      const res =
+        imagesToSend.length > 0 && window.sanctum.sendMessageWithImages
+          ? await window.sanctum.sendMessageWithImages(
+              targetThreadId,
+              payload || '(Image attached)',
+              imagesToSend.map((img) => ({
+                mimeType: img.mimeType,
+                base64: img.base64,
+                filename: img.filename,
+              })),
+              idempotencyKey,
+            )
+          : await window.sanctum.sendMessage(
+              targetThreadId,
+              payload,
+              idempotencyKey,
+              roleOptions,
+            );
       if (!res.ok) {
-        setErrorBanner('Message could not be sent.');
+        const errData = res.data as { error?: string; message?: string };
+        setErrorBanner(errData.error ?? errData.message ?? 'Message could not be sent.');
         setDraftForSlot(botId, slot, text);
         setPendingFiles(filesToSend);
+        setPendingImages(imagesToSend);
         return;
       }
       if (res.data.message) {
@@ -2263,6 +2305,56 @@ export function App() {
       })
       .filter((x): x is SlotReplaceOption => x !== null);
   }, [replaceSlotModal, threadsByBot, waitingApprovalThreads, activeRunByThread]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.sanctum?.getLockStatus().then((res) => {
+      if (!cancelled && res.ok && res.data.status) {
+        setAppLockStatus(res.data.status);
+      }
+    });
+    const onLockKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        void window.sanctum?.lockApp().then((res) => {
+          if (res.ok && res.data.status) {
+            setAppLockStatus(res.data.status);
+          }
+        });
+      }
+    };
+    window.addEventListener('keydown', onLockKey);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onLockKey);
+    };
+  }, []);
+
+  const handleExportThread = async (threadId: string, format: 'markdown' | 'html') => {
+    if (!window.sanctum?.exportThread) return;
+    const res = await window.sanctum.exportThread(threadId, {
+      format,
+      includeTools: false,
+      includeCitations: true,
+    });
+    if (res.ok && res.savedPath) {
+      setSystemBanner(`Exported chat to ${res.savedPath}`);
+    } else if (!res.canceled && res.message) {
+      setErrorBanner(res.message);
+    }
+  };
+
+  if (appLockStatus?.locked) {
+    return (
+      <LockScreen
+        status={appLockStatus}
+        onUnlocked={(nextStatus) => {
+          setAppLockStatus(nextStatus);
+          window.location.reload();
+        }}
+      />
+    );
+  }
 
   return (
     <div className={shellClasses}>
@@ -2600,6 +2692,12 @@ export function App() {
                 </>
               )}
             </button>
+            <HeaderModelSwitcher
+              bot={selectedBot}
+              onBotUpdated={(updated) => {
+                setBots((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+              }}
+            />
             {offlineMode && (
               <button
                 type="button"
@@ -2669,6 +2767,7 @@ export function App() {
               onClearSlot={handleClearSlot}
               onOpenHistoryThread={handleOpenHistoryThread}
               onRequestDeleteThread={handleRequestDeleteThread}
+              onExportThread={handleExportThread}
             />
 
             <div
@@ -2920,6 +3019,7 @@ export function App() {
                               </div>
                               <div className="msg-user" data-testid="user-message">
                                 {msg.contentMd}
+                                <SentImageAttachmentsFromJson attachmentsJson={msg.attachmentsJson} />
                               </div>
                             </>
                           )}
@@ -2970,6 +3070,12 @@ export function App() {
                           content={msg.contentMd}
                           attachmentsJson={msg.attachmentsJson}
                         />
+                        {msg.senderType === 'bot' && msg.recalledContextJson && (
+                          <MemoryRecallPill
+                            recalledContextJson={msg.recalledContextJson}
+                            botId={selectedBot?.id ?? null}
+                          />
+                        )}
                         {runCitations.length > 0 && <SourceLinksStrip citations={runCitations} />}
                       </div>
                     );
@@ -3177,6 +3283,19 @@ export function App() {
                   ))}
                 </div>
               )}
+              <ComposerMediaBar
+                images={pendingImages}
+                disabled={sending}
+                onAddImages={(items) => setPendingImages((prev) => [...prev, ...items])}
+                onRemoveImage={(localId) =>
+                  setPendingImages((prev) => prev.filter((img) => img.localId !== localId))
+                }
+                onTranscriptReady={(text) => {
+                  const next = draft ? `${draft.trimEnd()} ${text}` : text;
+                  setDraftForSlot(selectedBot.id, activeSlot, next);
+                }}
+                onMediaError={(msg) => setErrorBanner(msg)}
+              />
               <div className="composer">
                 <button
                   type="button"
@@ -3200,6 +3319,21 @@ export function App() {
                     setSlashIndex(0);
                   }}
                   onKeyDown={handleComposerKeyDown}
+                  onPaste={(e) => {
+                    const files = Array.from(e.clipboardData?.files ?? []).filter((f) =>
+                      f.type.startsWith('image/'),
+                    );
+                    if (files.length === 0) return;
+                    e.preventDefault();
+                    void Promise.all(files.map((f) => fileToPendingImage(f)))
+                      .then((items) => {
+                        const valid = items.filter((x): x is PendingComposerImage => x !== null);
+                        if (valid.length > 0) setPendingImages((prev) => [...prev, ...valid]);
+                      })
+                      .catch((err) =>
+                        setErrorBanner(err instanceof Error ? err.message : 'Invalid pasted image.'),
+                      );
+                  }}
                   aria-label={`Message ${selectedBot.name}`}
                 />
                 {activeRunId || (activeThreadId && selectedBot.status === 'working' && activeRunByThread[activeThreadId]) ? (
@@ -3219,7 +3353,7 @@ export function App() {
                     className="send-circle"
                     data-testid="composer-send-btn"
                     aria-label="Send message"
-                    disabled={(!draft.trim() && pendingFiles.length === 0) || sending}
+                    disabled={(!draft.trim() && pendingFiles.length === 0 && pendingImages.length === 0) || sending}
                     onClick={() => void handleSendMessage()}
                   >
                     <ArrowUp size={17} strokeWidth={2} />
@@ -3240,6 +3374,7 @@ export function App() {
         open={panelOpen}
         offlineMode={offlineMode}
         threads={botThreads}
+        activeThreadId={activeThreadId}
         globalBackground={globalBackground}
         resolvedImageUrls={resolvedBgImages}
         onEnsureImageUrl={ensureBackgroundImageUrl}

@@ -617,7 +617,25 @@ function planItem(
       return;
     case 'model': {
       const name = item.path;
-      if (!name || !MODEL_NAME_RE.test(name)) {
+      if (!name) {
+        pushKept(builder, item, 'Model name missing or invalid; refused.');
+        return;
+      }
+      // File-backed Sanctum GGUF model under allowed Sanctum roots
+      if (/\.gguf$/i.test(name)) {
+        const safety = checkPathSafety(name, { platform: env.platform, allowedRoots });
+        if (!safety.safe) {
+          pushKept(builder, item, `Refused: ${safety.reason ?? 'unsafe model path'}.`);
+          return;
+        }
+        if (isReparsePointSync(name)) {
+          pushKept(builder, item, 'Refused: model path is a reparse point or symlink.');
+          return;
+        }
+        pushStep(builder, item, 'remove_model');
+        return;
+      }
+      if (!MODEL_NAME_RE.test(name)) {
         pushKept(builder, item, 'Model name missing or invalid; refused.');
         return;
       }
@@ -899,7 +917,18 @@ async function applyStep(
     }
     case 'remove_model': {
       const name = step.path ?? '';
-      if (!name || !MODEL_NAME_RE.test(name)) return failed('Model name invalid.');
+      if (!name) return failed('Model name invalid.');
+      if (/\.gguf$/i.test(name)) {
+        if (!env.exists(name)) return removed('GGUF model already absent.');
+        const safety = checkPathSafety(name, { platform: env.platform });
+        if (!safety.safe) return failed(`Refused at apply time: ${safety.reason ?? 'unsafe path'}.`);
+        if (isReparsePointSync(name)) return failed('Refused: model path is a reparse point.');
+        const outcome = await env.removePath(name);
+        if (outcome.ok) return removed('Sanctum GGUF model deleted.');
+        deferredPaths.push({ path: name, label: step.label });
+        return failed(`Locked GGUF model deferred to resume job: ${outcome.error ?? 'unknown error'}.`, true);
+      }
+      if (!MODEL_NAME_RE.test(name)) return failed('Model name invalid.');
       const res = await env.exec('ollama', ['rm', name]);
       if (res.exitCode === 0) return removed('Model removed (ledger-proven).');
       if (/not found|does not exist/i.test(res.stderr + res.stdout)) {

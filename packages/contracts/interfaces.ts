@@ -1,4 +1,5 @@
 import type { ProviderId } from './domain.js';
+import type { ChatImageInput } from './vision.js';
 
 // --- ModelProvider Interface (03-architecture.md §2.1) ---
 
@@ -39,6 +40,7 @@ export interface ToolCall {
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  images?: readonly ChatImageInput[];
   toolCallId?: string;
   toolCalls?: ToolCall[];
 }
@@ -94,6 +96,7 @@ export interface IModelProvider {
     onDelta: (delta: StreamDelta) => void,
     signal: AbortSignal,
   ): Promise<TurnResult>;
+  embed?(model: string, input: string[], signal?: AbortSignal): Promise<number[][]>;
   unload(model: string): Promise<void>;
 }
 

@@ -260,6 +260,36 @@ export class OllamaProvider implements IModelProvider {
     }
   }
 
+  public async embed(model: string, input: string[], signal?: AbortSignal): Promise<number[][]> {
+    if (input.length === 0) return [];
+    const res = await this.fetchFn(this.buildUrl('/api/embed'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, input }),
+      signal,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { embeddings?: number[][] };
+      if (Array.isArray(data.embeddings)) return data.embeddings;
+    }
+    // Fallback for older Ollama versions supporting single-prompt /api/embeddings
+    const vectors: number[][] = [];
+    for (const prompt of input) {
+      const r = await this.fetchFn(this.buildUrl('/api/embeddings'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, prompt }),
+        signal,
+      });
+      if (!r.ok) {
+        throw new Error(`Ollama embed failed for ${model} with HTTP ${r.status}`);
+      }
+      const d = (await r.json()) as { embedding?: number[] };
+      vectors.push(Array.isArray(d.embedding) ? d.embedding : []);
+    }
+    return vectors;
+  }
+
   public async streamChat(
     req: ChatRequest,
     onDelta: (delta: StreamDelta) => void,
@@ -304,6 +334,11 @@ export class OllamaProvider implements IModelProvider {
     const ollamaMessages = effectiveMessages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(m.role === 'user' && m.images && m.images.length > 0
+        ? {
+            images: m.images.map((img) => img.base64.replace(/^data:[^;]+;base64,/, '')),
+          }
+        : {}),
       ...(m.role === 'tool' && m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
       ...(m.toolCalls && m.toolCalls.length > 0
         ? {

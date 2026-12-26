@@ -121,3 +121,9 @@ export {
   type PairingManagerOptions,
   type ExchangeCodeResult,
 } from './pairing.js';
+
+export {
+  AppLockService,
+  AppLockError,
+  type AppLockServiceOptions,
+} from './app-lock.js';
